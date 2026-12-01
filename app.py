@@ -589,7 +589,10 @@ T = {
         "recent_events": "Ostatnie zdarzenia:", "no_events": "Brak zdarzeń",
         "ev_work": "PRACA", "ev_stop": "POSTÓJ",
         "r_mech": "Awaria mechaniczna", "r_mat": "Brak materiału", "r_change": "Przezbrojenie",
-        "r_break": "Przerwa pracownicza", "r_qual": "Problem z jakością", "r_other": "Inny"
+        "r_break": "Przerwa pracownicza", "r_qual": "Problem z jakością", "r_other": "Inny",
+        "nadwyzka_pytanie_1": "Wpisana ilość przekracza plan na dzień {data} o {nadwyzka} szt.",
+        "nadwyzka_pytanie_2": "Znaleziono kolejny plan dla artykułu {kod} na dzień {next_data} (obecny plan: {next_plan} szt.).",
+        "nadwyzka_pytanie_3": "Czy zarejestrować tę nadwyżkę ({nadwyzka} szt.) na poczet kolejnego planu i automatycznie pomniejszyć go?"
     },
     "en": {
         "tytul": "Production Execution & Reporting Panel",
@@ -662,7 +665,10 @@ T = {
         "recent_events": "Recent events:", "no_events": "No events",
         "ev_work": "WORK", "ev_stop": "STOP",
         "r_mech": "Mechanical failure", "r_mat": "Material shortage", "r_change": "Changeover",
-        "r_break": "Worker break", "r_qual": "Quality issue", "r_other": "Other"
+        "r_break": "Worker break", "r_qual": "Quality issue", "r_other": "Other",
+        "nadwyzka_pytanie_1": "Entered quantity exceeds the plan for {data} by {nadwyzka} pcs.",
+        "nadwyzka_pytanie_2": "A next plan was found for item {kod} on {next_data} (current plan: {next_plan} pcs).",
+        "nadwyzka_pytanie_3": "Register this surplus ({nadwyzka} pcs) towards the next plan and automatically reduce it?"
     },
     "uk": {
         "tytul": "Панель Виконання Виробництва та Звітів",
@@ -735,7 +741,10 @@ T = {
         "recent_events": "Останні події:", "no_events": "Немає подій",
         "ev_work": "РОБОТА", "ev_stop": "ПРОСТОЙ",
         "r_mech": "Механічна несправність", "r_mat": "Брак матеріалу", "r_change": "Переналагодження",
-        "r_break": "Перерва працівника", "r_qual": "Проблема з якістю", "r_other": "Інше"
+        "r_break": "Перерва працівника", "r_qual": "Проблема з якістю", "r_other": "Інше",
+        "nadwyzka_pytanie_1": "Введена кількість перевищує план на {data} на {nadwyzka} шт.",
+        "nadwyzka_pytanie_2": "Знайдено наступний план для артикулу {kod} на {next_data} (поточний план: {next_plan} шт.).",
+        "nadwyzka_pytanie_3": "Зарахувати цей надлишок ({nadwyzka} шт.) у рахунок наступного плану та автоматично зменшити його?"
     },
     "es": {
         "tytul": "Panel de Ejecución de Producción e Informes",
@@ -808,7 +817,10 @@ T = {
         "recent_events": "Últimos eventos:", "no_events": "Sin eventos",
         "ev_work": "TRABAJO", "ev_stop": "PARADA",
         "r_mech": "Fallo mecánico", "r_mat": "Falta de material", "r_change": "Cambio de formato",
-        "r_break": "Pausa de operario", "r_qual": "Problema de calidad", "r_other": "Otro"
+        "r_break": "Pausa de operario", "r_qual": "Problema de calidad", "r_other": "Otro",
+        "nadwyzka_pytanie_1": "La cantidad introducida supera el plan del día {data} en {nadwyzka} uds.",
+        "nadwyzka_pytanie_2": "Se encontró un plan siguiente para el artículo {kod} el día {next_data} (plan actual: {next_plan} uds.).",
+        "nadwyzka_pytanie_3": "¿Registrar este excedente ({nadwyzka} uds.) a cuenta del siguiente plan y reducirlo automáticamente?"
     }
 }
 
@@ -1930,9 +1942,26 @@ KONCOWKI_TEMPLATE = """
         const UI_KT = {{ t | tojson }};
         const baza = {{ produkty_json | safe }};
         const calyPlan = {{ plan_json | safe }};
+        const wszystkiePlanyLista = {{ posortowane_plany_json | safe }};
         const zrealizowanoDzien = {{ zrealizowane_json | safe }};
         const aktualnaLinia = "{{ linia }}";
         const draftKey = "paleta_draft_linia_" + aktualnaLinia;
+
+        function formatMsg(templateStr, params) {
+            let out = String(templateStr || "");
+            Object.keys(params || {}).forEach(function(k) {
+                out = out.split("{" + k + "}").join(String(params[k]));
+            });
+            return out;
+        }
+
+        function znajdzNajblizszyKolejnyPlan(dataProd, kod) {
+            if (!dataProd || !kod || !Array.isArray(wszystkiePlanyLista)) return null;
+            const przyszle = wszystkiePlanyLista
+                .filter(p => p.kod === kod && p.data > dataProd)
+                .sort((a, b) => a.data.localeCompare(b.data));
+            return przyszle.length > 0 ? przyszle[0] : null;
+        }
 
         function zapiszSzkic() {
             if (!['1', '2', '3', '4'].includes(aktualnaLinia)) return;
@@ -2140,6 +2169,38 @@ KONCOWKI_TEMPLATE = """
                 event.preventDefault();
                 return false;
             }
+
+            const kod = document.getElementById('kodSelect')?.value || "";
+            const dataProd = document.getElementById('dataProdInput')?.value || "{{ dzis }}";
+            const planNaDzien = calyPlan[dataProd] || {};
+            const ukrytePole = document.getElementById('zapiszNadwyzkeKolejnyPlan');
+
+            if (ukrytePole) {
+                ukrytePole.value = "0";
+            }
+
+            if (kod && planNaDzien[kod] !== undefined) {
+                const planKwota = parseInt(planNaDzien[kod], 10) || 0;
+                const juzWykonano = parseInt((zrealizowanoDzien[dataProd] && zrealizowanoDzien[dataProd][kod]) || 0, 10) || 0;
+                const nadwyzka = Math.max((juzWykonano + iloscVal) - planKwota, 0);
+
+                if (nadwyzka > 0) {
+                    const kolejnyPlan = znajdzNajblizszyKolejnyPlan(dataProd, kod);
+                    if (kolejnyPlan) {
+                        const msg1 = formatMsg(UI_KT.nadwyzka_pytanie_1, { data: dataProd, nadwyzka: nadwyzka });
+                        const msg2 = formatMsg(UI_KT.nadwyzka_pytanie_2, {
+                            kod: kod,
+                            next_data: kolejnyPlan.data,
+                            next_plan: kolejnyPlan.ilosc
+                        });
+                        const msg3 = formatMsg(UI_KT.nadwyzka_pytanie_3, { nadwyzka: nadwyzka });
+                        if (confirm(msg1 + "\n\n" + msg2 + "\n\n" + msg3) && ukrytePole) {
+                            ukrytePole.value = "1";
+                        }
+                    }
+                }
+            }
+
             wyczyscSzkicPoDodaniu();
             return true;
         }
@@ -2508,6 +2569,7 @@ KONCOWKI_TEMPLATE = """
             </div>
         {% elif linia in ['1', '2', '3', '4'] and linia in dostep %}
             <form method="POST" action="/dodaj?linia={{ linia }}" onsubmit="return walidujFormularz(event)">
+                <input type="hidden" id="zapiszNadwyzkeKolejnyPlan" name="zapisz_nadwyzke_na_kolejny_plan" value="0">
                 <h3>➕ {{ t.zarejestruj }} {{ t.linia_prefix }} {{ linia }}</h3>
                 <div class="row">
                     <div>
@@ -2844,7 +2906,7 @@ def api_produkcja_linia_akcja():
                 emp_name=act.emp_name,
                 line_id=act.line_id,
                 start_time_iso=act.start_time_iso,
-                end_time_iso=now_iso,
+                end_iso=now_iso,
                 duration_sec=dur_emp,
                 iso_date=act.iso_date or today_iso
             ))
@@ -2895,7 +2957,7 @@ def api_produkcja_skan_pracownika():
             emp_name=same_line_act.emp_name,
             line_id=same_line_act.line_id,
             start_time_iso=same_line_act.start_time_iso,
-            end_time_iso=now_iso,
+            end_iso=now_iso,
             duration_sec=dur,
             iso_date=same_line_act.iso_date or today_iso
         ))
@@ -2910,7 +2972,7 @@ def api_produkcja_skan_pracownika():
                 emp_name=act.emp_name,
                 line_id=act.line_id,
                 start_time_iso=act.start_time_iso,
-                end_time_iso=now_iso,
+                end_iso=now_iso,
                 duration_sec=dur,
                 iso_date=act.iso_date or today_iso
             ))
@@ -2961,7 +3023,7 @@ def api_produkcja_wymelduj_pracownika():
             emp_name=act.emp_name,
             line_id=act.line_id,
             start_time_iso=act.start_time_iso,
-            end_time_iso=now_iso,
+            end_iso=now_iso,
             duration_sec=dur,
             iso_date=act.iso_date or today_iso
         ))
@@ -3061,7 +3123,8 @@ def index():
         return render_template_string(
             KONCOWKI_TEMPLATE, t=t, lang=lang, wypr_zmiana=None, user=user, role=role,
             pelna_nazwa=pelna_nazwa, dostep=dostep, can_access_produkcja=can_access_produkcja,
-            produkty_json="{}", posortowane_kody=[], plan_json="{}", zrealizowane_json="{}"
+            produkty_json="{}", posortowane_kody=[], plan_json="{}", posortowane_plany_json="{}",
+            zrealizowane_json="{}"
         )
 
     linia = request.args.get('linia', session.get('aktywna_linia', '1'))
@@ -3078,8 +3141,10 @@ def index():
     produkty_baza, posortowane_kody = pobierz_posortowane_produkty()
 
     plan_produkcyjny = {}
-    for pl in PlanModel.query.all():
+    posortowane_plany = []
+    for pl in PlanModel.query.order_by(PlanModel.data.asc(), PlanModel.id.asc()).all():
         plan_produkcyjny.setdefault(pl.data, {})[pl.kod] = pl.ilosc
+        posortowane_plany.append({"data": pl.data, "kod": pl.kod, "ilosc": pl.ilosc})
 
     dostepne_daty_planu = sorted(plan_produkcyjny.keys(), reverse=True)
     wybrana_data_planu = request.args.get('wybrana_data_planu', dostepne_daty_planu[0] if dostepne_daty_planu else dzis)
@@ -3173,6 +3238,7 @@ def index():
         domyslna_partia=domyslna_partia, produkty_baza=produkty_baza,
         posortowane_kody=posortowane_kody,
         produkty_json=json.dumps(produkty_baza), plan_json=json.dumps(plan_produkcyjny),
+        posortowane_plany_json=json.dumps(posortowane_plany),
         plan_produkcyjny=plan_produkcyjny, zrealizowane_json=json.dumps(zrealizowane_z_datami),
         plan_wybrany_prog=plan_wybrany_prog, wykonane_dla_wybranej_daty_prog=wykonane_dla_wybranej_daty_prog,
         suma_planu_calkowita_prog=suma_planu_calkowita_prog, suma_wykonana_calkowita_prog=suma_wykonana_calkowita_prog,
@@ -3216,11 +3282,14 @@ def dodaj():
         return redirect(url_for('index', linia=linia, wybrana_data=data_prod))
 
     kod = request.form.get('kod')
+    ilosc_nowa = int(request.form.get('ilosc') or 0)
+    zapisz_nadwyzke = request.form.get('zapisz_nadwyzke_na_kolejny_plan') == '1'
+
     artykul = ArtykulModel.query.get(kod)
     nowy_wpis = WpisProdukcyjnyModel(
         data=data_prod, linia=linia, zmiana=session.get('wybrana_zmiana'),
         kod=kod, nazwa=artykul.nazwa if artykul else "", odbiorca=artykul.odbiorca if artykul else "",
-        ilosc=int(request.form.get('ilosc')), data_przyd=request.form.get('data_przyd'),
+        ilosc=ilosc_nowa, data_przyd=request.form.get('data_przyd'),
         partia_prod=request.form.get('partia_prod'), etykieta_gora=request.form.get('etykieta_gora'),
         etykieta_dol=request.form.get('etykieta_dol'), czas_start=czas_start, czas_koniec=czas_koniec,
         potwierdzenie_kontroli=request.form.get('potwierdzenie_kontroli'),
@@ -3228,6 +3297,25 @@ def dodaj():
         operator=session.get('pelna_nazwa')
     )
     db.session.add(nowy_wpis)
+
+    if zapisz_nadwyzke and kod:
+        plan_dzis = PlanModel.query.filter_by(data=data_prod, kod=kod).first()
+        if plan_dzis:
+            istniejace_wpisy = WpisProdukcyjnyModel.query.filter_by(data=data_prod, kod=kod).all()
+            suma_poprzednia = sum(int(w.ilosc or 0) for w in istniejace_wpisy)
+            suma_po_dodaniu = suma_poprzednia + ilosc_nowa
+            nadwyzka = max(suma_po_dodaniu - int(plan_dzis.ilosc or 0), 0)
+
+            if nadwyzka > 0:
+                kolejny_plan = (
+                    PlanModel.query
+                    .filter(PlanModel.kod == kod, PlanModel.data > data_prod)
+                    .order_by(PlanModel.data.asc())
+                    .first()
+                )
+                if kolejny_plan:
+                    kolejny_plan.ilosc = max(0, int(kolejny_plan.ilosc or 0) - nadwyzka)
+
     db.session.commit()
     return redirect(url_for('index', linia=linia, wybrana_data=data_prod))
 
