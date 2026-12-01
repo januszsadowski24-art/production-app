@@ -4,6 +4,7 @@ from openpyxl.drawing.image import Image
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 from datetime import datetime, timedelta
 import os
+import re
 import json
 import io
 from flask_sqlalchemy import SQLAlchemy
@@ -355,9 +356,22 @@ with app.app_context():
     for lid in [1, 2, 3, 4, 5, 6]:
         if not LiniaMonitorStanModel.query.get(lid):
             db.session.add(LiniaMonitorStanModel(linia_id=lid, status='IDLE', start_time_iso=None, reason='', started_by_login=None))
-    db.session.commit()
+    db.commit()
 
 # --- FUNKCJE POMOCNICZE ---
+
+def klucz_sortowania_kodu(kod):
+    kod_str = str(kod or "").strip()
+    if kod_str.isdigit():
+        return (0, int(kod_str), kod_str)
+    cyfry = re.findall(r"\d+", kod_str)
+    if cyfry:
+        return (1, int(cyfry[0]), kod_str)
+    return (2, 0, kod_str)
+
+def pobierz_posortowane_produkty_dict():
+    posortowane = sorted(ArtykulModel.query.all(), key=lambda p: klucz_sortowania_kodu(p.kod))
+    return {p.kod: {"nazwa": p.nazwa, "odbiorca": p.odbiorca} for p in posortowane}
 
 def oblicz_czas_bez_nakladania(przedzialy):
     if not przedzialy:
@@ -2825,7 +2839,7 @@ def api_produkcja_linia_akcja():
                 emp_name=act.emp_name,
                 line_id=act.line_id,
                 start_time_iso=act.start_time_iso,
-                end_time_iso=now_iso,
+                end_iso=now_iso,
                 duration_sec=dur_emp,
                 iso_date=act.iso_date or today_iso
             ))
@@ -3056,7 +3070,7 @@ def index():
     domyslna_partia = f"{dof}/{wypr_zmiana}/{linia}"
     error_msg = session.pop('error_msg', None)
 
-    produkty_baza = {p.kod: {"nazwa": p.nazwa, "odbiorca": p.odbiorca} for p in ArtykulModel.query.all()}
+    produkty_baza = pobierz_posortowane_produkty_dict()
 
     plan_produkcyjny = {}
     for pl in PlanModel.query.all():
