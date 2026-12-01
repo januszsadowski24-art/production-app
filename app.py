@@ -1958,8 +1958,8 @@ KONCOWKI_TEMPLATE = """
         function znajdzNajblizszyKolejnyPlan(dataProd, kod) {
             if (!dataProd || !kod || !Array.isArray(wszystkiePlanyLista)) return null;
             const przyszle = wszystkiePlanyLista
-                .filter(p => p.kod === kod && p.data > dataProd)
-                .sort((a, b) => a.data.localeCompare(b.data));
+                .filter(function(p) { return p.kod === kod && p.data > dataProd; })
+                .sort(function(a, b) { return a.data.localeCompare(b.data); });
             return przyszle.length > 0 ? przyszle[0] : null;
         }
 
@@ -1999,23 +1999,36 @@ KONCOWKI_TEMPLATE = """
         }
 
         function aktualizujDane() {
-            const kod = document.getElementById('kodSelect')?.value;
+            const kodEl = document.getElementById('kodSelect');
             const nazwaInput = document.getElementById('nazwaInput');
             const odbiorcaInput = document.getElementById('odbiorcaInput');
             const infoBox = document.getElementById('planInfoBox');
-            if (!nazwaInput || !odbiorcaInput || !infoBox) return;
+            if (!kodEl || !nazwaInput || !odbiorcaInput || !infoBox) return;
 
-            const dataProd = document.getElementById('dataProdInput')?.value || "{{ dzis }}";
+            const kod = kodEl.value;
+            const dataProd = (document.getElementById('dataProdInput') && document.getElementById('dataProdInput').value) || "{{ dzis }}";
+
             if (kod && baza[kod]) {
-                nazwaInput.value = baza[kod].nazwa;
-                odbiorcaInput.value = baza[kod].odbiorca;
+                nazwaInput.value = baza[kod].nazwa || "";
+                odbiorcaInput.value = baza[kod].odbiorca || "";
+
                 const planNaDzien = calyPlan[dataProd] || {};
                 if (planNaDzien[kod] !== undefined) {
-                    const planKwota = planNaDzien[kod];
-                    const wykonaneKwota = (zrealizowanoDzien[dataProd] && zrealizowanoDzien[dataProd][kod]) ? zrealizowanoDzien[dataProd][kod] : 0;
+                    const planKwota = parseInt(planNaDzien[kod], 10) || 0;
+                    const wykonaneKwota = parseInt((zrealizowanoDzien[dataProd] && zrealizowanoDzien[dataProd][kod]) || 0, 10) || 0;
                     const pozostalo = Math.max(planKwota - wykonaneKwota, 0);
+                    const nadwyzkaBiezaca = Math.max(wykonaneKwota - planKwota, 0);
+
+                    let htmlInfo = '📋 <b>' + UI_KT.plan_lbl + ' (' + dataProd + '):</b> ' + planKwota +
+                        ' | ✅ <b>' + UI_KT.wykonano + '</b> ' + wykonaneKwota +
+                        ' | ⚠️ <b>' + UI_KT.pozostalo + '</b> <b>' + pozostalo + '</b>';
+
+                    if (nadwyzkaBiezaca > 0) {
+                        htmlInfo += ' | ➕ <b>' + UI_KT.nadwyzka + ':</b> <b style="color:#16a34a;">' + nadwyzkaBiezaca + '</b>';
+                    }
+
                     infoBox.style.display = 'block';
-                    infoBox.innerHTML = '📋 <b>' + UI_KT.plan_lbl + ' (' + dataProd + '):</b> ' + planKwota + ' | ✅ <b>' + UI_KT.wykonano + '</b> ' + wykonaneKwota + ' | ⚠️ <b>' + UI_KT.pozostalo + '</b> <b>' + pozostalo + '</b>';
+                    infoBox.innerHTML = htmlInfo;
                 } else {
                     infoBox.style.display = 'block';
                     infoBox.innerHTML = 'ℹ️ ' + UI_KT.brak_planu_dzis + ' (<b>' + dataProd + '</b>)';
@@ -2024,6 +2037,7 @@ KONCOWKI_TEMPLATE = """
                 nazwaInput.value = "";
                 odbiorcaInput.value = "";
                 infoBox.style.display = 'none';
+                infoBox.innerHTML = "";
             }
             zapiszSzkic();
         }
@@ -2156,22 +2170,27 @@ KONCOWKI_TEMPLATE = """
         };
 
         function walidujFormularz(event) {
-            const iloscVal = parseInt(document.querySelector('input[name="ilosc"]')?.value || "0", 10);
+            const iloscInput = document.querySelector('input[name="ilosc"]');
+            const iloscVal = parseInt((iloscInput && iloscInput.value) || "0", 10);
             if (!iloscVal || iloscVal < 1) {
                 alert(UI_KT.ilosc_szt);
-                event.preventDefault();
-                return false;
-            }
-            const start = document.getElementById('czasStart').value;
-            const koniec = document.getElementById('czasKoniec').value;
-            if (start && koniec && koniec <= start) {
-                alert(UI_KT.czas_start_lbl + " / " + UI_KT.czas_koniec_lbl);
-                event.preventDefault();
+                if (event) event.preventDefault();
                 return false;
             }
 
-            const kod = document.getElementById('kodSelect')?.value || "";
-            const dataProd = document.getElementById('dataProdInput')?.value || "{{ dzis }}";
+            const startEl = document.getElementById('czasStart');
+            const koniecEl = document.getElementById('czasKoniec');
+            const start = startEl ? startEl.value : "";
+            const koniec = koniecEl ? koniecEl.value : "";
+            if (start && koniec && koniec <= start) {
+                alert(UI_KT.czas_start_lbl + " / " + UI_KT.czas_koniec_lbl);
+                if (event) event.preventDefault();
+                return false;
+            }
+
+            const kodEl = document.getElementById('kodSelect');
+            const kod = kodEl ? kodEl.value : "";
+            const dataProd = (document.getElementById('dataProdInput') && document.getElementById('dataProdInput').value) || "{{ dzis }}";
             const planNaDzien = calyPlan[dataProd] || {};
             const ukrytePole = document.getElementById('zapiszNadwyzkeKolejnyPlan');
 
@@ -2194,7 +2213,8 @@ KONCOWKI_TEMPLATE = """
                             next_plan: kolejnyPlan.ilosc
                         });
                         const msg3 = formatMsg(UI_KT.nadwyzka_pytanie_3, { nadwyzka: nadwyzka });
-                        if (confirm(msg1 + "\n\n" + msg2 + "\n\n" + msg3) && ukrytePole) {
+                        const zgoda = confirm(msg1 + "\n\n" + msg2 + "\n\n" + msg3);
+                        if (zgoda && ukrytePole) {
                             ukrytePole.value = "1";
                         }
                     }
@@ -2906,7 +2926,7 @@ def api_produkcja_linia_akcja():
                 emp_name=act.emp_name,
                 line_id=act.line_id,
                 start_time_iso=act.start_time_iso,
-                end_iso=now_iso,
+                end_time_iso=now_iso,
                 duration_sec=dur_emp,
                 iso_date=act.iso_date or today_iso
             ))
