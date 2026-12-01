@@ -356,22 +356,25 @@ with app.app_context():
     for lid in [1, 2, 3, 4, 5, 6]:
         if not LiniaMonitorStanModel.query.get(lid):
             db.session.add(LiniaMonitorStanModel(linia_id=lid, status='IDLE', start_time_iso=None, reason='', started_by_login=None))
-    db.commit()
+    db.session.commit()
 
 # --- FUNKCJE POMOCNICZE ---
 
 def klucz_sortowania_kodu(kod):
     kod_str = str(kod or "").strip()
-    if kod_str.isdigit():
-        return (0, int(kod_str), kod_str)
-    cyfry = re.findall(r"\d+", kod_str)
+    kod_bez_spacji = re.sub(r"\s+", "", kod_str)
+    if kod_bez_spacji.isdigit():
+        return (0, int(kod_bez_spacji), kod_str)
+    cyfry = re.findall(r"\d+", kod_bez_spacji)
     if cyfry:
         return (1, int(cyfry[0]), kod_str)
     return (2, 0, kod_str)
 
-def pobierz_posortowane_produkty_dict():
+def pobierz_posortowane_produkty():
     posortowane = sorted(ArtykulModel.query.all(), key=lambda p: klucz_sortowania_kodu(p.kod))
-    return {p.kod: {"nazwa": p.nazwa, "odbiorca": p.odbiorca} for p in posortowane}
+    produkty_dict = {p.kod: {"nazwa": p.nazwa, "odbiorca": p.odbiorca} for p in posortowane}
+    posortowane_kody = [p.kod for p in posortowane]
+    return produkty_dict, posortowane_kody
 
 def oblicz_czas_bez_nakladania(przedzialy):
     if not przedzialy:
@@ -2434,7 +2437,8 @@ KONCOWKI_TEMPLATE = """
                 <div style="max-height: 400px; overflow-y: auto; background: white; border-radius: 6px;">
                     <table>
                         <tr><th>{{ t.kol_kod }}</th><th>{{ t.kol_nazwa }}</th><th>{{ t.kol_odbiorca }}</th><th>{{ t.kol_akcja }}</th></tr>
-                        {% for kod, info in produkty_baza.items() %}
+                        {% for kod in posortowane_kody %}
+                        {% set info = produkty_baza[kod] %}
                         <tr>
                             <td><b>{{ kod }}</b></td>
                             <td>{{ info.nazwa }}</td>
@@ -2518,7 +2522,8 @@ KONCOWKI_TEMPLATE = """
                         <label>{{ t.kod_art }}</label>
                         <select id="kodSelect" name="kod" onchange="aktualizujDane()" required>
                             <option value="">{{ t.wybierz_kod }}</option>
-                            {% for kod, info in produkty_baza.items() %}
+                            {% for kod in posortowane_kody %}
+                                {% set info = produkty_baza[kod] %}
                                 <option value="{{ kod }}">{{ kod }} - {{ info.nazwa }} ({{ info.odbiorca }})</option>
                             {% endfor %}
                         </select>
@@ -2839,7 +2844,7 @@ def api_produkcja_linia_akcja():
                 emp_name=act.emp_name,
                 line_id=act.line_id,
                 start_time_iso=act.start_time_iso,
-                end_iso=now_iso,
+                end_time_iso=now_iso,
                 duration_sec=dur_emp,
                 iso_date=act.iso_date or today_iso
             ))
@@ -3056,7 +3061,7 @@ def index():
         return render_template_string(
             KONCOWKI_TEMPLATE, t=t, lang=lang, wypr_zmiana=None, user=user, role=role,
             pelna_nazwa=pelna_nazwa, dostep=dostep, can_access_produkcja=can_access_produkcja,
-            produkty_json="{}", plan_json="{}", zrealizowane_json="{}"
+            produkty_json="{}", posortowane_kody=[], plan_json="{}", zrealizowane_json="{}"
         )
 
     linia = request.args.get('linia', session.get('aktywna_linia', '1'))
@@ -3070,7 +3075,7 @@ def index():
     domyslna_partia = f"{dof}/{wypr_zmiana}/{linia}"
     error_msg = session.pop('error_msg', None)
 
-    produkty_baza = pobierz_posortowane_produkty_dict()
+    produkty_baza, posortowane_kody = pobierz_posortowane_produkty()
 
     plan_produkcyjny = {}
     for pl in PlanModel.query.all():
@@ -3166,6 +3171,7 @@ def index():
         dostepne_daty_planu=dostepne_daty_planu, dostepne_daty_wpisow=dostepne_daty_wpisow,
         dostepne_daty_wpisow_lub_planu=dostepne_daty_wpisow_lub_planu, min_data=min_data,
         domyslna_partia=domyslna_partia, produkty_baza=produkty_baza,
+        posortowane_kody=posortowane_kody,
         produkty_json=json.dumps(produkty_baza), plan_json=json.dumps(plan_produkcyjny),
         plan_produkcyjny=plan_produkcyjny, zrealizowane_json=json.dumps(zrealizowane_z_datami),
         plan_wybrany_prog=plan_wybrany_prog, wykonane_dla_wybranej_daty_prog=wykonane_dla_wybranej_daty_prog,
