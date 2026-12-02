@@ -538,7 +538,8 @@ T = {
         "wklej_plan": "Zarządzanie Planem Produkcyjnym",
         "instrukcja_plan": "Wybierz datę planu, wklej dane z Excela (Kod [Tab] Ilość):",
         "zapisz_plan_btn": "Zapisz plan dla wybranej daty", "zarzadzanie_art": "Zarządzanie Bazą Artykułów",
-        "dodaj_art_btn": "Zapisz artykuł", "istniejace_art": "Istniejące Artykuły", "usun": "[Usuń]",
+        "dodaj_art_btn": "Zapisz artykuł", "istniejace_art": "Istniejące Artykuły", "usun": "[Usuń]", "edytuj": "[Edytuj]",
+        "nowa_ilosc_szt": "Nowa ilość (szt.):", "zapisz_zmiane_btn": "Zapisz zmianę", "anuluj_btn": "Anuluj",
         "logowanie_tytul": "Logowanie do Systemu Produkcyjnego", "wybierz_modul_lbl": "Wybierz moduł systemu:",
         "mod_koncowki_nazwa": "📦 Końcówki Linii (Kompletacja / Palety / Raporty)",
         "mod_produkcja_nazwa": "⚙️ Moduł Produkcyjny (Linie 1–6 / Pracownicy / QR)",
@@ -611,7 +612,8 @@ T = {
         "wklej_plan": "Production Plan Management",
         "instrukcja_plan": "Select plan date, paste data from Excel (Code [Tab] Qty):",
         "zapisz_plan_btn": "Save plan for selected date", "zarzadzanie_art": "Items Database Management",
-        "dodaj_art_btn": "Save item", "istniejace_art": "Existing Items", "usun": "[Delete]",
+        "dodaj_art_btn": "Save item", "istniejace_art": "Existing Items", "usun": "[Delete]", "edytuj": "[Edit]",
+        "nowa_ilosc_szt": "New quantity (pcs):", "zapisz_zmiane_btn": "Save change", "anuluj_btn": "Cancel",
         "logowanie_tytul": "Production System Login", "wybierz_modul_lbl": "Select system module:",
         "mod_koncowki_nazwa": "📦 Line Ends (Packing / Pallets / Reports)",
         "mod_produkcja_nazwa": "⚙️ Production Module (Lines 1–6 / Workers / QR)",
@@ -684,7 +686,8 @@ T = {
         "wklej_plan": "Керування Планом Виробництва",
         "instrukcja_plan": "Оберіть дату плану, вставте дані з Excel (Код [Tab] Кількість):",
         "zapisz_plan_btn": "Зберегти план на обрану дату", "zarzadzanie_art": "Керування Базою Артикулів",
-        "dodaj_art_btn": "Зберегти артикул", "istniejace_art": "Наявні Артикули", "usun": "[Видалити]",
+        "dodaj_art_btn": "Зберегти артикул", "istniejace_art": "Наявні Артикули", "usun": "[Видалити]", "edytuj": "[Редагувати]",
+        "nowa_ilosc_szt": "Нова кількість (шт.):", "zapisz_zmiane_btn": "Зберегти зміну", "anuluj_btn": "Скасувати",
         "logowanie_tytul": "Вхід до Виробничої Системи", "wybierz_modul_lbl": "Оберіть модуль системи:",
         "mod_koncowki_nazwa": "📦 Кінці Ліній (Пакування / Палети / Звіти)",
         "mod_produkcja_nazwa": "⚙️ Виробничий Модуль (Лінії 1–6 / Працівники / QR)",
@@ -757,7 +760,8 @@ T = {
         "wklej_plan": "Gestión del Plan de Producción",
         "instrukcja_plan": "Selecciona la fecha del plan y pega datos de Excel (Código [Tab] Cantidad):",
         "zapisz_plan_btn": "Guardar plan para la fecha seleccionada", "zarzadzanie_art": "Gestión de Base de Artículos",
-        "dodaj_art_btn": "Guardar artículo", "istniejace_art": "Artículos Existentes", "usun": "[Eliminar]",
+        "dodaj_art_btn": "Guardar artículo", "istniejace_art": "Artículos Existentes", "usun": "[Eliminar]", "edytuj": "[Editar]",
+        "nowa_ilosc_szt": "Nueva cantidad (uds.):", "zapisz_zmiane_btn": "Guardar cambio", "anuluj_btn": "Cancelar",
         "logowanie_tytul": "Inicio de Sesión del Sistema de Producción", "wybierz_modul_lbl": "Selecciona el módulo del sistema:",
         "mod_koncowki_nazwa": "📦 Finales de Línea (Empaque / Palés / Informes)",
         "mod_produkcja_nazwa": "⚙️ Módulo de Producción (Líneas 1–6 / Operarios / QR)",
@@ -2224,12 +2228,26 @@ KONCOWKI_TEMPLATE = """
                 </form>
 
                 {% if wybrana_data_planu and wybrana_data_planu in plan_produkcyjny %}
+                    {% set edytuj_kod = request.args.get('edytuj_kod', '') %}
                     <div style="background: white; padding: 15px; border-radius: 6px; margin-bottom: 10px; border: 1px solid #c8e1b9;">
                         <b>📅 {{ wybrana_data_planu }}</b>
                         <ul style="margin: 10px 0 0 20px; padding: 0; font-size: 13px;">
-                            {% for kod, szt in plan_produkcyjny[wybrana_data_planu].items() %}
-                                <li style="margin-bottom: 5px;"><b>{{ kod }}</b> - {{ produkty_baza.get(kod, {}).get('nazwa', 'Nieznany') }}: <b>{{ szt }} szt.</b>
-                                    (<a href="/usun-z-planu?data={{ wybrana_data_planu }}&kod={{ kod }}" style="color: red; text-decoration: none;">{{ t.usun }}</a>)
+                            {% for kod, szt in plan_wybrany_podglad.items() %}
+                                <li style="margin-bottom: 6px;">
+                                    <b>{{ kod }}</b> - {{ produkty_baza.get(kod, {}).get('nazwa', 'Nieznany') }}: <b>{{ szt }} szt.</b>
+                                    (<a href="/?linia=plan&wybrana_data_planu={{ wybrana_data_planu }}&edytuj_kod={{ kod }}" style="color: #0284c7; text-decoration: none; font-weight: bold;">{{ t.edytuj }}</a>
+                                    | <a href="/usun-z-planu?data={{ wybrana_data_planu }}&kod={{ kod }}" style="color: red; text-decoration: none;">{{ t.usun }}</a>)
+
+                                    {% if edytuj_kod == kod %}
+                                        <form method="POST" action="/edytuj-plan" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; padding: 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 5px; max-width: 480px;">
+                                            <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
+                                            <input type="hidden" name="kod" value="{{ kod }}">
+                                            <span style="font-size: 12px; font-weight: bold;">{{ t.nowa_ilosc_szt }}</span>
+                                            <input type="number" name="ilosc" min="0" value="{{ szt }}" required style="width: 110px; margin-top: 0; padding: 5px 8px;">
+                                            <button type="submit" style="width: auto; margin-top: 0; padding: 6px 12px; font-size: 12px; background: #0284c7;">{{ t.zapisz_zmiane_btn }}</button>
+                                            <a href="/?linia=plan&wybrana_data_planu={{ wybrana_data_planu }}" style="font-size: 12px; color: #475569; text-decoration: none; padding: 4px 6px;">{{ t.anuluj_btn }}</a>
+                                        </form>
+                                    {% endif %}
                                 </li>
                             {% endfor %}
                         </ul>
@@ -3061,7 +3079,8 @@ def index():
         return render_template_string(
             KONCOWKI_TEMPLATE, t=t, lang=lang, wypr_zmiana=None, user=user, role=role,
             pelna_nazwa=pelna_nazwa, dostep=dostep, can_access_produkcja=can_access_produkcja,
-            produkty_json="{}", posortowane_kody=[], plan_json="{}", zrealizowane_json="{}"
+            produkty_json="{}", posortowane_kody=[], plan_json="{}", plan_wybrany_podglad={},
+            zrealizowane_json="{}"
         )
 
     linia = request.args.get('linia', session.get('aktywna_linia', '1'))
@@ -3085,6 +3104,12 @@ def index():
     wybrana_data_planu = request.args.get('wybrana_data_planu', dostepne_daty_planu[0] if dostepne_daty_planu else dzis)
     if wybrana_data_planu not in plan_produkcyjny and dostepne_daty_planu:
         wybrana_data_planu = dostepne_daty_planu[0]
+
+    plan_wybrany_podglad_raw = plan_produkcyjny.get(wybrana_data_planu, {})
+    plan_wybrany_podglad = {
+        k: plan_wybrany_podglad_raw[k]
+        for k in sorted(plan_wybrany_podglad_raw.keys(), key=klucz_sortowania_kodu)
+    }
 
     wpisy_baza_wszystkie = [{
         "id": w.id, "data": w.data, "linia": w.linia, "zmiana": w.zmiana, "kod": w.kod,
@@ -3173,7 +3198,8 @@ def index():
         domyslna_partia=domyslna_partia, produkty_baza=produkty_baza,
         posortowane_kody=posortowane_kody,
         produkty_json=json.dumps(produkty_baza), plan_json=json.dumps(plan_produkcyjny),
-        plan_produkcyjny=plan_produkcyjny, zrealizowane_json=json.dumps(zrealizowane_z_datami),
+        plan_produkcyjny=plan_produkcyjny, plan_wybrany_podglad=plan_wybrany_podglad,
+        zrealizowane_json=json.dumps(zrealizowane_z_datami),
         plan_wybrany_prog=plan_wybrany_prog, wykonane_dla_wybranej_daty_prog=wykonane_dla_wybranej_daty_prog,
         suma_planu_calkowita_prog=suma_planu_calkowita_prog, suma_wykonana_calkowita_prog=suma_wykonana_calkowita_prog,
         suma_wkladu_plan_prog=suma_wkladu_plan_prog, nadwyzka_calkowita_prog=nadwyzka_calkowita_prog,
@@ -3295,6 +3321,25 @@ def zapisz_plan():
                     pass
         db.session.commit()
     return redirect(url_for('index', linia='plan', wybrana_data_planu=data_planu))
+
+@app.route('/edytuj-plan', methods=['POST'])
+def edytuj_plan():
+    if session.get('rola') != 'admin':
+        return "Brak uprawnień!"
+    data_p = (request.form.get('data_planu') or '').strip()
+    kod = (request.form.get('kod') or '').strip()
+    try:
+        nowa_ilosc = int((request.form.get('ilosc') or '0').strip())
+    except ValueError:
+        nowa_ilosc = 0
+
+    if data_p and kod and nowa_ilosc >= 0:
+        poz = PlanModel.query.filter_by(data=data_p, kod=kod).first()
+        if poz:
+            poz.ilosc = nowa_ilosc
+            db.session.commit()
+
+    return redirect(url_for('index', linia='plan', wybrana_data_planu=data_p))
 
 @app.route('/usun-z-planu')
 def usun_z_planu():
