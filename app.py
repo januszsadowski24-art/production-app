@@ -27,8 +27,18 @@ db = SQLAlchemy(app)
 class ArtykulModel(db.Model):
     __tablename__ = 'produkty_baza'
     kod = db.Column(db.String(50), primary_key=True)
-    nazwa = db.Column(db.String(200), nullable=False)
-    odbiorca = db.Column(db.String(100), nullable=False)
+    nazwa = db.Column(db.String(250), nullable=False)
+    odbiorca = db.Column(db.String(120), nullable=False)
+    indeks_luzu = db.Column(db.String(80), nullable=True, default="")
+    indeks_wg = db.Column(db.String(80), nullable=True, default="")
+    nazwa_wg = db.Column(db.String(250), nullable=True, default="")
+    oety_1 = db.Column(db.String(80), nullable=True, default="")
+    oety_2 = db.Column(db.String(80), nullable=True, default="")
+    okub = db.Column(db.String(80), nullable=True, default="")
+    oban_okan = db.Column(db.String(80), nullable=True, default="")
+    ofol_1 = db.Column(db.String(80), nullable=True, default="")
+    ofol_2 = db.Column(db.String(80), nullable=True, default="")
+    mhd_max = db.Column(db.Integer, nullable=True, default=0)
 
 class UzytkownikModel(db.Model):
     __tablename__ = 'uzytkownicy_baza'
@@ -44,6 +54,9 @@ class PlanModel(db.Model):
     data = db.Column(db.String(20), nullable=False)
     kod = db.Column(db.String(50), nullable=False)
     ilosc = db.Column(db.Integer, nullable=False)
+    linia = db.Column(db.String(10), nullable=False, default="")
+    zmiana = db.Column(db.String(10), nullable=False, default="")
+    uwagi = db.Column(db.String(250), nullable=False, default="")
 
 class WpisProdukcyjnyModel(db.Model):
     __tablename__ = 'historia_produkcji'
@@ -278,6 +291,89 @@ DEFAULT_EMPLOYEES_LIST = [
     ("EMP025", "Niewiadomski Arkadiusz"),
 ]
 
+# --- FUNKCJE POMOCNICZE I IMPORT Z EXCELA ---
+
+def klucz_sortowania_kodu(kod):
+    kod_str = str(kod or "").strip()
+    kod_bez_spacji = re.sub(r"\s+", "", kod_str)
+    if kod_bez_spacji.isdigit():
+        return (0, int(kod_bez_spacji), kod_str)
+    cyfry = re.findall(r"\d+", kod_bez_spacji)
+    if cyfry:
+        return (1, int(cyfry[0]), kod_str)
+    return (2, 0, kod_str)
+
+def _czysc_tekst_excel(val):
+    if val is None:
+        return ""
+    s = str(val).replace("\xa0", " ").replace("\n", " ").replace("\r", " ")
+    return re.sub(r"\s+", " ", s).strip()
+
+def _czysc_kod_ean(val):
+    if val is None:
+        return ""
+    if isinstance(val, float) and val.is_integer():
+        val = int(val)
+    s = str(val).replace("\xa0", " ")
+    return re.sub(r"\s+", " ", s).strip()
+
+def importuj_baze_z_excela(sciezka="zestawienie do planu.xlsx"):
+    if not os.path.exists(sciezka):
+        return 0, f"Nie znaleziono pliku: {sciezka}"
+
+    wb = openpyxl.load_workbook(sciezka, data_only=True)
+    ws = wb["Arkusz1"] if "Arkusz1" in wb.sheetnames else wb.active
+
+    zaimportowano = 0
+    for r_idx in range(2, ws.max_row + 1):
+        kod = _czysc_kod_ean(ws.cell(row=r_idx, column=3).value)
+        odbiorca = _czysc_tekst_excel(ws.cell(row=r_idx, column=5).value)
+        nazwa = _czysc_tekst_excel(ws.cell(row=r_idx, column=6).value)
+        if not kod or not nazwa:
+            continue
+
+        indeks_luzu = _czysc_tekst_excel(ws.cell(row=r_idx, column=2).value)
+        indeks_wg = _czysc_tekst_excel(ws.cell(row=r_idx, column=7).value)
+        nazwa_wg = _czysc_tekst_excel(ws.cell(row=r_idx, column=8).value)
+        oety_1 = _czysc_tekst_excel(ws.cell(row=r_idx, column=9).value)
+        oety_2 = _czysc_tekst_excel(ws.cell(row=r_idx, column=10).value)
+        okub = _czysc_tekst_excel(ws.cell(row=r_idx, column=11).value)
+        oban_okan = _czysc_tekst_excel(ws.cell(row=r_idx, column=12).value)
+        ofol_1 = _czysc_tekst_excel(ws.cell(row=r_idx, column=13).value)
+        ofol_2 = _czysc_tekst_excel(ws.cell(row=r_idx, column=14).value)
+        mhd_raw = ws.cell(row=r_idx, column=15).value
+
+        try:
+            mhd_val = int(float(str(mhd_raw).replace(",", ".").strip())) if mhd_raw is not None and str(mhd_raw).strip() != "" else 0
+        except ValueError:
+            mhd_val = 0
+
+        art = ArtykulModel.query.get(kod)
+        if art:
+            art.nazwa = nazwa
+            art.odbiorca = odbiorca
+            art.indeks_luzu = indeks_luzu
+            art.indeks_wg = indeks_wg
+            art.nazwa_wg = nazwa_wg
+            art.oety_1 = oety_1
+            art.oety_2 = oety_2
+            art.okub = okub
+            art.oban_okan = oban_okan
+            art.ofol_1 = ofol_1
+            art.ofol_2 = ofol_2
+            art.mhd_max = mhd_val
+        else:
+            db.session.add(ArtykulModel(
+                kod=kod, nazwa=nazwa, odbiorca=odbiorca,
+                indeks_luzu=indeks_luzu, indeks_wg=indeks_wg, nazwa_wg=nazwa_wg,
+                oety_1=oety_1, oety_2=oety_2, okub=okub, oban_okan=oban_okan,
+                ofol_1=ofol_1, ofol_2=ofol_2, mhd_max=mhd_val
+            ))
+        zaimportowano += 1
+
+    db.session.commit()
+    return zaimportowano, f"Zaimportowano/zaktualizowano {zaimportowano} artykułów z pliku {sciezka}."
+
 with app.app_context():
     db.create_all()
 
@@ -286,6 +382,23 @@ with app.app_context():
             conn.execute(text("ALTER TABLE linie_monitor_stan ADD COLUMN IF NOT EXISTS started_by_login VARCHAR(80)"))
             conn.execute(text("ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS started_by_login VARCHAR(80)"))
             conn.execute(text("ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS ended_by_login VARCHAR(80)"))
+
+            for col_sql in [
+                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS indeks_luzu VARCHAR(80) DEFAULT ''",
+                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS indeks_wg VARCHAR(80) DEFAULT ''",
+                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS nazwa_wg VARCHAR(250) DEFAULT ''",
+                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS oety_1 VARCHAR(80) DEFAULT ''",
+                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS oety_2 VARCHAR(80) DEFAULT ''",
+                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS okub VARCHAR(80) DEFAULT ''",
+                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS oban_okan VARCHAR(80) DEFAULT ''",
+                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS ofol_1 VARCHAR(80) DEFAULT ''",
+                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS ofol_2 VARCHAR(80) DEFAULT ''",
+                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS mhd_max INTEGER DEFAULT 0",
+                "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS linia VARCHAR(10) DEFAULT ''",
+                "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT ''",
+                "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS uwagi VARCHAR(250) DEFAULT ''"
+            ]:
+                conn.execute(text(col_sql))
     except Exception:
         pass
 
@@ -358,21 +471,25 @@ with app.app_context():
             db.session.add(LiniaMonitorStanModel(linia_id=lid, status='IDLE', start_time_iso=None, reason='', started_by_login=None))
     db.session.commit()
 
-# --- FUNKCJE POMOCNICZE ---
-
-def klucz_sortowania_kodu(kod):
-    kod_str = str(kod or "").strip()
-    kod_bez_spacji = re.sub(r"\s+", "", kod_str)
-    if kod_bez_spacji.isdigit():
-        return (0, int(kod_bez_spacji), kod_str)
-    cyfry = re.findall(r"\d+", kod_bez_spacji)
-    if cyfry:
-        return (1, int(cyfry[0]), kod_str)
-    return (2, 0, kod_str)
-
 def pobierz_posortowane_produkty():
     posortowane = sorted(ArtykulModel.query.all(), key=lambda p: klucz_sortowania_kodu(p.kod))
-    produkty_dict = {p.kod: {"nazwa": p.nazwa, "odbiorca": p.odbiorca} for p in posortowane}
+    produkty_dict = {
+        p.kod: {
+            "nazwa": p.nazwa,
+            "odbiorca": p.odbiorca,
+            "indeks_luzu": p.indeks_luzu or "",
+            "indeks_wg": p.indeks_wg or "",
+            "nazwa_wg": p.nazwa_wg or "",
+            "oety_1": p.oety_1 or "",
+            "oety_2": p.oety_2 or "",
+            "okub": p.okub or "",
+            "oban_okan": p.oban_okan or "",
+            "ofol_1": p.ofol_1 or "",
+            "ofol_2": p.ofol_2 or "",
+            "mhd_max": int(p.mhd_max or 0)
+        }
+        for p in posortowane
+    }
     posortowane_kody = [p.kod for p in posortowane]
     return produkty_dict, posortowane_kody
 
@@ -1970,6 +2087,9 @@ KONCOWKI_TEMPLATE = """
         .wyd-stat-row { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #eee; }
         .wyd-stat-row:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
 
+        .plan-meta-badge { display: inline-block; background: #e0f2fe; color: #0369a1; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: bold; margin-left: 5px; }
+        .plan-subdetails { font-size: 11.5px; color: #475569; margin-top: 2px; }
+
         @media print {
             .header-bar, .tabs, form, button, .filter-input { display: none !important; }
             body { background: white; padding: 0; }
@@ -2028,19 +2148,31 @@ KONCOWKI_TEMPLATE = """
 
             const dataProd = document.getElementById('dataProdInput')?.value || "{{ dzis }}";
             if (kod && baza[kod]) {
-                nazwaInput.value = baza[kod].nazwa;
-                odbiorcaInput.value = baza[kod].odbiorca;
+                const prod = baza[kod];
+                nazwaInput.value = prod.nazwa;
+                odbiorcaInput.value = prod.odbiorca;
+
+                let planHtml = '';
                 const planNaDzien = calyPlan[dataProd] || {};
                 if (planNaDzien[kod] !== undefined) {
                     const planKwota = planNaDzien[kod];
                     const wykonaneKwota = (zrealizowanoDzien[dataProd] && zrealizowanoDzien[dataProd][kod]) ? zrealizowanoDzien[dataProd][kod] : 0;
                     const pozostalo = Math.max(planKwota - wykonaneKwota, 0);
-                    infoBox.style.display = 'block';
-                    infoBox.innerHTML = '📋 <b>' + UI_KT.plan_lbl + ' (' + dataProd + '):</b> ' + planKwota + ' | ✅ <b>' + UI_KT.wykonano + '</b> ' + wykonaneKwota + ' | ⚠️ <b>' + UI_KT.pozostalo + '</b> <b>' + pozostalo + '</b>';
+                    planHtml = '📋 <b>' + UI_KT.plan_lbl + ' (' + dataProd + '):</b> ' + planKwota + ' | ✅ <b>' + UI_KT.wykonano + '</b> ' + wykonaneKwota + ' | ⚠️ <b>' + UI_KT.pozostalo + '</b> <b>' + pozostalo + '</b>';
                 } else {
-                    infoBox.style.display = 'block';
-                    infoBox.innerHTML = 'ℹ️ ' + UI_KT.brak_planu_dzis + ' (<b>' + dataProd + '</b>)';
+                    planHtml = 'ℹ️ ' + UI_KT.brak_planu_dzis + ' (<b>' + dataProd + '</b>)';
                 }
+
+                const extraParts = [];
+                if (prod.indeks_luzu) extraParts.push('<b>Luz:</b> ' + prod.indeks_luzu);
+                if (prod.indeks_wg) extraParts.push('<b>WG:</b> ' + prod.indeks_wg + (prod.nazwa_wg ? ' (' + prod.nazwa_wg + ')' : ''));
+                if (prod.mhd_max) extraParts.push('<b>MHD MAX:</b> ' + prod.mhd_max + ' dni');
+                if (prod.oety_1 || prod.oety_2) extraParts.push('<b>OETY:</b> ' + [prod.oety_1, prod.oety_2].filter(Boolean).join(' / '));
+                if (prod.okub || prod.oban_okan) extraParts.push('<b>OKUB/OBAN:</b> ' + [prod.okub, prod.oban_okan].filter(Boolean).join(' / '));
+                if (prod.ofol_1 || prod.ofol_2) extraParts.push('<b>OFOL:</b> ' + [prod.ofol_1, prod.ofol_2].filter(Boolean).join(' / '));
+
+                infoBox.style.display = 'block';
+                infoBox.innerHTML = planHtml + (extraParts.length ? '<div style="margin-top:5px; font-size:12px; color:#1e3a8a;">' + extraParts.join(' • ') + '</div>' : '');
             } else {
                 nazwaInput.value = "";
                 odbiorcaInput.value = "";
@@ -2270,22 +2402,58 @@ KONCOWKI_TEMPLATE = """
             <div class="plan-section">
                 <h3 style="margin-top: 0; color: #385723;">📋 {{ t.wklej_plan }}</h3>
                 <form action="/zapisz-plan" method="POST" style="margin-bottom: 20px;">
-                    <label><b>{{ t.wybierz_dzien_plan }}</b></label>
-                    <input type="date" name="data_planu" value="{{ wybrana_data_planu or dzis }}" style="max-width: 250px; margin-bottom: 15px;" required>
-                    <p style="font-size: 13px; color: #444;">{{ t.instrukcja_plan }}</p>
+                    <div class="row">
+                        <div>
+                            <label><b>{{ t.wybierz_dzien_plan }}</b></label>
+                            <input type="date" name="data_planu" value="{{ wybrana_data_planu or dzis }}" required>
+                        </div>
+                        <div>
+                            <label><b>{{ t.th_linia }} (opcjonalnie):</b></label>
+                            <select name="linia_planu">
+                                <option value="">-- Wszystkie / nieokreślona --</option>
+                                <option value="1">{{ t.linia_1 }}</option>
+                                <option value="2">{{ t.linia_2 }}</option>
+                                <option value="3">{{ t.linia_3 }}</option>
+                                <option value="4">{{ t.linia_4 }}</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label><b>{{ t.th_zmiana }} (opcjonalnie):</b></label>
+                            <select name="zmiana_planu">
+                                <option value="">-- Dowolna --</option>
+                                <option value="1">{{ t.th_zmiana }} 1</option>
+                                <option value="2">{{ t.th_zmiana }} 2</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label><b>Uwagi (opcjonalnie):</b></label>
+                            <input type="text" name="uwagi_planu" placeholder="np. priorytet / partia...">
+                        </div>
+                    </div>
+                    <p style="font-size: 13px; color: #444; margin-top: 12px;">{{ t.instrukcja_plan }}</p>
                     <textarea name="surowy_plan" rows="8" placeholder="Wklej skopiowane kolumny z Excela (Kod [Tab] Ilość)..." style="font-family: monospace; font-size: 13px;"></textarea>
                     <button type="submit" style="background: #385723;">{{ t.zapisz_plan_btn }}</button>
                 </form>
 
                 <h4 style="border-top: 1px solid #c8e1b9; padding-top: 15px;">{{ t.podglad_planu }}</h4>
-                <form method="GET" action="/" style="margin-bottom: 15px; display: flex; gap: 10px; align-items: flex-end;">
+                <form method="GET" action="/" style="margin-bottom: 15px; display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap;">
                     <input type="hidden" name="linia" value="plan">
-                    <div style="flex: 1; max-width: 300px;">
+                    <div style="flex: 1; min-width: 200px; max-width: 260px;">
                         <label><b>{{ t.wybierz_dzien_plan }}</b></label>
                         <select name="wybrana_data_planu" onchange="this.form.submit()">
                             {% for data_p in dostepne_daty_planu %}
                                 <option value="{{ data_p }}" {{ 'selected' if data_p == wybrana_data_planu else '' }}>📅 {{ data_p }}</option>
                             {% endfor %}
+                        </select>
+                    </div>
+                    <div style="flex: 1; min-width: 170px; max-width: 220px;">
+                        <label><b>Filtruj linię:</b></label>
+                        <select name="filtr_linia_plan" onchange="this.form.submit()">
+                            <option value="" {{ 'selected' if not filtr_linia_plan else '' }}>Wszystkie</option>
+                            <option value="1" {{ 'selected' if filtr_linia_plan == '1' else '' }}>{{ t.linia_1 }}</option>
+                            <option value="2" {{ 'selected' if filtr_linia_plan == '2' else '' }}>{{ t.linia_2 }}</option>
+                            <option value="3" {{ 'selected' if filtr_linia_plan == '3' else '' }}>{{ t.linia_3 }}</option>
+                            <option value="4" {{ 'selected' if filtr_linia_plan == '4' else '' }}>{{ t.linia_4 }}</option>
                         </select>
                     </div>
                 </form>
@@ -2296,17 +2464,44 @@ KONCOWKI_TEMPLATE = """
                         <b>📅 {{ wybrana_data_planu }}</b>
                         <ul style="margin: 10px 0 0 20px; padding: 0; font-size: 13px;">
                             {% for kod, szt in plan_wybrany_podglad.items() %}
-                                <li style="margin-bottom: 6px;">
-                                    <b>{{ kod }}</b> - {{ produkty_baza.get(kod, {}).get('nazwa', 'Nieznany') }}: <b>{{ szt }} szt.</b>
+                                {% set p_info = produkty_baza.get(kod, {}) %}
+                                {% set m_info = plan_meta_wybrany.get(kod, {}) %}
+                                <li style="margin-bottom: 8px;">
+                                    <b>{{ kod }}</b> - {{ p_info.get('nazwa', 'Nieznany') }}: <b>{{ szt }} szt.</b>
+                                    {% if m_info.get('linia') %}<span class="plan-meta-badge">L{{ m_info.get('linia') }}</span>{% endif %}
+                                    {% if m_info.get('zmiana') %}<span class="plan-meta-badge">Z{{ m_info.get('zmiana') }}</span>{% endif %}
+                                    {% if m_info.get('uwagi') %}<span class="plan-meta-badge">{{ m_info.get('uwagi') }}</span>{% endif %}
                                     (<a href="/?linia=plan&wybrana_data_planu={{ wybrana_data_planu }}&edytuj_kod={{ kod }}" style="color: #0284c7; text-decoration: none; font-weight: bold;">{{ t.edytuj }}</a>
                                     | <a href="/usun-z-planu?data={{ wybrana_data_planu }}&kod={{ kod }}" style="color: red; text-decoration: none;">{{ t.usun }}</a>)
 
+                                    {% if p_info.get('odbiorca') or p_info.get('indeks_luzu') or p_info.get('mhd_max') %}
+                                        <div class="plan-subdetails">
+                                            {% if p_info.get('odbiorca') %}Klient: <b>{{ p_info.get('odbiorca') }}</b>{% endif %}
+                                            {% if p_info.get('indeks_luzu') %} • Luz: <b>{{ p_info.get('indeks_luzu') }}</b>{% endif %}
+                                            {% if p_info.get('indeks_wg') %} • WG: <b>{{ p_info.get('indeks_wg') }}</b>{% endif %}
+                                            {% if p_info.get('mhd_max') %} • MHD MAX: <b>{{ p_info.get('mhd_max') }}d</b>{% endif %}
+                                        </div>
+                                    {% endif %}
+
                                     {% if edytuj_kod == kod %}
-                                        <form method="POST" action="/edytuj-plan" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; padding: 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 5px; max-width: 480px;">
+                                        <form method="POST" action="/edytuj-plan" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; padding: 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 5px; max-width: 720px;">
                                             <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
                                             <input type="hidden" name="kod" value="{{ kod }}">
                                             <span style="font-size: 12px; font-weight: bold;">{{ t.nowa_ilosc_szt }}</span>
-                                            <input type="number" name="ilosc" min="0" value="{{ szt }}" required style="width: 110px; margin-top: 0; padding: 5px 8px;">
+                                            <input type="number" name="ilosc" min="0" value="{{ szt }}" required style="width: 105px; margin-top: 0; padding: 5px 8px;">
+                                            <select name="linia" style="width: 100px; margin-top: 0; padding: 5px 6px;">
+                                                <option value="" {{ 'selected' if not m_info.get('linia') else '' }}>Linia -</option>
+                                                <option value="1" {{ 'selected' if m_info.get('linia') == '1' else '' }}>L1</option>
+                                                <option value="2" {{ 'selected' if m_info.get('linia') == '2' else '' }}>L2</option>
+                                                <option value="3" {{ 'selected' if m_info.get('linia') == '3' else '' }}>L3</option>
+                                                <option value="4" {{ 'selected' if m_info.get('linia') == '4' else '' }}>L4</option>
+                                            </select>
+                                            <select name="zmiana" style="width: 105px; margin-top: 0; padding: 5px 6px;">
+                                                <option value="" {{ 'selected' if not m_info.get('zmiana') else '' }}>Zmiana -</option>
+                                                <option value="1" {{ 'selected' if m_info.get('zmiana') == '1' else '' }}>Z1</option>
+                                                <option value="2" {{ 'selected' if m_info.get('zmiana') == '2' else '' }}>Z2</option>
+                                            </select>
+                                            <input type="text" name="uwagi" value="{{ m_info.get('uwagi', '') }}" placeholder="Uwagi..." style="width: 140px; margin-top: 0; padding: 5px 8px;">
                                             <button type="submit" style="width: auto; margin-top: 0; padding: 6px 12px; font-size: 12px; background: #0284c7;">{{ t.zapisz_zmiane_btn }}</button>
                                             <a href="/?linia=plan&wybrana_data_planu={{ wybrana_data_planu }}" style="font-size: 12px; color: #475569; text-decoration: none; padding: 4px 6px;">{{ t.anuluj_btn }}</a>
                                         </form>
@@ -2506,24 +2701,63 @@ KONCOWKI_TEMPLATE = """
         {% elif linia == 'db_art' and 'db_art' in dostep %}
             <div class="db-section">
                 <h3 style="margin-top: 0; color: #856404;">📦 {{ t.zarzadzanie_art }}</h3>
+
+                {% if role == 'admin' %}
+                <form action="/import-artykuly-excel" method="POST" style="margin-bottom: 15px; background: #fef9c3; padding: 12px 15px; border-radius: 6px; border: 1px solid #facc15; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                    <div style="font-size: 13px; color: #713f12;">
+                        <b>📥 Import z pliku Excel:</b> <code>zestawienie do planu.xlsx</code> (uzupełni EAN, klienta, nazwę luzu, indeks luzu, wyrób gotowy, etykiety, folie i MHD MAX).
+                    </div>
+                    <button type="submit" style="width: auto; margin-top: 0; padding: 8px 16px; font-size: 13px; background: #ca8a04; color: white;">📥 Importuj z Excela</button>
+                </form>
+                {% endif %}
+
                 <form action="/dodaj-artykul" method="POST" style="margin-bottom: 25px; background: white; padding: 15px; border-radius: 6px;">
                     <div class="row">
                         <div><label>{{ t.kol_kod }}:</label><input type="text" name="kod" placeholder="{{ t.ph_kod }}" required></div>
                         <div><label>{{ t.kol_nazwa }}:</label><input type="text" name="nazwa" placeholder="{{ t.ph_nazwa }}" required></div>
                         <div><label>{{ t.kol_odbiorca }}:</label><input type="text" name="odbiorca" placeholder="{{ t.ph_odbiorca }}" required></div>
+                        <div><label>MHD MAX (dni):</label><input type="number" name="mhd_max" min="0" placeholder="np. 20"></div>
                     </div>
-                    <button type="submit" style="background: #ffc107; color: #000; margin-top: 10px;">{{ t.dodaj_art_btn }}</button>
+                    <div class="row" style="margin-top: 8px;">
+                        <div><label>Indeks luzu:</label><input type="text" name="indeks_luzu" placeholder="np. LWRA-0400-0064"></div>
+                        <div><label>Indeks WG:</label><input type="text" name="indeks_wg" placeholder="np. WWRA-0400-0038"></div>
+                        <div><label>Nazwa WG:</label><input type="text" name="nazwa_wg" placeholder="Nazwa wyrobu gotowego"></div>
+                    </div>
+                    <div class="row" style="margin-top: 8px;">
+                        <div><label>OETY 1 / OETY 2:</label><input type="text" name="oety_1" placeholder="OETY 1"><input type="text" name="oety_2" placeholder="OETY 2" style="margin-top: 4px;"></div>
+                        <div><label>OKUB / OBAN-OKAN:</label><input type="text" name="okub" placeholder="OKUB"><input type="text" name="oban_okan" placeholder="OBAN/OKAN" style="margin-top: 4px;"></div>
+                        <div><label>OFOL 1 / OFOL 2:</label><input type="text" name="ofol_1" placeholder="OFOL 1"><input type="text" name="ofol_2" placeholder="OFOL 2" style="margin-top: 4px;"></div>
+                    </div>
+                    <button type="submit" style="background: #ffc107; color: #000; margin-top: 12px;">{{ t.dodaj_art_btn }}</button>
                 </form>
                 <h4>{{ t.istniejace_art }} ({{ produkty_baza|length }})</h4>
-                <div style="max-height: 400px; overflow-y: auto; background: white; border-radius: 6px;">
+                <div style="max-height: 420px; overflow-y: auto; background: white; border-radius: 6px;">
                     <table>
-                        <tr><th>{{ t.kol_kod }}</th><th>{{ t.kol_nazwa }}</th><th>{{ t.kol_odbiorca }}</th><th>{{ t.kol_akcja }}</th></tr>
+                        <tr>
+                            <th>{{ t.kol_kod }}</th>
+                            <th>{{ t.kol_nazwa }}</th>
+                            <th>{{ t.kol_odbiorca }}</th>
+                            <th>Luz / WG</th>
+                            <th>Etykiety / Folie</th>
+                            <th>MHD</th>
+                            <th>{{ t.kol_akcja }}</th>
+                        </tr>
                         {% for kod in posortowane_kody %}
                         {% set info = produkty_baza[kod] %}
                         <tr>
                             <td><b>{{ kod }}</b></td>
                             <td>{{ info.nazwa }}</td>
                             <td>{{ info.odbiorca }}</td>
+                            <td style="font-size: 11.5px;">
+                                {% if info.indeks_luzu %}<div>Luz: {{ info.indeks_luzu }}</div>{% endif %}
+                                {% if info.indeks_wg %}<div>WG: {{ info.indeks_wg }}</div>{% endif %}
+                            </td>
+                            <td style="font-size: 11.5px;">
+                                {% if info.oety_1 or info.oety_2 %}<div>OETY: {{ [info.oety_1, info.oety_2] | select | join(' / ') }}</div>{% endif %}
+                                {% if info.okub or info.oban_okan %}<div>OKUB/OBAN: {{ [info.okub, info.oban_okan] | select | join(' / ') }}</div>{% endif %}
+                                {% if info.ofol_1 or info.ofol_2 %}<div>OFOL: {{ [info.ofol_1, info.ofol_2] | select | join(' / ') }}</div>{% endif %}
+                            </td>
+                            <td>{{ info.mhd_max if info.mhd_max else '-' }}</td>
                             <td><a href="/usun-artykul/{{ kod }}" style="color: red; text-decoration: none;">{{ t.usun }}</a></td>
                         </tr>
                         {% endfor %}
@@ -3148,7 +3382,7 @@ def index():
             KONCOWKI_TEMPLATE, t=t, lang=lang, wypr_zmiana=None, user=user, role=role,
             pelna_nazwa=pelna_nazwa, dostep=dostep, can_access_produkcja=can_access_produkcja,
             produkty_json="{}", posortowane_kody=[], plan_json="{}", plan_wybrany_podglad={},
-            zrealizowane_json="{}"
+            plan_meta_wybrany={}, filtr_linia_plan="", zrealizowane_json="{}"
         )
 
     linia = request.args.get('linia', session.get('aktywna_linia', '1'))
@@ -3165,15 +3399,29 @@ def index():
     produkty_baza, posortowane_kody = pobierz_posortowane_produkty()
 
     plan_produkcyjny = {}
+    plan_meta_all = {}
     for pl in PlanModel.query.all():
         plan_produkcyjny.setdefault(pl.data, {})[pl.kod] = pl.ilosc
+        plan_meta_all.setdefault(pl.data, {})[pl.kod] = {
+            "linia": pl.linia or "",
+            "zmiana": pl.zmiana or "",
+            "uwagi": pl.uwagi or ""
+        }
 
     dostepne_daty_planu = sorted(plan_produkcyjny.keys(), reverse=True)
     wybrana_data_planu = request.args.get('wybrana_data_planu', dostepne_daty_planu[0] if dostepne_daty_planu else dzis)
     if wybrana_data_planu not in plan_produkcyjny and dostepne_daty_planu:
         wybrana_data_planu = dostepne_daty_planu[0]
 
+    filtr_linia_plan = (request.args.get('filtr_linia_plan') or '').strip()
+    plan_meta_wybrany = plan_meta_all.get(wybrana_data_planu, {})
     plan_wybrany_podglad_raw = plan_produkcyjny.get(wybrana_data_planu, {})
+    if filtr_linia_plan:
+        plan_wybrany_podglad_raw = {
+            k: v for k, v in plan_wybrany_podglad_raw.items()
+            if plan_meta_wybrany.get(k, {}).get("linia", "") == filtr_linia_plan
+        }
+
     plan_wybrany_podglad = {
         k: plan_wybrany_podglad_raw[k]
         for k in sorted(plan_wybrany_podglad_raw.keys(), key=klucz_sortowania_kodu)
@@ -3271,6 +3519,7 @@ def index():
         posortowane_kody=posortowane_kody,
         produkty_json=json.dumps(produkty_baza), plan_json=json.dumps(plan_produkcyjny),
         plan_produkcyjny=plan_produkcyjny, plan_wybrany_podglad=plan_wybrany_podglad,
+        plan_meta_wybrany=plan_meta_wybrany, filtr_linia_plan=filtr_linia_plan,
         zrealizowane_json=json.dumps(zrealizowane_z_datami),
         plan_wybrany_prog=plan_wybrany_prog, wykonane_dla_wybranej_daty_prog=wykonane_dla_wybranej_daty_prog,
         suma_planu_calkowita_prog=suma_planu_calkowita_prog, suma_wykonana_calkowita_prog=suma_wykonana_calkowita_prog,
@@ -3344,6 +3593,14 @@ def usun(wpis_id):
         db.session.commit()
     return redirect(url_for('index', linia=session.get('aktywna_linia', '1'), wybrana_data=data_p))
 
+@app.route('/import-artykuly-excel', methods=['POST'])
+def import_artykuly_excel():
+    if session.get('rola') != 'admin':
+        return "Brak uprawnień!"
+    _, msg = importuj_baze_z_excela("zestawienie do planu.xlsx")
+    session['error_msg'] = msg
+    return redirect(url_for('index', linia='db_art'))
+
 @app.route('/dodaj-artykul', methods=['POST'])
 def dodaj_artykul():
     if session.get('rola') != 'admin':
@@ -3351,13 +3608,42 @@ def dodaj_artykul():
     kod = request.form.get('kod', '').strip()
     nazwa = request.form.get('nazwa', '').strip()
     odbiorca = request.form.get('odbiorca', '').strip()
+    indeks_luzu = (request.form.get('indeks_luzu') or '').strip()
+    indeks_wg = (request.form.get('indeks_wg') or '').strip()
+    nazwa_wg = (request.form.get('nazwa_wg') or '').strip()
+    oety_1 = (request.form.get('oety_1') or '').strip()
+    oety_2 = (request.form.get('oety_2') or '').strip()
+    okub = (request.form.get('okub') or '').strip()
+    oban_okan = (request.form.get('oban_okan') or '').strip()
+    ofol_1 = (request.form.get('ofol_1') or '').strip()
+    ofol_2 = (request.form.get('ofol_2') or '').strip()
+    try:
+        mhd_val = int((request.form.get('mhd_max') or '0').strip())
+    except ValueError:
+        mhd_val = 0
+
     if kod and nazwa:
         istniejacy = ArtykulModel.query.get(kod)
         if istniejacy:
             istniejacy.nazwa = nazwa
             istniejacy.odbiorca = odbiorca
+            istniejacy.indeks_luzu = indeks_luzu
+            istniejacy.indeks_wg = indeks_wg
+            istniejacy.nazwa_wg = nazwa_wg
+            istniejacy.oety_1 = oety_1
+            istniejacy.oety_2 = oety_2
+            istniejacy.okub = okub
+            istniejacy.oban_okan = oban_okan
+            istniejacy.ofol_1 = ofol_1
+            istniejacy.ofol_2 = ofol_2
+            istniejacy.mhd_max = mhd_val
         else:
-            db.session.add(ArtykulModel(kod=kod, nazwa=nazwa, odbiorca=odbiorca))
+            db.session.add(ArtykulModel(
+                kod=kod, nazwa=nazwa, odbiorca=odbiorca,
+                indeks_luzu=indeks_luzu, indeks_wg=indeks_wg, nazwa_wg=nazwa_wg,
+                oety_1=oety_1, oety_2=oety_2, okub=okub, oban_okan=oban_okan,
+                ofol_1=ofol_1, ofol_2=ofol_2, mhd_max=mhd_val
+            ))
         db.session.commit()
     return redirect(url_for('index', linia='db_art'))
 
@@ -3376,19 +3662,31 @@ def zapisz_plan():
     if session.get('rola') != 'admin':
         return "Brak uprawnień!"
     data_planu = request.form.get('data_planu')
+    linia_planu = (request.form.get('linia_planu') or '').strip()
+    zmiana_planu = (request.form.get('zmiana_planu') or '').strip()
+    uwagi_planu = (request.form.get('uwagi_planu') or '').strip()
     surowy = request.form.get('surowy_plan')
     if data_planu and surowy:
         for w in surowy.split('\n'):
             czesci = w.split('\t')
             if len(czesci) >= 2:
-                kod = czesci[0].strip()
+                kod = re.sub(r"\s+", " ", czesci[0].replace("\xa0", " ")).strip()
                 try:
                     ilosc = int(czesci[1].strip().replace(' ', ''))
                     istniejacy = PlanModel.query.filter_by(data=data_planu, kod=kod).first()
                     if istniejacy:
                         istniejacy.ilosc = ilosc
+                        if linia_planu:
+                            istniejacy.linia = linia_planu
+                        if zmiana_planu:
+                            istniejacy.zmiana = zmiana_planu
+                        if uwagi_planu:
+                            istniejacy.uwagi = uwagi_planu
                     else:
-                        db.session.add(PlanModel(data=data_planu, kod=kod, ilosc=ilosc))
+                        db.session.add(PlanModel(
+                            data=data_planu, kod=kod, ilosc=ilosc,
+                            linia=linia_planu, zmiana=zmiana_planu, uwagi=uwagi_planu
+                        ))
                 except ValueError:
                     pass
         db.session.commit()
@@ -3400,6 +3698,9 @@ def edytuj_plan():
         return "Brak uprawnień!"
     data_p = (request.form.get('data_planu') or '').strip()
     kod = (request.form.get('kod') or '').strip()
+    linia_p = (request.form.get('linia') or '').strip()
+    zmiana_p = (request.form.get('zmiana') or '').strip()
+    uwagi_p = (request.form.get('uwagi') or '').strip()
     try:
         nowa_ilosc = int((request.form.get('ilosc') or '0').strip())
     except ValueError:
@@ -3409,6 +3710,9 @@ def edytuj_plan():
         poz = PlanModel.query.filter_by(data=data_p, kod=kod).first()
         if poz:
             poz.ilosc = nowa_ilosc
+            poz.linia = linia_p
+            poz.zmiana = zmiana_p
+            poz.uwagi = uwagi_p
             db.session.commit()
 
     return redirect(url_for('index', linia='plan', wybrana_data_planu=data_p))
