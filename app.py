@@ -2090,6 +2090,9 @@ KONCOWKI_TEMPLATE = """
         .plan-meta-badge { display: inline-block; background: #e0f2fe; color: #0369a1; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: bold; margin-left: 5px; }
         .plan-subdetails { font-size: 11.5px; color: #475569; margin-top: 2px; }
 
+        tr.plan-row-done td { background-color: #dcfce7 !important; color: #15803d !important; }
+        tr.plan-row-done .plan-subdetails { color: #166534 !important; }
+
         @media print {
             .header-bar, .tabs, form, button, .filter-input { display: none !important; }
             body { background: white; padding: 0; }
@@ -2233,6 +2236,7 @@ KONCOWKI_TEMPLATE = """
             const fOdbiorca = (document.getElementById('filterPlanOdbiorca')?.value || '').toLowerCase();
             const fLinia = (document.getElementById('filterPlanLinia')?.value || '').toLowerCase();
             const fIlosc = (document.getElementById('filterPlanIlosc')?.value || '').toLowerCase();
+            const fWykonano = (document.getElementById('filterPlanWykonano')?.value || '').toLowerCase();
             const fUwagi = (document.getElementById('filterPlanUwagi')?.value || '').toLowerCase();
 
             const rows = document.getElementById('planTableBody')?.getElementsByTagName('tr') || [];
@@ -2245,6 +2249,7 @@ KONCOWKI_TEMPLATE = """
                     (row.getAttribute('data-odbiorca') || '').toLowerCase().includes(fOdbiorca) &&
                     (row.getAttribute('data-lz') || '').toLowerCase().includes(fLinia) &&
                     (row.getAttribute('data-ilosc') || '').toLowerCase().includes(fIlosc) &&
+                    (row.getAttribute('data-wykonano') || '').toLowerCase().includes(fWykonano) &&
                     (row.getAttribute('data-uwagi') || '').toLowerCase().includes(fUwagi);
                 row.style.display = match ? "" : "none";
             }
@@ -2565,8 +2570,9 @@ KONCOWKI_TEMPLATE = """
                                         <th onclick="sortPlanTable(1, false)">{{ t.kol_nazwa }} ↕️<input type="text" id="filterPlanNazwa" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
                                         <th onclick="sortPlanTable(2, false)">{{ t.kol_odbiorca }} ↕️<input type="text" id="filterPlanOdbiorca" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
                                         <th onclick="sortPlanTable(3, false)">{{ t.th_linia }} / {{ t.th_zmiana }} ↕️<input type="text" id="filterPlanLinia" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th style="width: 120px;" onclick="sortPlanTable(4, true)">{{ t.plan_lbl }} ↕️<input type="text" id="filterPlanIlosc" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th onclick="sortPlanTable(5, false)">Uwagi ↕️<input type="text" id="filterPlanUwagi" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th style="width: 110px;" onclick="sortPlanTable(4, true)">{{ t.plan_lbl }} ↕️<input type="text" id="filterPlanIlosc" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th style="width: 135px;" onclick="sortPlanTable(5, true)">{{ t.wykonano.replace(':', '') }} ↕️<input type="text" id="filterPlanWykonano" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th onclick="sortPlanTable(6, false)">Uwagi ↕️<input type="text" id="filterPlanUwagi" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
                                         <th style="width: 145px;">{{ t.kol_akcja }}</th>
                                     </tr>
                                 </thead>
@@ -2579,17 +2585,24 @@ KONCOWKI_TEMPLATE = """
                                         {% set ofol_str = [p_info.get('ofol_1'), p_info.get('ofol_2')] | select | join(' / ') %}
                                         {% set okub_str = [p_info.get('okub'), p_info.get('oban_okan')] | select | join(' / ') %}
                                         {% set oety_str = [p_info.get('oety_1'), p_info.get('oety_2')] | select | join(' / ') %}
+                                        {% set wyk_plan = wykonane_dla_wybranej_daty_planu.get(kod, 0) %}
+                                        {% set poz_plan = [szt - wyk_plan, 0] | max %}
+                                        {% set nad_plan = [wyk_plan - szt, 0] | max %}
+                                        {% set proc_plan = (wyk_plan / szt * 100) | round | int if szt > 0 else 0 %}
+                                        {% set czy_wykonane = (szt > 0 and wyk_plan >= szt) %}
                                         <tr
+                                            class="{{ 'plan-row-done' if czy_wykonane else '' }}"
                                             data-kod="{{ kod }}"
                                             data-nazwa="{{ p_info.get('nazwa', 'Nieznany') }} {{ p_info.get('indeks_luzu', '') }} {{ p_info.get('indeks_wg', '') }} {{ ofol_str }} {{ okub_str }} {{ oety_str }} {{ mhd_data_str }}"
                                             data-odbiorca="{{ p_info.get('odbiorca', '-') }}"
                                             data-lz="{{ lz_txt or '-' }}"
                                             data-ilosc="{{ szt }}"
+                                            data-wykonano="{{ wyk_plan }} {{ proc_plan }}%"
                                             data-uwagi="{{ m_info.get('uwagi', '-') }}"
                                         >
                                             <td><b>{{ kod }}</b></td>
                                             <td>
-                                                <div>{{ p_info.get('nazwa', 'Nieznany') }}</div>
+                                                <div><b>{{ p_info.get('nazwa', 'Nieznany') }}</b>{% if czy_wykonane %} ✅{% endif %}</div>
                                                 <div class="plan-subdetails">
                                                     {% if p_info.get('indeks_luzu') %}Luz: <b>{{ p_info.get('indeks_luzu') }}</b>{% endif %}
                                                     {% if p_info.get('indeks_wg') %} • WG: <b>{{ p_info.get('indeks_wg') }}</b>{% endif %}
@@ -2606,6 +2619,16 @@ KONCOWKI_TEMPLATE = """
                                             <td>{{ p_info.get('odbiorca', '-') }}</td>
                                             <td>{{ lz_txt if lz_txt else '-' }}</td>
                                             <td><b>{{ szt }}</b> szt.</td>
+                                            <td>
+                                                <div><b>{{ wyk_plan }}</b> szt. (<b>{{ proc_plan }}%</b>)</div>
+                                                <div class="plan-subdetails">
+                                                    {% if czy_wykonane %}
+                                                        {% if nad_plan > 0 %}+{{ nad_plan }} szt.{% else %}Zrobione{% endif %}
+                                                    {% else %}
+                                                        {{ t.pozostalo }} <b>{{ poz_plan }}</b> szt.
+                                                    {% endif %}
+                                                </div>
+                                            </td>
                                             <td>{{ m_info.get('uwagi') if m_info.get('uwagi') else '-' }}</td>
                                             <td>
                                                 <a href="/?linia=plan&wybrana_data_planu={{ wybrana_data_planu }}&edytuj_kod={{ kod }}" style="color: #0284c7; text-decoration: none; font-weight: bold; margin-right: 6px;">{{ t.edytuj }}</a>
@@ -2614,7 +2637,7 @@ KONCOWKI_TEMPLATE = """
                                         </tr>
                                         {% if edytuj_kod == kod %}
                                         <tr class="plan-edit-row">
-                                            <td colspan="7" style="background: #f8fafc;">
+                                            <td colspan="8" style="background: #f8fafc;">
                                                 <form method="POST" action="/edytuj-plan" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0;">
                                                     <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
                                                     <input type="hidden" name="kod" value="{{ kod }}">
@@ -3523,7 +3546,8 @@ def index():
             KONCOWKI_TEMPLATE, t=t, lang=lang, wypr_zmiana=None, user=user, role=role,
             pelna_nazwa=pelna_nazwa, dostep=dostep, can_access_produkcja=can_access_produkcja,
             produkty_json="{}", posortowane_kody=[], plan_json="{}", plan_wybrany_podglad={},
-            plan_meta_wybrany={}, plan_mhd_daty={}, filtr_linia_plan="", zrealizowane_json="{}"
+            plan_meta_wybrany={}, plan_mhd_daty={}, wykonane_dla_wybranej_daty_planu={},
+            filtr_linia_plan="", zrealizowane_json="{}"
         )
 
     linia = request.args.get('linia', session.get('aktywna_linia', '1'))
@@ -3588,6 +3612,11 @@ def index():
         "etykieta_gora": w.etykieta_gora, "etykieta_dol": w.etykieta_dol,
         "czas_start": w.czas_start, "czas_koniec": w.czas_koniec, "operator": w.operator
     } for w in WpisProdukcyjnyModel.query.all()]
+
+    wykonane_dla_wybranej_daty_planu = {}
+    for w in wpisy_baza_wszystkie:
+        if w['data'] == wybrana_data_planu:
+            wykonane_dla_wybranej_daty_planu[w['kod']] = wykonane_dla_wybranej_daty_planu.get(w['kod'], 0) + int(w['ilosc'])
 
     dostepne_daty_wpisow = sorted(list(set([w['data'] for w in wpisy_baza_wszystkie] + [dzis])), reverse=True)
     dostepne_daty_wpisow_lub_planu = sorted(list(set(list(plan_produkcyjny.keys()) + [w['data'] for w in wpisy_baza_wszystkie] + [dzis])), reverse=True)
@@ -3674,6 +3703,7 @@ def index():
         produkty_json=json.dumps(produkty_baza), plan_json=json.dumps(plan_produkcyjny),
         plan_produkcyjny=plan_produkcyjny, plan_wybrany_podglad=plan_wybrany_podglad,
         plan_meta_wybrany=plan_meta_wybrany, plan_mhd_daty=plan_mhd_daty,
+        wykonane_dla_wybranej_daty_planu=wykonane_dla_wybranej_daty_planu,
         filtr_linia_plan=filtr_linia_plan,
         zrealizowane_json=json.dumps(zrealizowane_z_datami),
         plan_wybrany_prog=plan_wybrany_prog, wykonane_dla_wybranej_daty_prog=wykonane_dla_wybranej_daty_prog,
@@ -3998,7 +4028,7 @@ def stworz_arkusz_linii(wb, sheet_title, wpisy_linii, wybrana_data, zmiana_label
                 right=thick_black if c_idx == 12 else None
             )
 
-    ws_linia['A3'] = f"ROZCHÓD WEWNĘTRZNY - OCENA PRODUKTU - WYRÓB GOTOWY (ZMIANA {zmiana_label})"
+    ws_linia['A3'] = f"ROZCHÓD WEWNĘTRNY - OCENA PRODUKTU - WYRÓB GOTOWY (ZMIANA {zmiana_label})"
     ws_linia['A3'].font = Font(name="Calibri", size=13, bold=True, color="1F497D")
     ws_linia.merge_cells('F10:H10')
     ws_linia.cell(row=10, column=6, value="Ocena i zwolnienie partii produktu*\nCP4 Wygląd produktu, prawidłowa, czytelna etykieta***")
