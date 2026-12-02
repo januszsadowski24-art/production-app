@@ -2906,7 +2906,7 @@ def api_produkcja_linia_akcja():
                     emp_name=act.emp_name,
                     line_id=act.line_id,
                     start_time_iso=str(act.start_time_iso),
-                    end_iso=now_iso,
+                    end_time_iso=now_iso,
                     duration_sec=dur_emp,
                     iso_date=act.iso_date or today_iso
                 ))
@@ -2962,7 +2962,7 @@ def api_produkcja_skan_pracownika():
                 emp_name=same_line_act.emp_name,
                 line_id=same_line_act.line_id,
                 start_time_iso=str(same_line_act.start_time_iso),
-                end_iso=now_iso,
+                end_time_iso=now_iso,
                 duration_sec=dur,
                 iso_date=same_line_act.iso_date or today_iso
             ))
@@ -2977,7 +2977,7 @@ def api_produkcja_skan_pracownika():
                     emp_name=act.emp_name,
                     line_id=act.line_id,
                     start_time_iso=str(act.start_time_iso),
-                    end_iso=now_iso,
+                    end_time_iso=now_iso,
                     duration_sec=dur,
                     iso_date=act.iso_date or today_iso
                 ))
@@ -3033,7 +3033,7 @@ def api_produkcja_wymelduj_pracownika():
                 emp_name=act.emp_name,
                 line_id=act.line_id,
                 start_time_iso=str(act.start_time_iso),
-                end_iso=now_iso,
+                end_time_iso=now_iso,
                 duration_sec=dur,
                 iso_date=act.iso_date or today_iso
             ))
