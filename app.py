@@ -1292,6 +1292,15 @@ PRODUKCJA_MODULE_TEMPLATE = """
     return evType;
   }
 
+  async function safeParseJsonResponse(resp) {
+    const rawText = await resp.text();
+    try {
+      return JSON.parse(rawText);
+    } catch (e) {
+      return { error: 'HTTP ' + resp.status + ': ' + rawText.slice(0, 200) };
+    }
+  }
+
   function switchSubtab(tab) {
     document.getElementById('subtabLines').style.display = tab === 'lines' ? 'block' : 'none';
     document.getElementById('subtabEmployees').style.display = tab === 'employees' ? 'block' : 'none';
@@ -1509,19 +1518,21 @@ PRODUKCJA_MODULE_TEMPLATE = """
     try {
       const resp = await fetch('/api/produkcja/snapshot?_=' + Date.now(), { cache: 'no-store' });
       if (resp.ok) {
-        const data = await resp.json();
-        applySnapshotToUI(data);
+        const data = await safeParseJsonResponse(resp);
+        if (data && data.lines) {
+          applySnapshotToUI(data);
+        }
       }
     } catch (e) {}
   }
 
-  async function lineAction(lineId, action, reason = '') {
+  async function lineAction(lineId, action, reason) {
     const resp = await fetch('/api/produkcja/linia-akcja', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lineId: lineId, action: action, reason: reason })
+      body: JSON.stringify({ lineId: lineId, action: action, reason: reason || '' })
     });
-    const data = await resp.json();
+    const data = await safeParseJsonResponse(resp);
     if (!resp.ok) {
       alert(data.error || 'Error');
       return;
@@ -1553,12 +1564,12 @@ PRODUKCJA_MODULE_TEMPLATE = """
 
   async function assignEmpManual(lineId) {
     const inputEl = document.getElementById('manual-emp-' + lineId);
-    const empId = (inputEl.value || '').trim();
+    const empId = (inputEl && inputEl.value ? inputEl.value : '').trim();
     if (!empId) return;
 
     let customName = '';
     if (!employees[empId]) {
-      if (confirm(empId + " - " + UI_T.imie_nazwisko)) {
+      if (confirm(empId + ' - ' + UI_T.imie_nazwisko)) {
         const name = prompt(UI_T.imie_nazwisko);
         if (!name || !name.trim()) return;
         customName = name.trim();
@@ -1572,13 +1583,13 @@ PRODUKCJA_MODULE_TEMPLATE = """
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ lineId: lineId, empId: empId, newName: customName })
     });
-    const data = await resp.json();
+    const data = await safeParseJsonResponse(resp);
     if (!resp.ok) {
       alert(data.error || 'Error');
       return;
     }
     if (data.employees) employees = data.employees;
-    inputEl.value = '';
+    if (inputEl) inputEl.value = '';
     applySnapshotToUI(data.snapshot);
   }
 
@@ -1588,7 +1599,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ lineId: lineId, empId: empId })
     });
-    const data = await resp.json();
+    const data = await safeParseJsonResponse(resp);
     if (!resp.ok) {
       alert(data.error || 'Error');
       return;
@@ -1622,7 +1633,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
         isEdit: Boolean(editingEmpId)
       })
     });
-    const data = await resp.json();
+    const data = await safeParseJsonResponse(resp);
     if (!resp.ok) {
       alert(data.error || 'Error');
       return;
@@ -1751,7 +1762,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ empId: id })
       });
-      const data = await resp.json();
+      const data = await safeParseJsonResponse(resp);
       if (resp.ok && data.employees) {
         employees = data.employees;
         renderRegisteredEmployeesTable();
@@ -2111,16 +2122,33 @@ KONCOWKI_TEMPLATE = """
             }
         }
 
+        function numerKoduDoPorownania(val) {
+            const cleaned = String(val || "").replace(/\s+/g, "").trim();
+            if (/^\d+$/.test(cleaned)) {
+                return parseInt(cleaned, 10);
+            }
+            const match = cleaned.match(/\d+/);
+            return match ? parseInt(match[0], 10) : Number.MAX_SAFE_INTEGER;
+        }
+
         let sortDirections = {};
         function sortTable(columnIndex, isNumeric = false) {
             const tbody = document.getElementById("progressTableBody");
             if (!tbody) return;
-            const rowsArray = Array.from(tbody.querySelectorAll("tr"));
+            const rowsArray = Array.from(tbody.querySelectorAll("tr")).filter(r => r.children.length > columnIndex);
             let dir = sortDirections[columnIndex] === 'asc' ? 'desc' : 'asc';
             sortDirections[columnIndex] = dir;
             rowsArray.sort((rowA, rowB) => {
                 let cellA = rowA.children[columnIndex].innerText.trim();
                 let cellB = rowB.children[columnIndex].innerText.trim();
+                if (columnIndex === 0) {
+                    const numA = numerKoduDoPorownania(cellA);
+                    const numB = numerKoduDoPorownania(cellB);
+                    if (numA !== numB) {
+                        return dir === 'asc' ? numA - numB : numB - numA;
+                    }
+                    return dir === 'asc' ? cellA.localeCompare(cellB) : cellB.localeCompare(cellA);
+                }
                 if (isNumeric) {
                     cellA = parseFloat(cellA.replace(/[^0-9.-]+/g,"")) || 0;
                     cellB = parseFloat(cellB.replace(/[^0-9.-]+/g,"")) || 0;
@@ -2812,216 +2840,211 @@ def api_produkcja_linia_akcja():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
 
-    login_uzytkownika = session.get('user') or '-'
-    payload = request.get_json(silent=True) or {}
-    line_id = int(payload.get('lineId', 0))
-    action = payload.get('action')
-    reason = (payload.get('reason') or '').strip()
+    try:
+        login_uzytkownika = session.get('user') or '-'
+        payload = request.get_json(silent=True) or {}
+        line_id = int(payload.get('lineId', 0))
+        action = payload.get('action')
+        reason = (payload.get('reason') or '').strip()
 
-    if line_id not in [1, 2, 3, 4, 5, 6]:
-        return jsonify({"error": "Nieprawidłowy numer linii"}), 400
+        if line_id not in [1, 2, 3, 4, 5, 6]:
+            return jsonify({"error": "Nieprawidłowy numer linii"}), 400
 
-    stan = LiniaMonitorStanModel.query.get(line_id)
-    if not stan:
-        stan = LiniaMonitorStanModel(linia_id=line_id, status='IDLE', start_time_iso=None, reason='', started_by_login=None)
-        db.session.add(stan)
+        stan = LiniaMonitorStanModel.query.get(line_id)
+        if not stan:
+            stan = LiniaMonitorStanModel(
+                linia_id=line_id, status='IDLE', start_time_iso=None, reason='', started_by_login=None
+            )
+            db.session.add(stan)
 
-    now_dt = datetime.now()
-    now_iso = now_dt.isoformat()
-    today_iso = now_dt.strftime('%Y-%m-%d')
+        now_dt = datetime.now()
+        now_iso = now_dt.isoformat()
+        today_iso = now_dt.strftime('%Y-%m-%d')
 
-    if action == 'start':
-        if stan.status != 'IDLE' and stan.start_time_iso:
-            prev_dt = parse_iso_dt(stan.start_time_iso)
-            dur = max(0, int((now_dt - prev_dt).total_seconds())) if prev_dt else 0
-            db.session.add(LiniaMonitorZdarzenieModel(
-                linia_id=line_id,
-                event_type='PRACA' if stan.status == 'RUNNING' else 'POSTÓJ',
-                start_iso=stan.start_time_iso,
-                end_iso=now_iso,
-                duration_sec=dur,
-                reason=stan.reason or '-',
-                iso_date=stan.start_time_iso[:10],
-                started_by_login=stan.started_by_login or login_uzytkownika,
-                ended_by_login=login_uzytkownika
-            ))
-        stan.status = 'RUNNING'
-        stan.start_time_iso = now_iso
-        stan.reason = ''
-        stan.started_by_login = login_uzytkownika
+        def zamknij_poprzedni_okres():
+            if stan.status != 'IDLE' and stan.start_time_iso:
+                prev_dt = parse_iso_dt(stan.start_time_iso)
+                dur = max(0, int((now_dt - prev_dt).total_seconds())) if prev_dt else 0
+                ev_date = prev_dt.strftime('%Y-%m-%d') if prev_dt else (str(stan.start_time_iso)[:10] or today_iso)
+                db.session.add(LiniaMonitorZdarzenieModel(
+                    linia_id=line_id,
+                    event_type='PRACA' if stan.status == 'RUNNING' else 'POSTÓJ',
+                    start_iso=str(stan.start_time_iso),
+                    end_iso=now_iso,
+                    duration_sec=dur,
+                    reason=stan.reason or '-',
+                    iso_date=ev_date,
+                    started_by_login=stan.started_by_login or login_uzytkownika,
+                    ended_by_login=login_uzytkownika
+                ))
 
-    elif action == 'stop':
-        if not reason:
-            return jsonify({"error": "Wybierz lub wpisz przyczynę postoju!"}), 400
-        if stan.status != 'IDLE' and stan.start_time_iso:
-            prev_dt = parse_iso_dt(stan.start_time_iso)
-            dur = max(0, int((now_dt - prev_dt).total_seconds())) if prev_dt else 0
-            db.session.add(LiniaMonitorZdarzenieModel(
-                linia_id=line_id,
-                event_type='PRACA' if stan.status == 'RUNNING' else 'POSTÓJ',
-                start_iso=stan.start_time_iso,
-                end_iso=now_iso,
-                duration_sec=dur,
-                reason=stan.reason or '-',
-                iso_date=stan.start_time_iso[:10],
-                started_by_login=stan.started_by_login or login_uzytkownika,
-                ended_by_login=login_uzytkownika
-            ))
-        stan.status = 'STOPPED'
-        stan.start_time_iso = now_iso
-        stan.reason = reason
-        stan.started_by_login = login_uzytkownika
+        if action == 'start':
+            zamknij_poprzedni_okres()
+            stan.status = 'RUNNING'
+            stan.start_time_iso = now_iso
+            stan.reason = ''
+            stan.started_by_login = login_uzytkownika
 
-    elif action == 'end':
-        if stan.status != 'IDLE' and stan.start_time_iso:
-            prev_dt = parse_iso_dt(stan.start_time_iso)
-            dur = max(0, int((now_dt - prev_dt).total_seconds())) if prev_dt else 0
-            db.session.add(LiniaMonitorZdarzenieModel(
-                linia_id=line_id,
-                event_type='PRACA' if stan.status == 'RUNNING' else 'POSTÓJ',
-                start_iso=stan.start_time_iso,
-                end_iso=now_iso,
-                duration_sec=dur,
-                reason=stan.reason or '-',
-                iso_date=stan.start_time_iso[:10],
-                started_by_login=stan.started_by_login or login_uzytkownika,
-                ended_by_login=login_uzytkownika
-            ))
+        elif action == 'stop':
+            if not reason:
+                return jsonify({"error": "Wybierz lub wpisz przyczynę postoju!"}), 400
+            zamknij_poprzedni_okres()
+            stan.status = 'STOPPED'
+            stan.start_time_iso = now_iso
+            stan.reason = reason
+            stan.started_by_login = login_uzytkownika
 
-        aktywne_na_linii = PracownikSesjaAktywnaModel.query.filter_by(line_id=line_id).all()
-        for act in aktywne_na_linii:
-            act_dt = parse_iso_dt(act.start_time_iso)
-            dur_emp = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
-            db.session.add(PracownikSesjaHistoriaModel(
-                emp_id=act.emp_id,
-                emp_name=act.emp_name,
-                line_id=act.line_id,
-                start_time_iso=act.start_time_iso,
-                end_iso=now_iso,
-                duration_sec=dur_emp,
-                iso_date=act.iso_date or today_iso
-            ))
-            db.session.delete(act)
+        elif action == 'end':
+            zamknij_poprzedni_okres()
 
-        stan.status = 'IDLE'
-        stan.start_time_iso = None
-        stan.reason = ''
-        stan.started_by_login = None
-    else:
-        return jsonify({"error": "Nieznana akcja"}), 400
+            aktywne_na_linii = PracownikSesjaAktywnaModel.query.filter_by(line_id=line_id).all()
+            for act in aktywne_na_linii:
+                act_dt = parse_iso_dt(act.start_time_iso)
+                dur_emp = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
+                db.session.add(PracownikSesjaHistoriaModel(
+                    emp_id=act.emp_id,
+                    emp_name=act.emp_name,
+                    line_id=act.line_id,
+                    start_time_iso=str(act.start_time_iso),
+                    end_iso=now_iso,
+                    duration_sec=dur_emp,
+                    iso_date=act.iso_date or today_iso
+                ))
+                db.session.delete(act)
 
-    db.session.commit()
-    return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso)})
+            stan.status = 'IDLE'
+            stan.start_time_iso = None
+            stan.reason = ''
+            stan.started_by_login = None
+        else:
+            return jsonify({"error": "Nieznana akcja"}), 400
+
+        db.session.commit()
+        return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso)})
+
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
 
 @app.route('/api/produkcja/skan-pracownika', methods=['POST'])
 def api_produkcja_skan_pracownika():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
 
-    payload = request.get_json(silent=True) or {}
-    line_id = int(payload.get('lineId', 0))
-    emp_id = (payload.get('empId') or '').strip()
-    new_name = (payload.get('newName') or '').strip()
+    try:
+        payload = request.get_json(silent=True) or {}
+        line_id = int(payload.get('lineId', 0))
+        emp_id = (payload.get('empId') or '').strip()
+        new_name = (payload.get('newName') or '').strip()
 
-    if line_id not in [1, 2, 3, 4, 5, 6] or not emp_id:
-        return jsonify({"error": "Nieprawidłowe dane skanowania"}), 400
+        if line_id not in [1, 2, 3, 4, 5, 6] or not emp_id:
+            return jsonify({"error": "Nieprawidłowe dane skanowania"}), 400
 
-    prac = PracownikQrModel.query.get(emp_id)
-    if not prac:
-        if not new_name:
-            return jsonify({"error": "Nieznany pracownik"}), 404
-        max_kol = db.session.query(db.func.max(PracownikQrModel.kolejnosc)).scalar() or 0
-        prac = PracownikQrModel(emp_id=emp_id, imie_nazwisko=new_name, stanowisko="", kolejnosc=max_kol + 1)
-        db.session.add(prac)
-        db.session.flush()
+        prac = PracownikQrModel.query.get(emp_id)
+        if not prac:
+            if not new_name:
+                return jsonify({"error": "Nieznany pracownik"}), 404
+            max_kol = db.session.query(db.func.max(PracownikQrModel.kolejnosc)).scalar() or 0
+            prac = PracownikQrModel(emp_id=emp_id, imie_nazwisko=new_name, stanowisko="", kolejnosc=max_kol + 1)
+            db.session.add(prac)
+            db.session.flush()
 
-    now_dt = datetime.now()
-    now_iso = now_dt.isoformat()
-    today_iso = now_dt.strftime('%Y-%m-%d')
+        now_dt = datetime.now()
+        now_iso = now_dt.isoformat()
+        today_iso = now_dt.strftime('%Y-%m-%d')
 
-    same_line_act = PracownikSesjaAktywnaModel.query.filter_by(emp_id=emp_id, line_id=line_id).first()
-    if same_line_act:
-        act_dt = parse_iso_dt(same_line_act.start_time_iso)
-        dur = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
-        db.session.add(PracownikSesjaHistoriaModel(
-            emp_id=same_line_act.emp_id,
-            emp_name=same_line_act.emp_name,
-            line_id=same_line_act.line_id,
-            start_time_iso=same_line_act.start_time_iso,
-            end_iso=now_iso,
-            duration_sec=dur,
-            iso_date=same_line_act.iso_date or today_iso
-        ))
-        db.session.delete(same_line_act)
-    else:
-        other_acts = PracownikSesjaAktywnaModel.query.filter_by(emp_id=emp_id).all()
-        for act in other_acts:
-            act_dt = parse_iso_dt(act.start_time_iso)
+        same_line_act = PracownikSesjaAktywnaModel.query.filter_by(emp_id=emp_id, line_id=line_id).first()
+        if same_line_act:
+            act_dt = parse_iso_dt(same_line_act.start_time_iso)
             dur = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
             db.session.add(PracownikSesjaHistoriaModel(
-                emp_id=act.emp_id,
-                emp_name=act.emp_name,
-                line_id=act.line_id,
-                start_time_iso=act.start_time_iso,
+                emp_id=same_line_act.emp_id,
+                emp_name=same_line_act.emp_name,
+                line_id=same_line_act.line_id,
+                start_time_iso=str(same_line_act.start_time_iso),
                 end_iso=now_iso,
                 duration_sec=dur,
-                iso_date=act.iso_date or today_iso
+                iso_date=same_line_act.iso_date or today_iso
             ))
-            db.session.delete(act)
+            db.session.delete(same_line_act)
+        else:
+            other_acts = PracownikSesjaAktywnaModel.query.filter_by(emp_id=emp_id).all()
+            for act in other_acts:
+                act_dt = parse_iso_dt(act.start_time_iso)
+                dur = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
+                db.session.add(PracownikSesjaHistoriaModel(
+                    emp_id=act.emp_id,
+                    emp_name=act.emp_name,
+                    line_id=act.line_id,
+                    start_time_iso=str(act.start_time_iso),
+                    end_iso=now_iso,
+                    duration_sec=dur,
+                    iso_date=act.iso_date or today_iso
+                ))
+                db.session.delete(act)
 
-        db.session.add(PracownikSesjaAktywnaModel(
-            emp_id=prac.emp_id,
-            emp_name=prac.imie_nazwisko,
-            line_id=line_id,
-            start_time_iso=now_iso,
-            iso_date=today_iso
-        ))
+            db.session.add(PracownikSesjaAktywnaModel(
+                emp_id=prac.emp_id,
+                emp_name=prac.imie_nazwisko,
+                line_id=line_id,
+                start_time_iso=now_iso,
+                iso_date=today_iso
+            ))
 
-    db.session.commit()
+        db.session.commit()
 
-    pracownicy_rows = PracownikQrModel.query.order_by(PracownikQrModel.kolejnosc.asc(), PracownikQrModel.emp_id.asc()).all()
-    employees_dict = {
-        p.emp_id: {
-            "emp_id": p.emp_id,
-            "imie_nazwisko": p.imie_nazwisko,
-            "stanowisko": p.stanowisko or "",
-            "kolejnosc": p.kolejnosc
+        pracownicy_rows = PracownikQrModel.query.order_by(PracownikQrModel.kolejnosc.asc(), PracownikQrModel.emp_id.asc()).all()
+        employees_dict = {
+            p.emp_id: {
+                "emp_id": p.emp_id,
+                "imie_nazwisko": p.imie_nazwisko,
+                "stanowisko": p.stanowisko or "",
+                "kolejnosc": p.kolejnosc
+            }
+            for p in pracownicy_rows
         }
-        for p in pracownicy_rows
-    }
 
-    return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso), "employees": employees_dict})
+        return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso), "employees": employees_dict})
+
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
 
 @app.route('/api/produkcja/wymelduj-pracownika', methods=['POST'])
 def api_produkcja_wymelduj_pracownika():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
 
-    payload = request.get_json(silent=True) or {}
-    line_id = int(payload.get('lineId', 0))
-    emp_id = (payload.get('empId') or '').strip()
+    try:
+        payload = request.get_json(silent=True) or {}
+        line_id = int(payload.get('lineId', 0))
+        emp_id = (payload.get('empId') or '').strip()
 
-    now_dt = datetime.now()
-    now_iso = now_dt.isoformat()
-    today_iso = now_dt.strftime('%Y-%m-%d')
+        now_dt = datetime.now()
+        now_iso = now_dt.isoformat()
+        today_iso = now_dt.strftime('%Y-%m-%d')
 
-    act = PracownikSesjaAktywnaModel.query.filter_by(emp_id=emp_id, line_id=line_id).first()
-    if act:
-        act_dt = parse_iso_dt(act.start_time_iso)
-        dur = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
-        db.session.add(PracownikSesjaHistoriaModel(
-            emp_id=act.emp_id,
-            emp_name=act.emp_name,
-            line_id=act.line_id,
-            start_time_iso=act.start_time_iso,
-            end_iso=now_iso,
-            duration_sec=dur,
-            iso_date=act.iso_date or today_iso
-        ))
-        db.session.delete(act)
-        db.session.commit()
+        act = PracownikSesjaAktywnaModel.query.filter_by(emp_id=emp_id, line_id=line_id).first()
+        if act:
+            act_dt = parse_iso_dt(act.start_time_iso)
+            dur = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
+            db.session.add(PracownikSesjaHistoriaModel(
+                emp_id=act.emp_id,
+                emp_name=act.emp_name,
+                line_id=act.line_id,
+                start_time_iso=str(act.start_time_iso),
+                end_iso=now_iso,
+                duration_sec=dur,
+                iso_date=act.iso_date or today_iso
+            ))
+            db.session.delete(act)
+            db.session.commit()
 
-    return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso)})
+        return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso)})
+
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
 
 # --- WSPÓLNA BAZA PRACOWNIKÓW (API) ---
 
@@ -3030,66 +3053,76 @@ def api_pracownicy_zapisz():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
 
-    payload = request.get_json(silent=True) or {}
-    emp_id = (payload.get('empId') or '').strip()
-    imie_nazwisko = (payload.get('imieNazwisko') or '').strip()
-    stanowisko = (payload.get('stanowisko') or '').strip()
-    is_edit = bool(payload.get('isEdit'))
+    try:
+        payload = request.get_json(silent=True) or {}
+        emp_id = (payload.get('empId') or '').strip()
+        imie_nazwisko = (payload.get('imieNazwisko') or '').strip()
+        stanowisko = (payload.get('stanowisko') or '').strip()
+        is_edit = bool(payload.get('isEdit'))
 
-    if not emp_id or not imie_nazwisko:
-        return jsonify({"error": "Wymagane ID oraz Imię i Nazwisko"}), 400
+        if not emp_id or not imie_nazwisko:
+            return jsonify({"error": "Wymagane ID oraz Imię i Nazwisko"}), 400
 
-    prac = PracownikQrModel.query.get(emp_id)
-    if prac:
-        prac.imie_nazwisko = imie_nazwisko
-        prac.stanowisko = stanowisko
-    else:
-        if is_edit:
-            return jsonify({"error": "Nie znaleziono pracownika do edycji"}), 404
-        max_kol = db.session.query(db.func.max(PracownikQrModel.kolejnosc)).scalar() or 0
-        prac = PracownikQrModel(emp_id=emp_id, imie_nazwisko=imie_nazwisko, stanowisko=stanowisko, kolejnosc=max_kol + 1)
-        db.session.add(prac)
+        prac = PracownikQrModel.query.get(emp_id)
+        if prac:
+            prac.imie_nazwisko = imie_nazwisko
+            prac.stanowisko = stanowisko
+        else:
+            if is_edit:
+                return jsonify({"error": "Nie znaleziono pracownika do edycji"}), 404
+            max_kol = db.session.query(db.func.max(PracownikQrModel.kolejnosc)).scalar() or 0
+            prac = PracownikQrModel(emp_id=emp_id, imie_nazwisko=imie_nazwisko, stanowisko=stanowisko, kolejnosc=max_kol + 1)
+            db.session.add(prac)
 
-    for act in PracownikSesjaAktywnaModel.query.filter_by(emp_id=emp_id).all():
-        act.emp_name = imie_nazwisko
+        for act in PracownikSesjaAktywnaModel.query.filter_by(emp_id=emp_id).all():
+            act.emp_name = imie_nazwisko
 
-    db.session.commit()
+        db.session.commit()
 
-    pracownicy_rows = PracownikQrModel.query.order_by(PracownikQrModel.kolejnosc.asc(), PracownikQrModel.emp_id.asc()).all()
-    employees_dict = {
-        p.emp_id: {
-            "emp_id": p.emp_id,
-            "imie_nazwisko": p.imie_nazwisko,
-            "stanowisko": p.stanowisko or "",
-            "kolejnosc": p.kolejnosc
+        pracownicy_rows = PracownikQrModel.query.order_by(PracownikQrModel.kolejnosc.asc(), PracownikQrModel.emp_id.asc()).all()
+        employees_dict = {
+            p.emp_id: {
+                "emp_id": p.emp_id,
+                "imie_nazwisko": p.imie_nazwisko,
+                "stanowisko": p.stanowisko or "",
+                "kolejnosc": p.kolejnosc
+            }
+            for p in pracownicy_rows
         }
-        for p in pracownicy_rows
-    }
-    return jsonify({"ok": True, "employees": employees_dict})
+        return jsonify({"ok": True, "employees": employees_dict})
+
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
 
 @app.route('/api/pracownicy/usun', methods=['POST'])
 def api_pracownicy_usun():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
 
-    payload = request.get_json(silent=True) or {}
-    emp_id = (payload.get('empId') or '').strip()
-    prac = PracownikQrModel.query.get(emp_id)
-    if prac:
-        db.session.delete(prac)
-        db.session.commit()
+    try:
+        payload = request.get_json(silent=True) or {}
+        emp_id = (payload.get('empId') or '').strip()
+        prac = PracownikQrModel.query.get(emp_id)
+        if prac:
+            db.session.delete(prac)
+            db.session.commit()
 
-    pracownicy_rows = PracownikQrModel.query.order_by(PracownikQrModel.kolejnosc.asc(), PracownikQrModel.emp_id.asc()).all()
-    employees_dict = {
-        p.emp_id: {
-            "emp_id": p.emp_id,
-            "imie_nazwisko": p.imie_nazwisko,
-            "stanowisko": p.stanowisko or "",
-            "kolejnosc": p.kolejnosc
+        pracownicy_rows = PracownikQrModel.query.order_by(PracownikQrModel.kolejnosc.asc(), PracownikQrModel.emp_id.asc()).all()
+        employees_dict = {
+            p.emp_id: {
+                "emp_id": p.emp_id,
+                "imie_nazwisko": p.imie_nazwisko,
+                "stanowisko": p.stanowisko or "",
+                "kolejnosc": p.kolejnosc
+            }
+            for p in pracownicy_rows
         }
-        for p in pracownicy_rows
-    }
-    return jsonify({"ok": True, "employees": employees_dict})
+        return jsonify({"ok": True, "employees": employees_dict})
+
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
 
 # --- MODUŁ KOŃCÓWKI LINII / KOMPLETACJA / CENTRUM RAPORTÓW ---
 
