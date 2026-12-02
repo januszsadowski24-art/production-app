@@ -1329,15 +1329,15 @@ PRODUKCJA_MODULE_TEMPLATE = """
           '<div class="emp-section-title">' + escapeHtml(UI_T.scan_title) + '</div>' +
           '<div class="scan-box">' +
             '<input type="text" id="manual-emp-' + id + '" placeholder="' + escapeHtml(UI_T.scan_ph) + '" onkeypress="handleScanKeyPress(event, ' + id + ')">' +
-            '<button type="button" onclick="assignEmpManual(' + id + ')" style="background:#0284c7; color:white; border:none; border-radius:6px; cursor:pointer; padding:0 12px; font-weight:bold;">OK</button>' +
+            '<button type="button" id="btn-scan-ok-' + id + '" style="background:#0284c7; color:white; border:none; border-radius:6px; cursor:pointer; padding:0 12px; font-weight:bold;">OK</button>' +
           '</div>' +
           '<div class="emp-list" id="emp-list-' + id + '"></div>' +
         '</div>' +
         '<div class="controls">' +
           '<div class="btn-group">' +
-            '<button type="button" class="action-btn btn-start" id="btn-start-' + id + '" onclick="lineAction(' + id + ', \\'start\\')">' + escapeHtml(UI_T.btn_start) + '</button>' +
-            '<button type="button" class="action-btn btn-stop" id="btn-stop-' + id + '" onclick="handleStopClick(' + id + ')">' + escapeHtml(UI_T.btn_stop) + '</button>' +
-            '<button type="button" class="action-btn btn-end" id="btn-end-' + id + '" onclick="lineAction(' + id + ', \\'end\\')">' + escapeHtml(UI_T.btn_end) + '</button>' +
+            '<button type="button" class="action-btn btn-start" id="btn-start-' + id + '">' + escapeHtml(UI_T.btn_start) + '</button>' +
+            '<button type="button" class="action-btn btn-stop" id="btn-stop-' + id + '">' + escapeHtml(UI_T.btn_stop) + '</button>' +
+            '<button type="button" class="action-btn btn-end" id="btn-end-' + id + '">' + escapeHtml(UI_T.btn_end) + '</button>' +
           '</div>' +
           '<div class="reason-box" id="reason-box-' + id + '">' +
             '<label>' + escapeHtml(UI_T.reason_lbl) + '</label>' +
@@ -1350,6 +1350,23 @@ PRODUKCJA_MODULE_TEMPLATE = """
         '</div>' +
         '<div class="history"><strong>' + escapeHtml(UI_T.recent_events) + '</strong><div id="history-list-' + id + '"></div></div>';
       container.appendChild(card);
+
+      const scanOkBtn = document.getElementById('btn-scan-ok-' + id);
+      if (scanOkBtn) {
+        scanOkBtn.onclick = function() { assignEmpManual(id); };
+      }
+      const startBtn = document.getElementById('btn-start-' + id);
+      if (startBtn) {
+        startBtn.onclick = function() { lineAction(id, 'start'); };
+      }
+      const stopBtn = document.getElementById('btn-stop-' + id);
+      if (stopBtn) {
+        stopBtn.onclick = function() { handleStopClick(id); };
+      }
+      const endBtn = document.getElementById('btn-end-' + id);
+      if (endBtn) {
+        endBtn.onclick = function() { lineAction(id, 'end'); };
+      }
     });
   }
 
@@ -1390,15 +1407,29 @@ PRODUKCJA_MODULE_TEMPLATE = """
       const empListEl = document.getElementById('emp-list-' + id);
       if (empListEl) {
         const activeEmps = lData.activeEmployees || [];
+        empListEl.innerHTML = '';
         if (activeEmps.length === 0) {
           empListEl.innerHTML = '<div style="color:#94a3b8; text-align:center; padding:4px;">' + escapeHtml(UI_T.no_emp) + '</div>';
         } else {
-          empListEl.innerHTML = activeEmps.map(function(s) {
-            return '<div class="emp-item">' +
-              '<span><strong>' + escapeHtml(s.empId) + '</strong>: ' + escapeHtml(s.empName) + '</span>' +
-              '<button type="button" class="btn-remove-emp" onclick="removeEmpSession(\\'' + escapeHtml(s.empId) + '\\', ' + id + ')">' + escapeHtml(UI_T.logout_emp) + '</button>' +
-            '</div>';
-          }).join('');
+          activeEmps.forEach(function(s) {
+            const row = document.createElement('div');
+            row.className = 'emp-item';
+
+            const labelSpan = document.createElement('span');
+            labelSpan.innerHTML = '<strong>' + escapeHtml(s.empId) + '</strong>: ' + escapeHtml(s.empName);
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn-remove-emp';
+            delBtn.textContent = UI_T.logout_emp;
+            delBtn.onclick = function() {
+              removeEmpSession(s.empId, id);
+            };
+
+            row.appendChild(labelSpan);
+            row.appendChild(delBtn);
+            empListEl.appendChild(row);
+          });
         }
       }
 
@@ -1558,7 +1589,11 @@ PRODUKCJA_MODULE_TEMPLATE = """
       body: JSON.stringify({ lineId: lineId, empId: empId })
     });
     const data = await resp.json();
-    if (resp.ok && data.snapshot) {
+    if (!resp.ok) {
+      alert(data.error || 'Error');
+      return;
+    }
+    if (data.snapshot) {
       applySnapshotToUI(data.snapshot);
     }
   }
@@ -3134,7 +3169,11 @@ def index():
     for w in wpisy_baza_wszystkie:
         zrealizowane_z_datami.setdefault(w['data'], {})[w['kod']] = zrealizowane_z_datami.get(w['data'], {}).get(w['kod'], 0) + int(w['ilosc'])
 
-    plan_wybrany_prog = plan_produkcyjny.get(wybrana_data_progress, {})
+    plan_wybrany_prog_raw = plan_produkcyjny.get(wybrana_data_progress, {})
+    plan_wybrany_prog = {
+        k: plan_wybrany_prog_raw[k]
+        for k in sorted(plan_wybrany_prog_raw.keys(), key=klucz_sortowania_kodu)
+    }
     suma_planu_calkowita_prog = sum(int(v) for v in plan_wybrany_prog.values())
 
     wykonane_dla_wybranej_daty_prog = {}
