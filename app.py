@@ -13,7 +13,6 @@ from sqlalchemy import text
 app = Flask(__name__)
 app.secret_key = 'tajny_klucz_sesji_produkcyjnej'
 
-# Bezpieczna konfiguracja bazy danych (Render / Supabase)
 SUPABASE_URI = os.getenv(
     "DATABASE_URL",
     "postgresql://postgres.dbgjiavdnlgnvqnrkykx:Prod_Glo_2026@aws-0-eu-west-1.pooler.supabase.com:6543/postgres"
@@ -57,6 +56,7 @@ class PlanModel(db.Model):
     linia = db.Column(db.String(10), nullable=False, default="")
     zmiana = db.Column(db.String(10), nullable=False, default="")
     uwagi = db.Column(db.String(250), nullable=False, default="")
+    przyczyna_rozbieznosci = db.Column(db.String(250), nullable=False, default="")
 
 class WpisProdukcyjnyModel(db.Model):
     __tablename__ = 'historia_produkcji'
@@ -77,8 +77,6 @@ class WpisProdukcyjnyModel(db.Model):
     potwierdzenie_kontroli = db.Column(db.String(10), nullable=True)
     potwierdzenie_oczyszczenia = db.Column(db.String(10), nullable=True)
     operator = db.Column(db.String(100), nullable=False)
-
-# --- WSPÓLNA BAZA PRACOWNIKÓW I MODELE MODUŁU PRODUKCYJNEGO ---
 
 class PracownikQrModel(db.Model):
     __tablename__ = 'pracownicy_qr_baza'
@@ -127,6 +125,17 @@ class PracownikSesjaHistoriaModel(db.Model):
     end_time_iso = db.Column(db.String(50), nullable=False)
     duration_sec = db.Column(db.Integer, nullable=False, default=0)
     iso_date = db.Column(db.String(20), nullable=False)
+
+class LiniaPlanStanModel(db.Model):
+    __tablename__ = 'linie_plan_stan'
+    linia_id = db.Column(db.Integer, primary_key=True)
+    data_planu = db.Column(db.String(20), nullable=False, default="")
+    aktualny_kod = db.Column(db.String(50), nullable=False, default="")
+    nastepny_kod = db.Column(db.String(50), nullable=False, default="")
+    opakowania_ok = db.Column(db.Boolean, nullable=False, default=True)
+    uwaga_opakowania = db.Column(db.String(250), nullable=False, default="")
+    updated_by = db.Column(db.String(80), nullable=True)
+    updated_at = db.Column(db.String(50), nullable=True)
 
 DEFAULT_EMPLOYEES_LIST = [
     ("EMPO070", "Giraldo Parra Diana Marcela"),
@@ -206,7 +215,6 @@ DEFAULT_EMPLOYEES_LIST = [
     ("EMPO092", "Alvarez Begazo Alison Elvira"),
     ("EMPO063", "Avila Pena Omaira Viviana"),
     ("EMP028", "Polut Robert"),
-    ("EMP001", "Janusz Sadowski"),
     ("EMP010", "Bola Jeremiasz"),
     ("EMPO117", "Ferreira Jordan Maria Nereida"),
     ("EMPO053", "Patino Plata Yosert Felipe"),
@@ -216,7 +224,6 @@ DEFAULT_EMPLOYEES_LIST = [
     ("EMPO098", "Chmykhun Vira"),
     ("EMPO048", "Valencia Pineros Mery Giseth"),
     ("EMPO003", "Alfonso Avila Brayan Esneider"),
-    ("EMPO012", "Tovar Luna Sebastian"),
     ("EMP013", "Dudek Dorota"),
     ("EMPO061", "Angulo Mendivil Jocabell Yolianys"),
     ("EMPO057", "Rodriguez Malvacea Iris Coromoto"),
@@ -396,7 +403,8 @@ with app.app_context():
                 "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS mhd_max INTEGER DEFAULT 0",
                 "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS linia VARCHAR(10) DEFAULT ''",
                 "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT ''",
-                "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS uwagi VARCHAR(250) DEFAULT ''"
+                "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS uwagi VARCHAR(250) DEFAULT ''",
+                "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS przyczyna_rozbieznosci VARCHAR(250) DEFAULT ''"
             ]:
                 conn.execute(text(col_sql))
     except Exception:
@@ -469,6 +477,11 @@ with app.app_context():
     for lid in [1, 2, 3, 4, 5, 6]:
         if not LiniaMonitorStanModel.query.get(lid):
             db.session.add(LiniaMonitorStanModel(linia_id=lid, status='IDLE', start_time_iso=None, reason='', started_by_login=None))
+        if not LiniaPlanStanModel.query.get(lid):
+            db.session.add(LiniaPlanStanModel(
+                linia_id=lid, data_planu="", aktualny_kod="", nastepny_kod="",
+                opakowania_ok=True, uwaga_opakowania="", updated_by=None, updated_at=None
+            ))
     db.session.commit()
 
 def pobierz_posortowane_produkty():
@@ -492,6 +505,65 @@ def pobierz_posortowane_produkty():
     }
     posortowane_kody = [p.kod for p in posortowane]
     return produkty_dict, posortowane_kody
+
+def pobierz_linie_plan_info(target_date=None):
+    dzis_iso = target_date or datetime.now().strftime('%Y-%m-%d')
+    produkty_baza, _ = pobierz_posortowane_produkty()
+
+    plan_rows = PlanModel.query.filter_by(data=dzis_iso).all()
+    plan_po_kodzie = {p.kod: int(p.ilosc) for p in plan_rows}
+
+    wykonane_po_kodzie = {}
+    for w in WpisProdukcyjnyModel.query.filter_by(data=dzis_iso).all():
+        wykonane_po_kodzie[w.kod] = wykonane_po_kodzie.get(w.kod, 0) + int(w.ilosc)
+
+    def _opis_pozycji(kod):
+        if not kod:
+            return None
+        info = produkty_baza.get(kod, {})
+        plan_szt = plan_po_kodzie.get(kod, 0)
+        wyk_szt = wykonane_po_kodzie.get(kod, 0)
+        mhd_dni = int(info.get("mhd_max") or 0)
+        try:
+            dt_b = datetime.strptime(dzis_iso, '%Y-%m-%d')
+            mhd_data = (dt_b + timedelta(days=mhd_dni)).strftime('%Y-%m-%d') if mhd_dni > 0 else "-"
+        except Exception:
+            mhd_data = "-"
+
+        return {
+            "kod": kod,
+            "nazwa": info.get("nazwa", "Nieznany"),
+            "odbiorca": info.get("odbiorca", "-"),
+            "plan_szt": plan_szt,
+            "wykonane_szt": wyk_szt,
+            "pozostalo_szt": max(plan_szt - wyk_szt, 0),
+            "indeks_luzu": info.get("indeks_luzu", ""),
+            "indeks_wg": info.get("indeks_wg", ""),
+            "oety": " / ".join([x for x in [info.get("oety_1"), info.get("oety_2")] if x]),
+            "okub_oban": " / ".join([x for x in [info.get("okub"), info.get("oban_okan")] if x]),
+            "ofol": " / ".join([x for x in [info.get("ofol_1"), info.get("ofol_2")] if x]),
+            "mhd_max": mhd_dni,
+            "mhd_data": mhd_data
+        }
+
+    wynik = {}
+    for lid in [1, 2, 3, 4, 5, 6]:
+        st = LiniaPlanStanModel.query.get(lid)
+        akt_kod = st.aktualny_kod if st else ""
+        nast_kod = st.nastepny_kod if st else ""
+        wynik[str(lid)] = {
+            "lineId": lid,
+            "dataPlanu": dzis_iso,
+            "aktualnyKod": akt_kod,
+            "nastepnyKod": nast_kod,
+            "aktualny": _opis_pozycji(akt_kod),
+            "nastepny": _opis_pozycji(nast_kod),
+            "opakowaniaOk": bool(st.opakowania_ok) if st else True,
+            "uwagaOpakowania": st.uwaga_opakowania if st else "",
+            "updatedBy": st.updated_by if st else None,
+            "updatedAt": st.updated_at if st else None
+        }
+    return wynik
 
 def oblicz_czas_bez_nakladania(przedzialy):
     if not przedzialy:
@@ -549,6 +621,7 @@ def build_monitor_snapshot(target_date=None):
     zdarzenia_db = LiniaMonitorZdarzenieModel.query.all()
     aktywne_db = PracownikSesjaAktywnaModel.query.all()
     historia_emp_db = PracownikSesjaHistoriaModel.query.all()
+    line_plans = pobierz_linie_plan_info(today_iso)
 
     lines_payload = {}
     for lid in [1, 2, 3, 4, 5, 6]:
@@ -623,7 +696,8 @@ def build_monitor_snapshot(target_date=None):
             "dailyStopSec": daily_stop_sec,
             "totalEmpSec": total_emp_sec,
             "activeEmployees": line_active_emps,
-            "recentEvents": line_events[:3]
+            "recentEvents": line_events[:3],
+            "planState": line_plans.get(str(lid), {})
         }
 
     return {
@@ -1074,6 +1148,16 @@ PRODUKCJA_MODULE_TEMPLATE = """
     .total-emp-time-label { font-size: 0.85rem; font-weight: bold; color: #1e40af; }
     .total-emp-time-val { font-size: 1.15rem; font-family: monospace; font-weight: bold; color: #1d4ed8; }
 
+    .plan-line-box { background: rgba(255,255,255,0.92); border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; margin-bottom: 12px; }
+    .plan-line-title { font-size: 0.8rem; font-weight: bold; color: #0f172a; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+    .plan-line-field { margin-bottom: 6px; }
+    .plan-line-field label { font-size: 0.72rem; font-weight: bold; color: #475569; display: block; margin-bottom: 2px; }
+    .pack-status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #f8fafc; border: 1px solid #e2e8f0; }
+    .pack-check-label { display: flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: bold; cursor: pointer; margin: 0; }
+    .btn-save-plan { background: #0284c7; color: white; border: none; border-radius: 5px; padding: 6px 10px; font-size: 0.76rem; font-weight: bold; cursor: pointer; width: 100%; margin-top: 6px; }
+    .btn-save-plan:hover { background: #0369a1; }
+    .mat-preview { font-size: 0.72rem; color: #334155; background: #f1f5f9; padding: 5px 7px; border-radius: 5px; margin-top: 4px; }
+
     .emp-section { background: rgba(255,255,255,0.88); border: 1px solid rgba(0,0,0,0.08); border-radius: 8px; padding: 10px; margin-bottom: 12px; }
     .emp-section-title { font-size: 0.8rem; font-weight: bold; color: #0369a1; margin-bottom: 6px; }
     .emp-list { max-height: 95px; overflow-y: auto; font-size: 0.8rem; }
@@ -1145,6 +1229,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
     <div class="header-meta">
       <span class="mod-badge">{{ t.mod_produkcja_nazwa }}</span>
       <span><b>{{ t.zalog_op }}:</b> {{ pelna_nazwa }} ({{ role }})</span>
+      <span>| <b>Plan ({{ plan_data_dzis }}):</b> <b>{{ plan_dzis_lista|length }}</b> poz.</span>
       <span>| <b>Auto-refresh:</b> <span style="color:#059669; font-weight:bold;">4s</span></span>
     </div>
     <div class="header-buttons">
@@ -1353,6 +1438,8 @@ PRODUKCJA_MODULE_TEMPLATE = """
 <script>
   const lines = [1, 2, 3, 4, 5, 6];
   const UI_T = {{ t | tojson }};
+  const planDzisLista = {{ plan_dzis_lista_json | safe }};
+  const planDataDzis = {{ plan_data_dzis | tojson }};
   const defaultReasons = [
     UI_T.r_mech,
     UI_T.r_mat,
@@ -1430,6 +1517,68 @@ PRODUKCJA_MODULE_TEMPLATE = """
     if (adminBtn) adminBtn.classList.toggle('active', tab === 'admin');
   }
 
+  function buildPlanOptionsHtml(selectedKod) {
+    let html = '<option value="">-- Brak / nie wybrano --</option>';
+    planDzisLista.forEach(function(item) {
+      const sel = item.kod === selectedKod ? ' selected' : '';
+      const label = item.kod + ' - ' + item.nazwa + ' (' + item.plan_szt + ' szt.)';
+      html += '<option value="' + escapeHtml(item.kod) + '"' + sel + '>' + escapeHtml(label) + '</option>';
+    });
+    return html;
+  }
+
+  function updateLineMatPreview(lineId) {
+    const aktSel = document.getElementById('plan-akt-' + lineId);
+    const nastSel = document.getElementById('plan-nast-' + lineId);
+    const prevEl = document.getElementById('plan-mat-preview-' + lineId);
+    if (!prevEl) return;
+
+    const aktKod = aktSel ? aktSel.value : '';
+    const nastKod = nastSel ? nastSel.value : '';
+    const aktItem = planDzisLista.find(function(x) { return x.kod === aktKod; });
+    const nastItem = planDzisLista.find(function(x) { return x.kod === nastKod; });
+
+    const parts = [];
+    if (aktItem) {
+      const mats = [aktItem.okub_oban, aktItem.ofol, aktItem.oety].filter(Boolean).join(' | ');
+      parts.push('<b>Teraz:</b> ' + escapeHtml(aktItem.kod) + (mats ? ' [' + escapeHtml(mats) + ']' : '') + (aktItem.mhd_max ? ' • MHD ' + aktItem.mhd_max + 'd' : ''));
+    }
+    if (nastItem) {
+      const matsN = [nastItem.okub_oban, nastItem.ofol, nastItem.oety].filter(Boolean).join(' | ');
+      parts.push('<b>Następne:</b> ' + escapeHtml(nastItem.kod) + (matsN ? ' [' + escapeHtml(matsN) + ']' : ''));
+    }
+    prevEl.innerHTML = parts.length ? parts.join('<br>') : 'Wybierz pozycję z planu (' + escapeHtml(planDataDzis) + '), aby zobaczyć materiały.';
+  }
+
+  async function saveLinePlanState(lineId) {
+    const aktKod = document.getElementById('plan-akt-' + lineId)?.value || '';
+    const nastKod = document.getElementById('plan-nast-' + lineId)?.value || '';
+    const packOk = Boolean(document.getElementById('plan-pack-ok-' + lineId)?.checked);
+    const packNote = document.getElementById('plan-pack-note-' + lineId)?.value || '';
+
+    const resp = await fetch('/api/produkcja/linia-plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lineId: lineId,
+        dataPlanu: planDataDzis,
+        aktualnyKod: aktKod,
+        nastepnyKod: nastKod,
+        opakowaniaOk: packOk,
+        uwagaOpakowania: packNote
+      })
+    });
+    const data = await safeParseJsonResponse(resp);
+    if (!resp.ok) {
+      alert(data.error || 'Error');
+      return;
+    }
+    if (snapshotData && snapshotData.lines && snapshotData.lines[String(lineId)] && data.linePlan && data.linePlan[String(lineId)]) {
+      snapshotData.lines[String(lineId)].planState = data.linePlan[String(lineId)];
+      applySnapshotToUI(snapshotData);
+    }
+  }
+
   function renderLinesSkeleton() {
     const container = document.getElementById('linesContainer');
     container.innerHTML = '';
@@ -1450,6 +1599,23 @@ PRODUKCJA_MODULE_TEMPLATE = """
         '<div class="total-emp-time-box">' +
           '<span class="total-emp-time-label">' + escapeHtml(UI_T.t_emp_sum) + '</span>' +
           '<span class="total-emp-time-val" id="total-emp-timer-' + id + '">00:00:00</span>' +
+        '</div>' +
+        '<div class="plan-line-box">' +
+          '<div class="plan-line-title"><span>📋 Plan na linii (' + escapeHtml(planDataDzis) + ')</span><span id="plan-pack-badge-' + id + '"></span></div>' +
+          '<div class="plan-line-field">' +
+            '<label>Produkujemy teraz:</label>' +
+            '<select id="plan-akt-' + id + '" onchange="updateLineMatPreview(' + id + ')">' + buildPlanOptionsHtml('') + '</select>' +
+          '</div>' +
+          '<div class="plan-line-field">' +
+            '<label>Następne w kolejce:</label>' +
+            '<select id="plan-nast-' + id + '" onchange="updateLineMatPreview(' + id + ')">' + buildPlanOptionsHtml('') + '</select>' +
+          '</div>' +
+          '<div class="mat-preview" id="plan-mat-preview-' + id + '"></div>' +
+          '<div class="pack-status-row">' +
+            '<label class="pack-check-label"><input type="checkbox" id="plan-pack-ok-' + id + '" checked style="width:auto;"> Zapas opakowań (OKUB/OBAN/OFOL) na produkcji OK</label>' +
+          '</div>' +
+          '<input type="text" id="plan-pack-note-' + id + '" placeholder="Uwaga do opakowań / dostawy..." style="margin-top:6px; font-size:0.78rem;">' +
+          '<button type="button" class="btn-save-plan" id="btn-save-plan-' + id + '">💾 Zapisz plan i zapas opakowań</button>' +
         '</div>' +
         '<div class="emp-section">' +
           '<div class="emp-section-title">' + escapeHtml(UI_T.scan_title) + '</div>' +
@@ -1477,6 +1643,10 @@ PRODUKCJA_MODULE_TEMPLATE = """
         '<div class="history"><strong>' + escapeHtml(UI_T.recent_events) + '</strong><div id="history-list-' + id + '"></div></div>';
       container.appendChild(card);
 
+      const savePlanBtn = document.getElementById('btn-save-plan-' + id);
+      if (savePlanBtn) {
+        savePlanBtn.onclick = function() { saveLinePlanState(id); };
+      }
       const scanOkBtn = document.getElementById('btn-scan-ok-' + id);
       if (scanOkBtn) {
         scanOkBtn.onclick = function() { assignEmpManual(id); };
@@ -1515,6 +1685,34 @@ PRODUKCJA_MODULE_TEMPLATE = """
         badge.className = 'status-badge ' + getStatusBadgeClass(lData.status);
         badge.innerText = getStatusText(lData.status);
       }
+
+      const pState = lData.planState || {};
+      const aktSel = document.getElementById('plan-akt-' + id);
+      const nastSel = document.getElementById('plan-nast-' + id);
+      const packOkChk = document.getElementById('plan-pack-ok-' + id);
+      const packNoteInp = document.getElementById('plan-pack-note-' + id);
+      const packBadge = document.getElementById('plan-pack-badge-' + id);
+
+      if (aktSel && document.activeElement !== aktSel) {
+        aktSel.innerHTML = buildPlanOptionsHtml(pState.aktualnyKod || '');
+      }
+      if (nastSel && document.activeElement !== nastSel) {
+        nastSel.innerHTML = buildPlanOptionsHtml(pState.nastepnyKod || '');
+      }
+      if (packOkChk && document.activeElement !== packOkChk) {
+        packOkChk.checked = pState.opakowaniaOk !== false;
+      }
+      if (packNoteInp && document.activeElement !== packNoteInp) {
+        packNoteInp.value = pState.uwagaOpakowania || '';
+      }
+      if (packBadge) {
+        if (pState.opakowaniaOk === false) {
+          packBadge.innerHTML = '<span style="background:#fee2e2; color:#b91c1c; padding:2px 6px; border-radius:5px; font-size:0.7rem;">🚚 DOSTARCZYĆ</span>';
+        } else {
+          packBadge.innerHTML = '<span style="background:#dcfce7; color:#15803d; padding:2px 6px; border-radius:5px; font-size:0.7rem;">✅ ZAPAS OK</span>';
+        }
+      }
+      updateLineMatPreview(id);
 
       const btnStart = document.getElementById('btn-start-' + id);
       const btnEnd = document.getElementById('btn-end-' + id);
@@ -2035,7 +2233,7 @@ KONCOWKI_TEMPLATE = """
     <title>{{ t.tytul }}</title>
     <style>
         body { font-family: Arial, sans-serif; background: #f0f2f5; margin: 0; padding: 20px; }
-        .container { max-width: 1250px; background: white; padding: 25px; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); margin: auto; }
+        .container { max-width: 1280px; background: white; padding: 25px; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); margin: auto; }
         h2, h3 { color: #333; text-align: center; }
         .header-bar { display: flex; justify-content: space-between; align-items: center; background: #e9ecef; padding: 10px 15px; border-radius: 6px; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
         .lang-box { display: inline-flex; gap: 4px; background: white; padding: 3px 6px; border-radius: 6px; border: 1px solid #ccc; }
@@ -2067,6 +2265,9 @@ KONCOWKI_TEMPLATE = """
         th { background-color: #f8f9fa; }
         .summary-box { background: #e9ecef; padding: 12px; border-radius: 5px; margin-top: 20px; font-weight: bold; text-align: center; font-size: 16px; }
         .plan-info-box { background: #e8f4fd; border: 1px solid #b8daff; padding: 10px 15px; border-radius: 6px; margin-top: 8px; font-size: 13px; color: #004085; display: none; }
+        .line-plan-banner { background: #f0f9ff; border: 2px solid #0284c7; border-radius: 8px; padding: 12px 15px; margin-bottom: 15px; font-size: 13px; color: #0f172a; }
+        .pack-ok-pill { background: #dcfce7; color: #15803d; padding: 2px 8px; border-radius: 5px; font-weight: bold; font-size: 12px; }
+        .pack-need-pill { background: #fee2e2; color: #b91c1c; padding: 2px 8px; border-radius: 5px; font-weight: bold; font-size: 12px; }
         .plan-section { background: #e2f0d9; padding: 20px; border-radius: 8px; border: 1px solid #c8e1b9; }
         .progress-section { background: #f8f9fa; padding: 20px; border-radius: 8px; border: 1px solid #ddd; }
         .wydajnosc-section { background: #f3eef8; padding: 20px; border-radius: 8px; border: 1px solid #dcd0e8; }
@@ -2237,6 +2438,7 @@ KONCOWKI_TEMPLATE = """
             const fLinia = (document.getElementById('filterPlanLinia')?.value || '').toLowerCase();
             const fIlosc = (document.getElementById('filterPlanIlosc')?.value || '').toLowerCase();
             const fWykonano = (document.getElementById('filterPlanWykonano')?.value || '').toLowerCase();
+            const fPrzyczyna = (document.getElementById('filterPlanPrzyczyna')?.value || '').toLowerCase();
             const fUwagi = (document.getElementById('filterPlanUwagi')?.value || '').toLowerCase();
 
             const rows = document.getElementById('planTableBody')?.getElementsByTagName('tr') || [];
@@ -2250,6 +2452,7 @@ KONCOWKI_TEMPLATE = """
                     (row.getAttribute('data-lz') || '').toLowerCase().includes(fLinia) &&
                     (row.getAttribute('data-ilosc') || '').toLowerCase().includes(fIlosc) &&
                     (row.getAttribute('data-wykonano') || '').toLowerCase().includes(fWykonano) &&
+                    (row.getAttribute('data-przyczyna') || '').toLowerCase().includes(fPrzyczyna) &&
                     (row.getAttribute('data-uwagi') || '').toLowerCase().includes(fUwagi);
                 row.style.display = match ? "" : "none";
             }
@@ -2562,7 +2765,7 @@ KONCOWKI_TEMPLATE = """
                     {% set edytuj_kod = request.args.get('edytuj_kod', '') %}
                     <div style="background: white; padding: 15px; border-radius: 6px; margin-bottom: 10px; border: 1px solid #c8e1b9;">
                         <div style="margin-bottom: 8px;"><b>📅 {{ wybrana_data_planu }}</b> ({{ plan_wybrany_podglad|length }} pozycji)</div>
-                        <div style="max-height: 480px; overflow-y: auto; border: 1px solid #cbd5e1; border-radius: 6px;">
+                        <div style="max-height: 520px; overflow-y: auto; border: 1px solid #cbd5e1; border-radius: 6px;">
                             <table class="progress-table" id="planTable" style="margin-top: 0;">
                                 <thead>
                                     <tr>
@@ -2570,10 +2773,11 @@ KONCOWKI_TEMPLATE = """
                                         <th onclick="sortPlanTable(1, false)">{{ t.kol_nazwa }} ↕️<input type="text" id="filterPlanNazwa" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
                                         <th onclick="sortPlanTable(2, false)">{{ t.kol_odbiorca }} ↕️<input type="text" id="filterPlanOdbiorca" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
                                         <th onclick="sortPlanTable(3, false)">{{ t.th_linia }} / {{ t.th_zmiana }} ↕️<input type="text" id="filterPlanLinia" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th style="width: 110px;" onclick="sortPlanTable(4, true)">{{ t.plan_lbl }} ↕️<input type="text" id="filterPlanIlosc" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th style="width: 135px;" onclick="sortPlanTable(5, true)">{{ t.wykonano.replace(':', '') }} ↕️<input type="text" id="filterPlanWykonano" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th onclick="sortPlanTable(6, false)">Uwagi ↕️<input type="text" id="filterPlanUwagi" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th style="width: 145px;">{{ t.kol_akcja }}</th>
+                                        <th style="width: 105px;" onclick="sortPlanTable(4, true)">{{ t.plan_lbl }} ↕️<input type="text" id="filterPlanIlosc" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th style="width: 130px;" onclick="sortPlanTable(5, true)">{{ t.wykonano.replace(':', '') }} ↕️<input type="text" id="filterPlanWykonano" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th onclick="sortPlanTable(6, false)">Przyczyna braku / nadwyżki ↕️<input type="text" id="filterPlanPrzyczyna" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th onclick="sortPlanTable(7, false)">Uwagi ↕️<input type="text" id="filterPlanUwagi" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th style="width: 140px;">{{ t.kol_akcja }}</th>
                                     </tr>
                                 </thead>
                                 <tbody id="planTableBody">
@@ -2590,6 +2794,7 @@ KONCOWKI_TEMPLATE = """
                                         {% set nad_plan = [wyk_plan - szt, 0] | max %}
                                         {% set proc_plan = (wyk_plan / szt * 100) | round | int if szt > 0 else 0 %}
                                         {% set czy_wykonane = (szt > 0 and wyk_plan >= szt) %}
+                                        {% set przyczyna_txt = m_info.get('przyczyna_rozbieznosci', '') %}
                                         <tr
                                             class="{{ 'plan-row-done' if czy_wykonane else '' }}"
                                             data-kod="{{ kod }}"
@@ -2598,6 +2803,7 @@ KONCOWKI_TEMPLATE = """
                                             data-lz="{{ lz_txt or '-' }}"
                                             data-ilosc="{{ szt }}"
                                             data-wykonano="{{ wyk_plan }} {{ proc_plan }}%"
+                                            data-przyczyna="{{ przyczyna_txt or '-' }}"
                                             data-uwagi="{{ m_info.get('uwagi', '-') }}"
                                         >
                                             <td><b>{{ kod }}</b></td>
@@ -2629,6 +2835,7 @@ KONCOWKI_TEMPLATE = """
                                                     {% endif %}
                                                 </div>
                                             </td>
+                                            <td>{{ przyczyna_txt if przyczyna_txt else '-' }}</td>
                                             <td>{{ m_info.get('uwagi') if m_info.get('uwagi') else '-' }}</td>
                                             <td>
                                                 <a href="/?linia=plan&wybrana_data_planu={{ wybrana_data_planu }}&edytuj_kod={{ kod }}" style="color: #0284c7; text-decoration: none; font-weight: bold; margin-right: 6px;">{{ t.edytuj }}</a>
@@ -2637,25 +2844,26 @@ KONCOWKI_TEMPLATE = """
                                         </tr>
                                         {% if edytuj_kod == kod %}
                                         <tr class="plan-edit-row">
-                                            <td colspan="8" style="background: #f8fafc;">
+                                            <td colspan="9" style="background: #f8fafc;">
                                                 <form method="POST" action="/edytuj-plan" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0;">
                                                     <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
                                                     <input type="hidden" name="kod" value="{{ kod }}">
                                                     <span style="font-size: 12px; font-weight: bold;">{{ kod }} — {{ t.nowa_ilosc_szt }}</span>
-                                                    <input type="number" name="ilosc" min="0" value="{{ szt }}" required style="width: 105px; margin-top: 0; padding: 5px 8px;">
-                                                    <select name="linia" style="width: 100px; margin-top: 0; padding: 5px 6px;">
+                                                    <input type="number" name="ilosc" min="0" value="{{ szt }}" required style="width: 100px; margin-top: 0; padding: 5px 8px;">
+                                                    <select name="linia" style="width: 95px; margin-top: 0; padding: 5px 6px;">
                                                         <option value="" {{ 'selected' if not m_info.get('linia') else '' }}>Linia -</option>
                                                         <option value="1" {{ 'selected' if m_info.get('linia') == '1' else '' }}>L1</option>
                                                         <option value="2" {{ 'selected' if m_info.get('linia') == '2' else '' }}>L2</option>
                                                         <option value="3" {{ 'selected' if m_info.get('linia') == '3' else '' }}>L3</option>
                                                         <option value="4" {{ 'selected' if m_info.get('linia') == '4' else '' }}>L4</option>
                                                     </select>
-                                                    <select name="zmiana" style="width: 105px; margin-top: 0; padding: 5px 6px;">
+                                                    <select name="zmiana" style="width: 95px; margin-top: 0; padding: 5px 6px;">
                                                         <option value="" {{ 'selected' if not m_info.get('zmiana') else '' }}>Zmiana -</option>
                                                         <option value="1" {{ 'selected' if m_info.get('zmiana') == '1' else '' }}>Z1</option>
                                                         <option value="2" {{ 'selected' if m_info.get('zmiana') == '2' else '' }}>Z2</option>
                                                     </select>
-                                                    <input type="text" name="uwagi" value="{{ m_info.get('uwagi', '') }}" placeholder="Uwagi..." style="width: 160px; margin-top: 0; padding: 5px 8px;">
+                                                    <input type="text" name="przyczyna_rozbieznosci" value="{{ przyczyna_txt }}" placeholder="Przyczyna braku lub nadwyżki..." style="width: 210px; margin-top: 0; padding: 5px 8px;">
+                                                    <input type="text" name="uwagi" value="{{ m_info.get('uwagi', '') }}" placeholder="Uwagi..." style="width: 140px; margin-top: 0; padding: 5px 8px;">
                                                     <button type="submit" style="width: auto; margin-top: 0; padding: 6px 12px; font-size: 12px; background: #0284c7;">{{ t.zapisz_zmiane_btn }}</button>
                                                     <a href="/?linia=plan&wybrana_data_planu={{ wybrana_data_planu }}" style="font-size: 12px; color: #475569; text-decoration: none; padding: 4px 6px;">{{ t.anuluj_btn }}</a>
                                                 </form>
@@ -2986,6 +3194,47 @@ KONCOWKI_TEMPLATE = """
                 </div>
             </div>
         {% elif linia in ['1', '2', '3', '4'] and linia in dostep %}
+            {% if linia_plan_aktywny and (linia_plan_aktywny.aktualny or linia_plan_aktywny.nastepny or not linia_plan_aktywny.opakowaniaOk or linia_plan_aktywny.uwagaOpakowania) %}
+            <div class="line-plan-banner">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
+                    <b>📋 Informacja z produkcji — {{ t.linia_prefix }} {{ linia }} ({{ linia_plan_aktywny.dataPlanu }})</b>
+                    {% if linia_plan_aktywny.opakowaniaOk %}
+                        <span class="pack-ok-pill">✅ Zapas opakowań na produkcji OK</span>
+                    {% else %}
+                        <span class="pack-need-pill">🚚 Uwaga: trzeba dostarczyć opakowania!</span>
+                    {% endif %}
+                </div>
+                {% if linia_plan_aktywny.aktualny %}
+                    <div style="margin-bottom: 4px;">
+                        <b>Produkujemy teraz:</b> <b>{{ linia_plan_aktywny.aktualny.kod }}</b> - {{ linia_plan_aktywny.aktualny.nazwa }}
+                        (Plan: <b>{{ linia_plan_aktywny.aktualny.plan_szt }}</b> szt., {{ t.wykonano }} <b>{{ linia_plan_aktywny.aktualny.wykonane_szt }}</b> szt.)
+                        {% if linia_plan_aktywny.aktualny.okub_oban or linia_plan_aktywny.aktualny.ofol or linia_plan_aktywny.aktualny.oety %}
+                            <span style="color: #334155;"> • Materiały:
+                                {% if linia_plan_aktywny.aktualny.okub_oban %}OKUB/OBAN: <b>{{ linia_plan_aktywny.aktualny.okub_oban }}</b>{% endif %}
+                                {% if linia_plan_aktywny.aktualny.ofol %} • OFOL: <b>{{ linia_plan_aktywny.aktualny.ofol }}</b>{% endif %}
+                                {% if linia_plan_aktywny.aktualny.oety %} • OETY: <b>{{ linia_plan_aktywny.aktualny.oety }}</b>{% endif %}
+                            </span>
+                        {% endif %}
+                    </div>
+                {% endif %}
+                {% if linia_plan_aktywny.nastepny %}
+                    <div style="margin-bottom: 4px;">
+                        <b>Następne w kolejce:</b> <b>{{ linia_plan_aktywny.nastepny.kod }}</b> - {{ linia_plan_aktywny.nastepny.nazwa }}
+                        (Plan: <b>{{ linia_plan_aktywny.nastepny.plan_szt }}</b> szt.)
+                        {% if linia_plan_aktywny.nastepny.okub_oban or linia_plan_aktywny.nastepny.ofol %}
+                            <span style="color: #334155;"> • Materiały:
+                                {% if linia_plan_aktywny.nastepny.okub_oban %}OKUB/OBAN: <b>{{ linia_plan_aktywny.nastepny.okub_oban }}</b>{% endif %}
+                                {% if linia_plan_aktywny.nastepny.ofol %} • OFOL: <b>{{ linia_plan_aktywny.nastepny.ofol }}</b>{% endif %}
+                            </span>
+                        {% endif %}
+                    </div>
+                {% endif %}
+                {% if linia_plan_aktywny.uwagaOpakowania %}
+                    <div style="font-size: 12px; color: #0369a1;"><b>Uwaga do opakowań:</b> {{ linia_plan_aktywny.uwagaOpakowania }}</div>
+                {% endif %}
+            </div>
+            {% endif %}
+
             <form method="POST" action="/dodaj?linia={{ linia }}" onsubmit="return walidujFormularz(event)">
                 <h3>➕ {{ t.zarejestruj }} {{ t.linia_prefix }} {{ linia }}</h3>
                 <div class="row">
@@ -3205,6 +3454,23 @@ def produkcja_view():
         for p in pracownicy_rows
     }
 
+    produkty_baza, _ = pobierz_posortowane_produkty()
+    plan_dzis_rows = PlanModel.query.filter_by(data=dzis).all()
+    plan_dzis_rows_sorted = sorted(plan_dzis_rows, key=lambda x: klucz_sortowania_kodu(x.kod))
+    plan_dzis_lista = []
+    for pl in plan_dzis_rows_sorted:
+        p_inf = produkty_baza.get(pl.kod, {})
+        plan_dzis_lista.append({
+            "kod": pl.kod,
+            "nazwa": p_inf.get("nazwa", "Nieznany"),
+            "odbiorca": p_inf.get("odbiorca", "-"),
+            "plan_szt": int(pl.ilosc),
+            "okub_oban": " / ".join([x for x in [p_inf.get("okub"), p_inf.get("oban_okan")] if x]),
+            "ofol": " / ".join([x for x in [p_inf.get("ofol_1"), p_inf.get("ofol_2")] if x]),
+            "oety": " / ".join([x for x in [p_inf.get("oety_1"), p_inf.get("oety_2")] if x]),
+            "mhd_max": int(p_inf.get("mhd_max") or 0)
+        })
+
     snapshot = build_monitor_snapshot(wybrana_data)
     uzytkownicy_baza_dict = {
         u.username: {"pelna_nazwa": u.pelna_nazwa, "rola": u.rola, "dostep": json.loads(u.dostep)}
@@ -3222,8 +3488,47 @@ def produkcja_view():
         can_access_koncowki=can_access_koncowki,
         employees_json=json.dumps(employees_dict),
         initial_snapshot_json=json.dumps(snapshot),
+        plan_dzis_lista=plan_dzis_lista,
+        plan_dzis_lista_json=json.dumps(plan_dzis_lista),
+        plan_data_dzis=dzis,
         uzytkownicy_baza=uzytkownicy_baza_dict
     )
+
+@app.route('/api/produkcja/linia-plan', methods=['POST'])
+def api_produkcja_linia_plan():
+    if 'user' not in session:
+        return jsonify({"error": "Brak sesji"}), 401
+
+    try:
+        payload = request.get_json(silent=True) or {}
+        line_id = int(payload.get('lineId', 0))
+        if line_id not in [1, 2, 3, 4, 5, 6]:
+            return jsonify({"error": "Nieprawidłowy numer linii"}), 400
+
+        now_dt = datetime.now()
+        today_iso = now_dt.strftime('%Y-%m-%d')
+
+        st = LiniaPlanStanModel.query.get(line_id)
+        if not st:
+            st = LiniaPlanStanModel(linia_id=line_id)
+            db.session.add(st)
+
+        st.data_planu = (payload.get('dataPlanu') or today_iso).strip()
+        st.aktualny_kod = (payload.get('aktualnyKod') or '').strip()
+        st.nastepny_kod = (payload.get('nastepnyKod') or '').strip()
+        st.opakowania_ok = bool(payload.get('opakowaniaOk', True))
+        st.uwaga_opakowania = (payload.get('uwagaOpakowania') or '').strip()
+        st.updated_by = session.get('user') or '-'
+        st.updated_at = now_dt.isoformat()
+
+        db.session.commit()
+        return jsonify({
+            "ok": True,
+            "linePlan": pobierz_linie_plan_info(st.data_planu)
+        })
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
 
 @app.route('/api/produkcja/snapshot')
 def api_produkcja_snapshot():
@@ -3547,7 +3852,7 @@ def index():
             pelna_nazwa=pelna_nazwa, dostep=dostep, can_access_produkcja=can_access_produkcja,
             produkty_json="{}", posortowane_kody=[], plan_json="{}", plan_wybrany_podglad={},
             plan_meta_wybrany={}, plan_mhd_daty={}, wykonane_dla_wybranej_daty_planu={},
-            filtr_linia_plan="", zrealizowane_json="{}"
+            filtr_linia_plan="", linia_plan_aktywny={}, zrealizowane_json="{}"
         )
 
     linia = request.args.get('linia', session.get('aktywna_linia', '1'))
@@ -3562,6 +3867,8 @@ def index():
     error_msg = session.pop('error_msg', None)
 
     produkty_baza, posortowane_kody = pobierz_posortowane_produkty()
+    linie_plan_info = pobierz_linie_plan_info(dzis)
+    linia_plan_aktywny = linie_plan_info.get(str(linia), {})
 
     plan_produkcyjny = {}
     plan_meta_all = {}
@@ -3570,7 +3877,8 @@ def index():
         plan_meta_all.setdefault(pl.data, {})[pl.kod] = {
             "linia": pl.linia or "",
             "zmiana": pl.zmiana or "",
-            "uwagi": pl.uwagi or ""
+            "uwagi": pl.uwagi or "",
+            "przyczyna_rozbieznosci": pl.przyczyna_rozbieznosci or ""
         }
 
     dostepne_daty_planu = sorted(plan_produkcyjny.keys(), reverse=True)
@@ -3704,7 +4012,7 @@ def index():
         plan_produkcyjny=plan_produkcyjny, plan_wybrany_podglad=plan_wybrany_podglad,
         plan_meta_wybrany=plan_meta_wybrany, plan_mhd_daty=plan_mhd_daty,
         wykonane_dla_wybranej_daty_planu=wykonane_dla_wybranej_daty_planu,
-        filtr_linia_plan=filtr_linia_plan,
+        filtr_linia_plan=filtr_linia_plan, linia_plan_aktywny=linia_plan_aktywny,
         zrealizowane_json=json.dumps(zrealizowane_z_datami),
         plan_wybrany_prog=plan_wybrany_prog, wykonane_dla_wybranej_daty_prog=wykonane_dla_wybranej_daty_prog,
         suma_planu_calkowita_prog=suma_planu_calkowita_prog, suma_wykonana_calkowita_prog=suma_wykonana_calkowita_prog,
@@ -3885,6 +4193,7 @@ def edytuj_plan():
     kod = (request.form.get('kod') or '').strip()
     linia_p = (request.form.get('linia') or '').strip()
     zmiana_p = (request.form.get('zmiana') or '').strip()
+    przyczyna_p = (request.form.get('przyczyna_rozbieznosci') or '').strip()
     uwagi_p = (request.form.get('uwagi') or '').strip()
     try:
         nowa_ilosc = int((request.form.get('ilosc') or '0').strip())
@@ -3897,6 +4206,7 @@ def edytuj_plan():
             poz.ilosc = nowa_ilosc
             poz.linia = linia_p
             poz.zmiana = zmiana_p
+            poz.przyczyna_rozbieznosci = przyczyna_p
             poz.uwagi = uwagi_p
             db.session.commit()
 
@@ -4028,7 +4338,7 @@ def stworz_arkusz_linii(wb, sheet_title, wpisy_linii, wybrana_data, zmiana_label
                 right=thick_black if c_idx == 12 else None
             )
 
-    ws_linia['A3'] = f"ROZCHÓD WEWNĘTRNY - OCENA PRODUKTU - WYRÓB GOTOWY (ZMIANA {zmiana_label})"
+    ws_linia['A3'] = f"ROZCHÓD WEWNĘTRZNY - OCENA PRODUKTU - WYRÓB GOTOWY (ZMIANA {zmiana_label})"
     ws_linia['A3'].font = Font(name="Calibri", size=13, bold=True, color="1F497D")
     ws_linia.merge_cells('F10:H10')
     ws_linia.cell(row=10, column=6, value="Ocena i zwolnienie partii produktu*\nCP4 Wygląd produktu, prawidłowa, czytelna etykieta***")
