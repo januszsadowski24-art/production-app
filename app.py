@@ -2181,6 +2181,101 @@ KONCOWKI_TEMPLATE = """
             zapiszSzkic();
         }
 
+        function wypelnijFormularzEdycji(kod) {
+            const p = baza[kod];
+            if (!p) return;
+
+            const form = document.getElementById('artykulForm');
+            if (!form) return;
+
+            form.querySelector('input[name="kod"]').value = kod;
+            form.querySelector('input[name="nazwa"]').value = p.nazwa || "";
+            form.querySelector('input[name="odbiorca"]').value = p.odbiorca || "";
+            form.querySelector('input[name="mhd_max"]').value = p.mhd_max || 0;
+            form.querySelector('input[name="indeks_luzu"]').value = p.indeks_luzu || "";
+            form.querySelector('input[name="indeks_wg"]').value = p.indeks_wg || "";
+            form.querySelector('input[name="nazwa_wg"]').value = p.nazwa_wg || "";
+            form.querySelector('input[name="oety_1"]').value = p.oety_1 || "";
+            form.querySelector('input[name="oety_2"]').value = p.oety_2 || "";
+            form.querySelector('input[name="okub"]').value = p.okub || "";
+            form.querySelector('input[name="oban_okan"]').value = p.oban_okan || "";
+            form.querySelector('input[name="ofol_1"]').value = p.ofol_1 || "";
+            form.querySelector('input[name="ofol_2"]').value = p.ofol_2 || "";
+
+            form.style.border = "2px solid #0284c7";
+            form.style.background = "#f0f9ff";
+            const badge = document.getElementById('editArtBadge');
+            if (badge) {
+                badge.style.display = "inline-block";
+                badge.innerText = "Edytujesz kod: " + kod;
+            }
+            const cancelBtn = document.getElementById('cancelArtEditBtn');
+            if (cancelBtn) cancelBtn.style.display = "inline-block";
+
+            form.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+
+        function wyczyscFormularzArtykulu() {
+            const form = document.getElementById('artykulForm');
+            if (!form) return;
+            form.reset();
+            form.style.border = "none";
+            form.style.background = "white";
+            const badge = document.getElementById('editArtBadge');
+            if (badge) badge.style.display = "none";
+            const cancelBtn = document.getElementById('cancelArtEditBtn');
+            if (cancelBtn) cancelBtn.style.display = "none";
+        }
+
+        function filtrPlanTabeli() {
+            const fKod = (document.getElementById('filterPlanKod')?.value || '').toLowerCase();
+            const fNazwa = (document.getElementById('filterPlanNazwa')?.value || '').toLowerCase();
+            const fOdbiorca = (document.getElementById('filterPlanOdbiorca')?.value || '').toLowerCase();
+            const fLinia = (document.getElementById('filterPlanLinia')?.value || '').toLowerCase();
+            const fIlosc = (document.getElementById('filterPlanIlosc')?.value || '').toLowerCase();
+            const fUwagi = (document.getElementById('filterPlanUwagi')?.value || '').toLowerCase();
+
+            const rows = document.getElementById('planTableBody')?.getElementsByTagName('tr') || [];
+            for (let i = 0; i < rows.length; i++) {
+                const row = rows[i];
+                if (row.classList.contains('plan-edit-row')) continue;
+                const match =
+                    (row.getAttribute('data-kod') || '').toLowerCase().includes(fKod) &&
+                    (row.getAttribute('data-nazwa') || '').toLowerCase().includes(fNazwa) &&
+                    (row.getAttribute('data-odbiorca') || '').toLowerCase().includes(fOdbiorca) &&
+                    (row.getAttribute('data-lz') || '').toLowerCase().includes(fLinia) &&
+                    (row.getAttribute('data-ilosc') || '').toLowerCase().includes(fIlosc) &&
+                    (row.getAttribute('data-uwagi') || '').toLowerCase().includes(fUwagi);
+                row.style.display = match ? "" : "none";
+            }
+        }
+
+        let sortPlanDirections = {};
+        function sortPlanTable(columnIndex, isNumeric = false) {
+            const tbody = document.getElementById("planTableBody");
+            if (!tbody) return;
+            const rowsArray = Array.from(tbody.querySelectorAll("tr")).filter(r => !r.classList.contains('plan-edit-row') && r.children.length > columnIndex);
+            let dir = sortPlanDirections[columnIndex] === 'asc' ? 'desc' : 'asc';
+            sortPlanDirections[columnIndex] = dir;
+            rowsArray.sort((rowA, rowB) => {
+                let cellA = rowA.children[columnIndex].innerText.trim();
+                let cellB = rowB.children[columnIndex].innerText.trim();
+                if (columnIndex === 0) {
+                    const numA = numerKoduDoPorownania(cellA);
+                    const numB = numerKoduDoPorownania(cellB);
+                    if (numA !== numB) return dir === 'asc' ? numA - numB : numB - numA;
+                    return dir === 'asc' ? cellA.localeCompare(cellB) : cellB.localeCompare(cellA);
+                }
+                if (isNumeric) {
+                    cellA = parseFloat(cellA.replace(/[^0-9.-]+/g, "")) || 0;
+                    cellB = parseFloat(cellB.replace(/[^0-9.-]+/g, "")) || 0;
+                    return dir === 'asc' ? cellA - cellB : cellB - cellA;
+                }
+                return dir === 'asc' ? cellA.localeCompare(cellB) : cellB.localeCompare(cellA);
+            });
+            rowsArray.forEach(row => tbody.appendChild(row));
+        }
+
         function filtrKolumnTabeli() {
             const fKod = (document.getElementById('filterKod')?.value || '').toLowerCase();
             const fNazwa = (document.getElementById('filterNazwa')?.value || '').toLowerCase();
@@ -2461,54 +2556,83 @@ KONCOWKI_TEMPLATE = """
                 {% if wybrana_data_planu and wybrana_data_planu in plan_produkcyjny %}
                     {% set edytuj_kod = request.args.get('edytuj_kod', '') %}
                     <div style="background: white; padding: 15px; border-radius: 6px; margin-bottom: 10px; border: 1px solid #c8e1b9;">
-                        <b>📅 {{ wybrana_data_planu }}</b>
-                        <ul style="margin: 10px 0 0 20px; padding: 0; font-size: 13px;">
-                            {% for kod, szt in plan_wybrany_podglad.items() %}
-                                {% set p_info = produkty_baza.get(kod, {}) %}
-                                {% set m_info = plan_meta_wybrany.get(kod, {}) %}
-                                <li style="margin-bottom: 8px;">
-                                    <b>{{ kod }}</b> - {{ p_info.get('nazwa', 'Nieznany') }}: <b>{{ szt }} szt.</b>
-                                    {% if m_info.get('linia') %}<span class="plan-meta-badge">L{{ m_info.get('linia') }}</span>{% endif %}
-                                    {% if m_info.get('zmiana') %}<span class="plan-meta-badge">Z{{ m_info.get('zmiana') }}</span>{% endif %}
-                                    {% if m_info.get('uwagi') %}<span class="plan-meta-badge">{{ m_info.get('uwagi') }}</span>{% endif %}
-                                    (<a href="/?linia=plan&wybrana_data_planu={{ wybrana_data_planu }}&edytuj_kod={{ kod }}" style="color: #0284c7; text-decoration: none; font-weight: bold;">{{ t.edytuj }}</a>
-                                    | <a href="/usun-z-planu?data={{ wybrana_data_planu }}&kod={{ kod }}" style="color: red; text-decoration: none;">{{ t.usun }}</a>)
-
-                                    {% if p_info.get('odbiorca') or p_info.get('indeks_luzu') or p_info.get('mhd_max') %}
-                                        <div class="plan-subdetails">
-                                            {% if p_info.get('odbiorca') %}Klient: <b>{{ p_info.get('odbiorca') }}</b>{% endif %}
-                                            {% if p_info.get('indeks_luzu') %} • Luz: <b>{{ p_info.get('indeks_luzu') }}</b>{% endif %}
-                                            {% if p_info.get('indeks_wg') %} • WG: <b>{{ p_info.get('indeks_wg') }}</b>{% endif %}
-                                            {% if p_info.get('mhd_max') %} • MHD MAX: <b>{{ p_info.get('mhd_max') }}d</b>{% endif %}
-                                        </div>
-                                    {% endif %}
-
-                                    {% if edytuj_kod == kod %}
-                                        <form method="POST" action="/edytuj-plan" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; padding: 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 5px; max-width: 720px;">
-                                            <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
-                                            <input type="hidden" name="kod" value="{{ kod }}">
-                                            <span style="font-size: 12px; font-weight: bold;">{{ t.nowa_ilosc_szt }}</span>
-                                            <input type="number" name="ilosc" min="0" value="{{ szt }}" required style="width: 105px; margin-top: 0; padding: 5px 8px;">
-                                            <select name="linia" style="width: 100px; margin-top: 0; padding: 5px 6px;">
-                                                <option value="" {{ 'selected' if not m_info.get('linia') else '' }}>Linia -</option>
-                                                <option value="1" {{ 'selected' if m_info.get('linia') == '1' else '' }}>L1</option>
-                                                <option value="2" {{ 'selected' if m_info.get('linia') == '2' else '' }}>L2</option>
-                                                <option value="3" {{ 'selected' if m_info.get('linia') == '3' else '' }}>L3</option>
-                                                <option value="4" {{ 'selected' if m_info.get('linia') == '4' else '' }}>L4</option>
-                                            </select>
-                                            <select name="zmiana" style="width: 105px; margin-top: 0; padding: 5px 6px;">
-                                                <option value="" {{ 'selected' if not m_info.get('zmiana') else '' }}>Zmiana -</option>
-                                                <option value="1" {{ 'selected' if m_info.get('zmiana') == '1' else '' }}>Z1</option>
-                                                <option value="2" {{ 'selected' if m_info.get('zmiana') == '2' else '' }}>Z2</option>
-                                            </select>
-                                            <input type="text" name="uwagi" value="{{ m_info.get('uwagi', '') }}" placeholder="Uwagi..." style="width: 140px; margin-top: 0; padding: 5px 8px;">
-                                            <button type="submit" style="width: auto; margin-top: 0; padding: 6px 12px; font-size: 12px; background: #0284c7;">{{ t.zapisz_zmiane_btn }}</button>
-                                            <a href="/?linia=plan&wybrana_data_planu={{ wybrana_data_planu }}" style="font-size: 12px; color: #475569; text-decoration: none; padding: 4px 6px;">{{ t.anuluj_btn }}</a>
-                                        </form>
-                                    {% endif %}
-                                </li>
-                            {% endfor %}
-                        </ul>
+                        <div style="margin-bottom: 8px;"><b>📅 {{ wybrana_data_planu }}</b> ({{ plan_wybrany_podglad|length }} pozycji)</div>
+                        <div style="max-height: 480px; overflow-y: auto; border: 1px solid #cbd5e1; border-radius: 6px;">
+                            <table class="progress-table" id="planTable" style="margin-top: 0;">
+                                <thead>
+                                    <tr>
+                                        <th onclick="sortPlanTable(0, false)">{{ t.kol_kod }} ↕️<input type="text" id="filterPlanKod" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th onclick="sortPlanTable(1, false)">{{ t.kol_nazwa }} ↕️<input type="text" id="filterPlanNazwa" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th onclick="sortPlanTable(2, false)">{{ t.kol_odbiorca }} ↕️<input type="text" id="filterPlanOdbiorca" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th onclick="sortPlanTable(3, false)">{{ t.th_linia }} / {{ t.th_zmiana }} ↕️<input type="text" id="filterPlanLinia" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th style="width: 120px;" onclick="sortPlanTable(4, true)">{{ t.plan_lbl }} ↕️<input type="text" id="filterPlanIlosc" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th onclick="sortPlanTable(5, false)">Uwagi ↕️<input type="text" id="filterPlanUwagi" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th style="width: 145px;">{{ t.kol_akcja }}</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="planTableBody">
+                                    {% for kod, szt in plan_wybrany_podglad.items() %}
+                                        {% set p_info = produkty_baza.get(kod, {}) %}
+                                        {% set m_info = plan_meta_wybrany.get(kod, {}) %}
+                                        {% set lz_txt = ((('L' ~ m_info.get('linia')) if m_info.get('linia') else '') ~ ((' / Z' ~ m_info.get('zmiana')) if m_info.get('zmiana') else '')).lstrip(' /') %}
+                                        <tr
+                                            data-kod="{{ kod }}"
+                                            data-nazwa="{{ p_info.get('nazwa', 'Nieznany') }}"
+                                            data-odbiorca="{{ p_info.get('odbiorca', '-') }}"
+                                            data-lz="{{ lz_txt or '-' }}"
+                                            data-ilosc="{{ szt }}"
+                                            data-uwagi="{{ m_info.get('uwagi', '-') }}"
+                                        >
+                                            <td><b>{{ kod }}</b></td>
+                                            <td>
+                                                <div>{{ p_info.get('nazwa', 'Nieznany') }}</div>
+                                                {% if p_info.get('indeks_luzu') or p_info.get('mhd_max') %}
+                                                    <div class="plan-subdetails">
+                                                        {% if p_info.get('indeks_luzu') %}Luz: <b>{{ p_info.get('indeks_luzu') }}</b>{% endif %}
+                                                        {% if p_info.get('mhd_max') %} • MHD: <b>{{ p_info.get('mhd_max') }}d</b>{% endif %}
+                                                    </div>
+                                                {% endif %}
+                                            </td>
+                                            <td>{{ p_info.get('odbiorca', '-') }}</td>
+                                            <td>{{ lz_txt if lz_txt else '-' }}</td>
+                                            <td><b>{{ szt }}</b> szt.</td>
+                                            <td>{{ m_info.get('uwagi') if m_info.get('uwagi') else '-' }}</td>
+                                            <td>
+                                                <a href="/?linia=plan&wybrana_data_planu={{ wybrana_data_planu }}&edytuj_kod={{ kod }}" style="color: #0284c7; text-decoration: none; font-weight: bold; margin-right: 6px;">{{ t.edytuj }}</a>
+                                                <a href="/usun-z-planu?data={{ wybrana_data_planu }}&kod={{ kod }}" style="color: red; text-decoration: none;">{{ t.usun }}</a>
+                                            </td>
+                                        </tr>
+                                        {% if edytuj_kod == kod %}
+                                        <tr class="plan-edit-row">
+                                            <td colspan="7" style="background: #f8fafc;">
+                                                <form method="POST" action="/edytuj-plan" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0;">
+                                                    <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
+                                                    <input type="hidden" name="kod" value="{{ kod }}">
+                                                    <span style="font-size: 12px; font-weight: bold;">{{ kod }} — {{ t.nowa_ilosc_szt }}</span>
+                                                    <input type="number" name="ilosc" min="0" value="{{ szt }}" required style="width: 105px; margin-top: 0; padding: 5px 8px;">
+                                                    <select name="linia" style="width: 100px; margin-top: 0; padding: 5px 6px;">
+                                                        <option value="" {{ 'selected' if not m_info.get('linia') else '' }}>Linia -</option>
+                                                        <option value="1" {{ 'selected' if m_info.get('linia') == '1' else '' }}>L1</option>
+                                                        <option value="2" {{ 'selected' if m_info.get('linia') == '2' else '' }}>L2</option>
+                                                        <option value="3" {{ 'selected' if m_info.get('linia') == '3' else '' }}>L3</option>
+                                                        <option value="4" {{ 'selected' if m_info.get('linia') == '4' else '' }}>L4</option>
+                                                    </select>
+                                                    <select name="zmiana" style="width: 105px; margin-top: 0; padding: 5px 6px;">
+                                                        <option value="" {{ 'selected' if not m_info.get('zmiana') else '' }}>Zmiana -</option>
+                                                        <option value="1" {{ 'selected' if m_info.get('zmiana') == '1' else '' }}>Z1</option>
+                                                        <option value="2" {{ 'selected' if m_info.get('zmiana') == '2' else '' }}>Z2</option>
+                                                    </select>
+                                                    <input type="text" name="uwagi" value="{{ m_info.get('uwagi', '') }}" placeholder="Uwagi..." style="width: 160px; margin-top: 0; padding: 5px 8px;">
+                                                    <button type="submit" style="width: auto; margin-top: 0; padding: 6px 12px; font-size: 12px; background: #0284c7;">{{ t.zapisz_zmiane_btn }}</button>
+                                                    <a href="/?linia=plan&wybrana_data_planu={{ wybrana_data_planu }}" style="font-size: 12px; color: #475569; text-decoration: none; padding: 4px 6px;">{{ t.anuluj_btn }}</a>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                        {% endif %}
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 {% else %}
                     <p style="color: #666; font-size: 13px;">{{ t.brak_planow }}</p>
@@ -2711,7 +2835,11 @@ KONCOWKI_TEMPLATE = """
                 </form>
                 {% endif %}
 
-                <form action="/dodaj-artykul" method="POST" style="margin-bottom: 25px; background: white; padding: 15px; border-radius: 6px;">
+                <form id="artykulForm" action="/dodaj-artykul" method="POST" style="margin-bottom: 25px; background: white; padding: 15px; border-radius: 6px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 10px; flex-wrap: wrap;">
+                        <span id="editArtBadge" style="display: none; background: #0284c7; color: white; padding: 3px 10px; border-radius: 5px; font-size: 12px; font-weight: bold;"></span>
+                        <button type="button" id="cancelArtEditBtn" onclick="wyczyscFormularzArtykulu()" style="display: none; width: auto; margin-top: 0; padding: 5px 12px; font-size: 12px; background: #64748b;">{{ t.anuluj_btn }}</button>
+                    </div>
                     <div class="row">
                         <div><label>{{ t.kol_kod }}:</label><input type="text" name="kod" placeholder="{{ t.ph_kod }}" required></div>
                         <div><label>{{ t.kol_nazwa }}:</label><input type="text" name="nazwa" placeholder="{{ t.ph_nazwa }}" required></div>
@@ -2758,7 +2886,10 @@ KONCOWKI_TEMPLATE = """
                                 {% if info.ofol_1 or info.ofol_2 %}<div>OFOL: {{ [info.ofol_1, info.ofol_2] | select | join(' / ') }}</div>{% endif %}
                             </td>
                             <td>{{ info.mhd_max if info.mhd_max else '-' }}</td>
-                            <td><a href="/usun-artykul/{{ kod }}" style="color: red; text-decoration: none;">{{ t.usun }}</a></td>
+                            <td>
+                                <a href="javascript:void(0)" onclick="wypelnijFormularzEdycji('{{ kod }}')" style="color: #0284c7; text-decoration: none; font-weight: bold; margin-right: 6px;">{{ t.edytuj }}</a>
+                                <a href="/usun-artykul/{{ kod }}" style="color: red; text-decoration: none;">{{ t.usun }}</a>
+                            </td>
                         </tr>
                         {% endfor %}
                     </table>
