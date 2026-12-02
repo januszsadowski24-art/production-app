@@ -1087,7 +1087,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
       <div id="qrResultContainer" class="qr-result" style="display: none;">
         <div id="printableSingleBadge">
           <div class="badge-54x85" id="singleBadgeCard">
-            <div class="badge-header">KARTA PRACOWNIKA • 54×85 mm</div>
+            <div class="badge-header">Identyfikator</div>
             <div class="badge-qr-box" id="qrcode"></div>
             <div>
               <div class="badge-id" id="qrEmpId"></div>
@@ -1683,7 +1683,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
 
       const header = document.createElement('div');
       header.className = 'badge-header';
-      header.textContent = '54×85 mm';
+      header.textContent = 'Identyfikator';
 
       const qrBox = document.createElement('div');
       qrBox.className = 'badge-qr-box';
