@@ -2575,9 +2575,13 @@ KONCOWKI_TEMPLATE = """
                                         {% set p_info = produkty_baza.get(kod, {}) %}
                                         {% set m_info = plan_meta_wybrany.get(kod, {}) %}
                                         {% set lz_txt = ((('L' ~ m_info.get('linia')) if m_info.get('linia') else '') ~ ((' / Z' ~ m_info.get('zmiana')) if m_info.get('zmiana') else '')).lstrip(' /') %}
+                                        {% set mhd_data_str = plan_mhd_daty.get(kod, '-') %}
+                                        {% set ofol_str = [p_info.get('ofol_1'), p_info.get('ofol_2')] | select | join(' / ') %}
+                                        {% set okub_str = [p_info.get('okub'), p_info.get('oban_okan')] | select | join(' / ') %}
+                                        {% set oety_str = [p_info.get('oety_1'), p_info.get('oety_2')] | select | join(' / ') %}
                                         <tr
                                             data-kod="{{ kod }}"
-                                            data-nazwa="{{ p_info.get('nazwa', 'Nieznany') }}"
+                                            data-nazwa="{{ p_info.get('nazwa', 'Nieznany') }} {{ p_info.get('indeks_luzu', '') }} {{ p_info.get('indeks_wg', '') }} {{ ofol_str }} {{ okub_str }} {{ oety_str }} {{ mhd_data_str }}"
                                             data-odbiorca="{{ p_info.get('odbiorca', '-') }}"
                                             data-lz="{{ lz_txt or '-' }}"
                                             data-ilosc="{{ szt }}"
@@ -2586,11 +2590,17 @@ KONCOWKI_TEMPLATE = """
                                             <td><b>{{ kod }}</b></td>
                                             <td>
                                                 <div>{{ p_info.get('nazwa', 'Nieznany') }}</div>
-                                                {% if p_info.get('indeks_luzu') or p_info.get('mhd_max') %}
-                                                    <div class="plan-subdetails">
-                                                        {% if p_info.get('indeks_luzu') %}Luz: <b>{{ p_info.get('indeks_luzu') }}</b>{% endif %}
-                                                        {% if p_info.get('mhd_max') %} • MHD: <b>{{ p_info.get('mhd_max') }}d</b>{% endif %}
-                                                    </div>
+                                                <div class="plan-subdetails">
+                                                    {% if p_info.get('indeks_luzu') %}Luz: <b>{{ p_info.get('indeks_luzu') }}</b>{% endif %}
+                                                    {% if p_info.get('indeks_wg') %} • WG: <b>{{ p_info.get('indeks_wg') }}</b>{% endif %}
+                                                    {% if p_info.get('mhd_max') %} • MHD: <b>{{ p_info.get('mhd_max') }}d</b> (<b>{{ mhd_data_str }}</b>){% endif %}
+                                                </div>
+                                                {% if ofol_str or okub_str or oety_str %}
+                                                <div class="plan-subdetails">
+                                                    {% if ofol_str %}OFOL: <b>{{ ofol_str }}</b>{% endif %}
+                                                    {% if okub_str %} • OKUB/OBAN: <b>{{ okub_str }}</b>{% endif %}
+                                                    {% if oety_str %} • OETY: <b>{{ oety_str }}</b>{% endif %}
+                                                </div>
                                                 {% endif %}
                                             </td>
                                             <td>{{ p_info.get('odbiorca', '-') }}</td>
@@ -3513,7 +3523,7 @@ def index():
             KONCOWKI_TEMPLATE, t=t, lang=lang, wypr_zmiana=None, user=user, role=role,
             pelna_nazwa=pelna_nazwa, dostep=dostep, can_access_produkcja=can_access_produkcja,
             produkty_json="{}", posortowane_kody=[], plan_json="{}", plan_wybrany_podglad={},
-            plan_meta_wybrany={}, filtr_linia_plan="", zrealizowane_json="{}"
+            plan_meta_wybrany={}, plan_mhd_daty={}, filtr_linia_plan="", zrealizowane_json="{}"
         )
 
     linia = request.args.get('linia', session.get('aktywna_linia', '1'))
@@ -3557,6 +3567,19 @@ def index():
         k: plan_wybrany_podglad_raw[k]
         for k in sorted(plan_wybrany_podglad_raw.keys(), key=klucz_sortowania_kodu)
     }
+
+    plan_mhd_daty = {}
+    try:
+        dt_plan_base = datetime.strptime(wybrana_data_planu, '%Y-%m-%d')
+    except Exception:
+        dt_plan_base = datetime.strptime(dzis, '%Y-%m-%d')
+
+    for kod_p in plan_wybrany_podglad.keys():
+        mhd_dni = int(produkty_baza.get(kod_p, {}).get("mhd_max") or 0)
+        if mhd_dni > 0:
+            plan_mhd_daty[kod_p] = (dt_plan_base + timedelta(days=mhd_dni)).strftime('%Y-%m-%d')
+        else:
+            plan_mhd_daty[kod_p] = "-"
 
     wpisy_baza_wszystkie = [{
         "id": w.id, "data": w.data, "linia": w.linia, "zmiana": w.zmiana, "kod": w.kod,
@@ -3650,7 +3673,8 @@ def index():
         posortowane_kody=posortowane_kody,
         produkty_json=json.dumps(produkty_baza), plan_json=json.dumps(plan_produkcyjny),
         plan_produkcyjny=plan_produkcyjny, plan_wybrany_podglad=plan_wybrany_podglad,
-        plan_meta_wybrany=plan_meta_wybrany, filtr_linia_plan=filtr_linia_plan,
+        plan_meta_wybrany=plan_meta_wybrany, plan_mhd_daty=plan_mhd_daty,
+        filtr_linia_plan=filtr_linia_plan,
         zrealizowane_json=json.dumps(zrealizowane_z_datami),
         plan_wybrany_prog=plan_wybrany_prog, wykonane_dla_wybranej_daty_prog=wykonane_dla_wybranej_daty_prog,
         suma_planu_calkowita_prog=suma_planu_calkowita_prog, suma_wykonana_calkowita_prog=suma_wykonana_calkowita_prog,
