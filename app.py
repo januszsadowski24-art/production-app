@@ -13,6 +13,7 @@ from sqlalchemy import text
 app = Flask(__name__)
 app.secret_key = 'tajny_klucz_sesji_produkcyjnej'
 
+# Bezpieczna konfiguracja bazy danych (Render / Supabase)
 SUPABASE_URI = os.getenv(
     "DATABASE_URL",
     "postgresql://postgres.dbgjiavdnlgnvqnrkykx:Prod_Glo_2026@aws-0-eu-west-1.pooler.supabase.com:6543/postgres"
@@ -38,6 +39,16 @@ class ArtykulModel(db.Model):
     ofol_1 = db.Column(db.String(80), nullable=True, default="")
     ofol_2 = db.Column(db.String(80), nullable=True, default="")
     mhd_max = db.Column(db.Integer, nullable=True, default=0)
+    partia_gora_zrodlo = db.Column(db.String(30), nullable=True, default="oety_1")
+    partia_dol_zrodlo = db.Column(db.String(30), nullable=True, default="oety_2")
+
+class OpakowaniePartiaModel(db.Model):
+    __tablename__ = 'opakowania_partie'
+    indeks = db.Column(db.String(120), primary_key=True)
+    typ = db.Column(db.String(30), nullable=False, default="INNE")
+    numer_partii = db.Column(db.String(100), nullable=False, default="")
+    updated_by = db.Column(db.String(80), nullable=True)
+    updated_at = db.Column(db.String(50), nullable=True)
 
 class UzytkownikModel(db.Model):
     __tablename__ = 'uzytkownicy_baza'
@@ -77,6 +88,8 @@ class WpisProdukcyjnyModel(db.Model):
     potwierdzenie_kontroli = db.Column(db.String(10), nullable=True)
     potwierdzenie_oczyszczenia = db.Column(db.String(10), nullable=True)
     operator = db.Column(db.String(100), nullable=False)
+
+# --- WSPÓLNA BAZA PRACOWNIKÓW I MODELE MODUŁU PRODUKCYJNEGO ---
 
 class PracownikQrModel(db.Model):
     __tablename__ = 'pracownicy_qr_baza'
@@ -224,6 +237,7 @@ DEFAULT_EMPLOYEES_LIST = [
     ("EMPO098", "Chmykhun Vira"),
     ("EMPO048", "Valencia Pineros Mery Giseth"),
     ("EMPO003", "Alfonso Avila Brayan Esneider"),
+    ("EMPO012", "Tovar Luna Sebastian"),
     ("EMP013", "Dudek Dorota"),
     ("EMPO061", "Angulo Mendivil Jocabell Yolianys"),
     ("EMPO057", "Rodriguez Malvacea Iris Coromoto"),
@@ -401,6 +415,8 @@ with app.app_context():
                 "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS ofol_1 VARCHAR(80) DEFAULT ''",
                 "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS ofol_2 VARCHAR(80) DEFAULT ''",
                 "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS mhd_max INTEGER DEFAULT 0",
+                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS partia_gora_zrodlo VARCHAR(30) DEFAULT 'oety_1'",
+                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS partia_dol_zrodlo VARCHAR(30) DEFAULT 'oety_2'",
                 "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS linia VARCHAR(10) DEFAULT ''",
                 "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT ''",
                 "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS uwagi VARCHAR(250) DEFAULT ''",
@@ -414,7 +430,7 @@ with app.app_context():
     if admin_user:
         dostepy = json.loads(admin_user.dostep)
         zmieniono = False
-        for req_perm in ["raporty", "mod_koncowki", "mod_produkcja"]:
+        for req_perm in ["raporty", "mod_koncowki", "mod_produkcja", "magazyn_opak"]:
             if req_perm not in dostepy:
                 dostepy.append(req_perm)
                 zmieniono = True
@@ -428,19 +444,19 @@ with app.app_context():
                 "haslo": "admin123",
                 "rola": "admin",
                 "pelna_nazwa": "Administrator Systemu",
-                "dostep": ["mod_koncowki", "mod_produkcja", "1", "2", "3", "4", "plan", "progress", "wydajnosc", "raporty", "db_art", "admin"]
+                "dostep": ["mod_koncowki", "mod_produkcja", "1", "2", "3", "4", "plan", "progress", "wydajnosc", "raporty", "db_art", "magazyn_opak", "admin"]
             },
             "tetiana": {
                 "haslo": "operator123",
                 "rola": "operator",
                 "pelna_nazwa": "Tetiana Kantymyr",
-                "dostep": ["mod_koncowki", "1", "2", "3", "4", "progress", "wydajnosc", "raporty"]
+                "dostep": ["mod_koncowki", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak"]
             },
             "iryna": {
                 "haslo": "operator123",
                 "rola": "operator",
                 "pelna_nazwa": "Poberezhna Iryna",
-                "dostep": ["mod_koncowki", "1", "2", "3", "4", "progress", "wydajnosc", "raporty"]
+                "dostep": ["mod_koncowki", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak"]
             }
         }
         for usr, info in domyslni_uzyt.items():
@@ -499,12 +515,74 @@ def pobierz_posortowane_produkty():
             "oban_okan": p.oban_okan or "",
             "ofol_1": p.ofol_1 or "",
             "ofol_2": p.ofol_2 or "",
-            "mhd_max": int(p.mhd_max or 0)
+            "mhd_max": int(p.mhd_max or 0),
+            "partia_gora_zrodlo": p.partia_gora_zrodlo or "oety_1",
+            "partia_dol_zrodlo": p.partia_dol_zrodlo or "oety_2"
         }
         for p in posortowane
     }
     posortowane_kody = [p.kod for p in posortowane]
     return produkty_dict, posortowane_kody
+
+def oblicz_zapotrzebowanie_opakowan(data_planu, produkty_baza, plan_dla_dnia):
+    partie_db = {p.indeks: p.numer_partii for p in OpakowaniePartiaModel.query.all()}
+    zapotrzebowanie = {}
+
+    def _dodaj(kod_art, ind_val, typ_op, szt_plan, czy_ofol):
+        ind = (ind_val or "").strip()
+        if not ind:
+            return
+        if ind not in zapotrzebowanie:
+            zapotrzebowanie[ind] = {
+                "indeks": ind,
+                "typ": typ_op,
+                "ilosc_wymagana": 0,
+                "wymaga_ofoli": czy_ofol,
+                "aktualna_partia": partie_db.get(ind, ""),
+                "artykuly": set()
+            }
+        zapotrzebowanie[ind]["artykuly"].add(kod_art)
+        if czy_ofol:
+            zapotrzebowanie[ind]["wymaga_ofoli"] = True
+        else:
+            zapotrzebowanie[ind]["ilosc_wymagana"] += int(szt_plan or 0)
+
+    for kod_art, szt_plan in (plan_dla_dnia or {}).items():
+        pi = produkty_baza.get(kod_art, {})
+        _dodaj(kod_art, pi.get("oety_1"), "OETY", szt_plan, False)
+        _dodaj(kod_art, pi.get("oety_2"), "OETY", szt_plan, False)
+        _dodaj(kod_art, pi.get("okub"), "OKUB", szt_plan, False)
+        _dodaj(kod_art, pi.get("oban_okan"), "OBAN/OKAN", szt_plan, False)
+        _dodaj(kod_art, pi.get("ofol_1"), "OFOL", szt_plan, True)
+        _dodaj(kod_art, pi.get("ofol_2"), "OFOL", szt_plan, True)
+
+    for k_art, pi in produkty_baza.items():
+        for fld, tp, is_f in [
+            ("oety_1", "OETY", False), ("oety_2", "OETY", False),
+            ("okub", "OKUB", False), ("oban_okan", "OBAN/OKAN", False),
+            ("ofol_1", "OFOL", True), ("ofol_2", "OFOL", True)
+        ]:
+            ind = (pi.get(fld) or "").strip()
+            if ind and ind not in zapotrzebowanie:
+                zapotrzebowanie[ind] = {
+                    "indeks": ind,
+                    "typ": tp,
+                    "ilosc_wymagana": 0,
+                    "wymaga_ofoli": False,
+                    "aktualna_partia": partie_db.get(ind, ""),
+                    "artykuly": set()
+                }
+
+    lista = [{
+        "indeks": r["indeks"],
+        "typ": r["typ"],
+        "ilosc_wymagana": r["ilosc_wymagana"],
+        "wymaga_ofoli": r["wymaga_ofoli"],
+        "aktualna_partia": r["aktualna_partia"],
+        "artykuly": sorted(list(r["artykuly"]))
+    } for r in zapotrzebowanie.values()]
+    lista.sort(key=lambda x: (x["typ"], x["indeks"]))
+    return lista, partie_db
 
 def pobierz_linie_plan_info(target_date=None):
     dzis_iso = target_date or datetime.now().strftime('%Y-%m-%d')
@@ -718,7 +796,7 @@ T = {
         "zalog_op": "Zalogowany operator",
         "linia_1": "Linia 1", "linia_2": "Linia 2", "linia_3": "Linia 3", "linia_4": "Linia 4",
         "plan_tab": "Plan Produkcyjny", "prog_tab": "Postęp / Realizacja", "wydajnosc_tab": "Wydajność (Szt/h)",
-        "raporty_tab": "Centrum Raportów", "db_art_tab": "Baza Artykułów", "admin_tab": "Panel Administratora",
+        "raporty_tab": "Centrum Raportów", "db_art_tab": "Baza Artykułów", "magazyn_tab": "Magazyn Opakowań", "admin_tab": "Panel Administratora",
         "zarejestruj": "Zarejestruj wyprodukowaną partię dla",
         "data_prod": "Data produkcji:", "kod_art": "Kod artykułu:", "wybierz_kod": "-- Wybierz kod artykułu --",
         "ilosc_szt": "Ilość sztuk (na koniec palety):", "wpisz_ilosc": "wpisz ilość na koniec...", "nazwa_ind": "Nazwa indeksu:",
@@ -792,7 +870,7 @@ T = {
         "zalog_op": "Logged-in operator",
         "linia_1": "Line 1", "linia_2": "Line 2", "linia_3": "Line 3", "linia_4": "Line 4",
         "plan_tab": "Production Plan", "prog_tab": "Progress / Execution", "wydajnosc_tab": "Efficiency (Pcs/h)",
-        "raporty_tab": "Reports Hub", "db_art_tab": "Items Database", "admin_tab": "Admin Panel",
+        "raporty_tab": "Reports Hub", "db_art_tab": "Items Database", "magazyn_tab": "Packaging Warehouse", "admin_tab": "Admin Panel",
         "zarejestruj": "Register produced batch for",
         "data_prod": "Production date:", "kod_art": "Item code:", "wybierz_kod": "-- Select item code --",
         "ilosc_szt": "Quantity (end of pallet):", "wpisz_ilosc": "enter end quantity...", "nazwa_ind": "Item name:",
@@ -866,7 +944,7 @@ T = {
         "zalog_op": "Авторизований оператор",
         "linia_1": "Лінія 1", "linia_2": "Лінія 2", "linia_3": "Лінія 3", "linia_4": "Лінія 4",
         "plan_tab": "План Виробництва", "prog_tab": "Прогрес / Виконання", "wydajnosc_tab": "Продуктивність (Шт/год)",
-        "raporty_tab": "Центр Звітів", "db_art_tab": "База Артикулів", "admin_tab": "Панель Адміністратора",
+        "raporty_tab": "Центр Звітів", "db_art_tab": "База Артикулів", "magazyn_tab": "Склад Упаковки", "admin_tab": "Панель Адміністратора",
         "zarejestruj": "Зареєструвати партію для",
         "data_prod": "Дата виробництва:", "kod_art": "Код артикулу:", "wybierz_kod": "-- Оберіть код артикулу --",
         "ilosc_szt": "Кількість штук (на кінець палети):", "wpisz_ilosc": "введіть кількість...", "nazwa_ind": "Назва артикулу:",
@@ -940,7 +1018,7 @@ T = {
         "zalog_op": "Operador conectado",
         "linia_1": "Línea 1", "linia_2": "Línea 2", "linia_3": "Línea 3", "linia_4": "Línea 4",
         "plan_tab": "Plan de Producción", "prog_tab": "Progreso / Ejecución", "wydajnosc_tab": "Rendimiento (Uds/h)",
-        "raporty_tab": "Centro de Informes", "db_art_tab": "Base de Artículos", "admin_tab": "Panel de Administrador",
+        "raporty_tab": "Centro de Informes", "db_art_tab": "Base de Artículos", "magazyn_tab": "Almacén de Envases", "admin_tab": "Panel de Administrador",
         "zarejestruj": "Registrar lote producido para",
         "data_prod": "Fecha de producción:", "kod_art": "Código de artículo:", "wybierz_kod": "-- Selecciona código de artículo --",
         "ilosc_szt": "Cantidad (fin de palé):", "wpisz_ilosc": "escribe cantidad final...", "nazwa_ind": "Nombre del artículo:",
@@ -1399,6 +1477,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
           <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="wydajnosc" checked style="width:auto;"> {{ t.wydajnosc_tab }}</label>
           <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="raporty" checked style="width:auto;"> {{ t.raporty_tab }}</label>
           <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="db_art" style="width:auto;"> {{ t.db_art_tab }}</label>
+          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="magazyn_opak" checked style="width:auto;"> {{ t.magazyn_tab }}</label>
           <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="admin" style="width:auto;"> {{ t.admin_tab }}</label>
         </div>
 
@@ -1644,25 +1723,15 @@ PRODUKCJA_MODULE_TEMPLATE = """
       container.appendChild(card);
 
       const savePlanBtn = document.getElementById('btn-save-plan-' + id);
-      if (savePlanBtn) {
-        savePlanBtn.onclick = function() { saveLinePlanState(id); };
-      }
+      if (savePlanBtn) savePlanBtn.onclick = function() { saveLinePlanState(id); };
       const scanOkBtn = document.getElementById('btn-scan-ok-' + id);
-      if (scanOkBtn) {
-        scanOkBtn.onclick = function() { assignEmpManual(id); };
-      }
+      if (scanOkBtn) scanOkBtn.onclick = function() { assignEmpManual(id); };
       const startBtn = document.getElementById('btn-start-' + id);
-      if (startBtn) {
-        startBtn.onclick = function() { lineAction(id, 'start'); };
-      }
+      if (startBtn) startBtn.onclick = function() { lineAction(id, 'start'); };
       const stopBtn = document.getElementById('btn-stop-' + id);
-      if (stopBtn) {
-        stopBtn.onclick = function() { handleStopClick(id); };
-      }
+      if (stopBtn) stopBtn.onclick = function() { handleStopClick(id); };
       const endBtn = document.getElementById('btn-end-' + id);
-      if (endBtn) {
-        endBtn.onclick = function() { lineAction(id, 'end'); };
-      }
+      if (endBtn) endBtn.onclick = function() { lineAction(id, 'end'); };
     });
   }
 
@@ -1693,16 +1762,16 @@ PRODUKCJA_MODULE_TEMPLATE = """
       const packNoteInp = document.getElementById('plan-pack-note-' + id);
       const packBadge = document.getElementById('plan-pack-badge-' + id);
 
-      if (aktSel && document.activeElement !== aktSel) {
-        aktSel.innerHTML = buildPlanOptionsHtml(pState.aktualnyKod || '');
+      if (aktSel && document.activeElement !== aktSel && (!card || !card.contains(document.activeElement))) {
+        aktSel.value = pState.aktualnyKod || '';
       }
-      if (nastSel && document.activeElement !== nastSel) {
-        nastSel.innerHTML = buildPlanOptionsHtml(pState.nastepnyKod || '');
+      if (nastSel && document.activeElement !== nastSel && (!card || !card.contains(document.activeElement))) {
+        nastSel.value = pState.nastepnyKod || '';
       }
-      if (packOkChk && document.activeElement !== packOkChk) {
+      if (packOkChk && document.activeElement !== packOkChk && (!card || !card.contains(document.activeElement))) {
         packOkChk.checked = pState.opakowaniaOk !== false;
       }
-      if (packNoteInp && document.activeElement !== packNoteInp) {
+      if (packNoteInp && document.activeElement !== packNoteInp && (!card || !card.contains(document.activeElement))) {
         packNoteInp.value = pState.uwagaOpakowania || '';
       }
       if (packBadge) {
@@ -1738,18 +1807,13 @@ PRODUKCJA_MODULE_TEMPLATE = """
           activeEmps.forEach(function(s) {
             const row = document.createElement('div');
             row.className = 'emp-item';
-
             const labelSpan = document.createElement('span');
             labelSpan.innerHTML = '<strong>' + escapeHtml(s.empId) + '</strong>: ' + escapeHtml(s.empName);
-
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
             delBtn.className = 'btn-remove-emp';
             delBtn.textContent = UI_T.logout_emp;
-            delBtn.onclick = function() {
-              removeEmpSession(s.empId, id);
-            };
-
+            delBtn.onclick = function() { removeEmpSession(s.empId, id); };
             row.appendChild(labelSpan);
             row.appendChild(delBtn);
             empListEl.appendChild(row);
@@ -2252,6 +2316,8 @@ KONCOWKI_TEMPLATE = """
         .tabs a.raporty-tab.active { background: #e8590c; color: white; }
         .tabs a.db-tab { background: #ffc107; color: #333; }
         .tabs a.db-tab.active { background: #d39e00; color: white; }
+        .tabs a.mag-tab { background: #0d9488; color: white; }
+        .tabs a.mag-tab.active { background: #0f766e; color: white; }
         .tabs a.admin-tab { background: #dc3545; color: white; }
         .tabs a.admin-tab.active { background: #bd2130; color: white; }
         label { font-weight: bold; display: block; margin-top: 10px; color: #444; font-size: 13px; }
@@ -2273,6 +2339,7 @@ KONCOWKI_TEMPLATE = """
         .wydajnosc-section { background: #f3eef8; padding: 20px; border-radius: 8px; border: 1px solid #dcd0e8; }
         .raporty-section { background: #fff4e6; padding: 20px; border-radius: 8px; border: 1px solid #ffd8a8; }
         .db-section { background: #fff3cd; padding: 20px; border-radius: 8px; border: 1px solid #ffeeba; }
+        .mag-section { background: #ccfbf1; padding: 20px; border-radius: 8px; border: 1px solid #99f6e4; }
         .admin-section { background: #f8d7da; padding: 20px; border-radius: 8px; border: 1px solid #f5c6cb; }
         .error-banner { background: #f8d7da; color: #721c24; padding: 12px; border-radius: 6px; margin-bottom: 15px; border: 1px solid #f5c6cb; font-weight: bold; text-align: center; }
 
@@ -2305,6 +2372,7 @@ KONCOWKI_TEMPLATE = """
         const baza = {{ produkty_json | safe }};
         const calyPlan = {{ plan_json | safe }};
         const zrealizowanoDzien = {{ zrealizowane_json | safe }};
+        const partieOpakowan = {{ partie_opakowan_json | safe }};
         const aktualnaLinia = "{{ linia }}";
         const draftKey = "paleta_draft_linia_" + aktualnaLinia;
 
@@ -2335,7 +2403,7 @@ KONCOWKI_TEMPLATE = """
                 if (draft.etykieta_dol && document.querySelector('input[name="etykieta_dol"]')) document.querySelector('input[name="etykieta_dol"]').value = draft.etykieta_dol;
                 if (draft.czas_start && document.getElementById('czasStart')) document.getElementById('czasStart').value = draft.czas_start;
                 if (draft.czas_koniec && document.getElementById('czasKoniec')) document.getElementById('czasKoniec').value = draft.czas_koniec;
-                aktualizujDane();
+                aktualizujDane(false);
             } catch (e) {}
         }
 
@@ -2343,7 +2411,20 @@ KONCOWKI_TEMPLATE = """
             localStorage.removeItem(draftKey);
         }
 
-        function aktualizujDane() {
+        function _pobierzPartieDlaArtykulu(prod) {
+            const zG = prod.partia_gora_zrodlo || 'oety_1';
+            const zD = prod.partia_dol_zrodlo || 'oety_2';
+            const idxG = (prod[zG] || '').trim();
+            const idxD = (prod[zD] || '').trim();
+            return {
+                idxG: idxG,
+                idxD: idxD,
+                partiaG: idxG ? (partieOpakowan[idxG] || '') : '',
+                partiaD: idxD ? (partieOpakowan[idxD] || '') : ''
+            };
+        }
+
+        function aktualizujDane(overwriteLabels = true) {
             const kod = document.getElementById('kodSelect')?.value;
             const nazwaInput = document.getElementById('nazwaInput');
             const odbiorcaInput = document.getElementById('odbiorcaInput');
@@ -2355,6 +2436,12 @@ KONCOWKI_TEMPLATE = """
                 const prod = baza[kod];
                 nazwaInput.value = prod.nazwa;
                 odbiorcaInput.value = prod.odbiorca;
+
+                const par = _pobierzPartieDlaArtykulu(prod);
+                const eg = document.querySelector('input[name="etykieta_gora"]');
+                const ed = document.querySelector('input[name="etykieta_dol"]');
+                if (eg && (overwriteLabels || !eg.value) && par.partiaG) eg.value = par.partiaG;
+                if (ed && (overwriteLabels || !ed.value) && par.partiaD) ed.value = par.partiaD;
 
                 let planHtml = '';
                 const planNaDzien = calyPlan[dataProd] || {};
@@ -2374,6 +2461,9 @@ KONCOWKI_TEMPLATE = """
                 if (prod.oety_1 || prod.oety_2) extraParts.push('<b>OETY:</b> ' + [prod.oety_1, prod.oety_2].filter(Boolean).join(' / '));
                 if (prod.okub || prod.oban_okan) extraParts.push('<b>OKUB/OBAN:</b> ' + [prod.okub, prod.oban_okan].filter(Boolean).join(' / '));
                 if (prod.ofol_1 || prod.ofol_2) extraParts.push('<b>OFOL:</b> ' + [prod.ofol_1, prod.ofol_2].filter(Boolean).join(' / '));
+                if (par.partiaG || par.partiaD) {
+                    extraParts.push('<b>Partie z mag.:</b> GÓRA=' + (par.partiaG || '-') + ' (' + (par.idxG || '-') + ') | DOLNA=' + (par.partiaD || '-') + ' (' + (par.idxD || '-') + ')');
+                }
 
                 infoBox.style.display = 'block';
                 infoBox.innerHTML = planHtml + (extraParts.length ? '<div style="margin-top:5px; font-size:12px; color:#1e3a8a;">' + extraParts.join(' • ') + '</div>' : '');
@@ -2405,6 +2495,8 @@ KONCOWKI_TEMPLATE = """
             form.querySelector('input[name="oban_okan"]').value = p.oban_okan || "";
             form.querySelector('input[name="ofol_1"]').value = p.ofol_1 || "";
             form.querySelector('input[name="ofol_2"]').value = p.ofol_2 || "";
+            if (form.querySelector('select[name="partia_gora_zrodlo"]')) form.querySelector('select[name="partia_gora_zrodlo"]').value = p.partia_gora_zrodlo || "oety_1";
+            if (form.querySelector('select[name="partia_dol_zrodlo"]')) form.querySelector('select[name="partia_dol_zrodlo"]').value = p.partia_dol_zrodlo || "oety_2";
 
             form.style.border = "2px solid #0284c7";
             form.style.background = "#f0f9ff";
@@ -2455,6 +2547,15 @@ KONCOWKI_TEMPLATE = """
                     (row.getAttribute('data-przyczyna') || '').toLowerCase().includes(fPrzyczyna) &&
                     (row.getAttribute('data-uwagi') || '').toLowerCase().includes(fUwagi);
                 row.style.display = match ? "" : "none";
+            }
+        }
+
+        function filtrMagTabeli() {
+            const q = (document.getElementById('filterMagSzukaj')?.value || '').toLowerCase();
+            const rows = document.getElementById('magTableBody')?.getElementsByTagName('tr') || [];
+            for (let i = 0; i < rows.length; i++) {
+                const match = (rows[i].getAttribute('data-search') || '').toLowerCase().includes(q);
+                rows[i].style.display = match ? "" : "none";
             }
         }
 
@@ -2618,7 +2719,7 @@ KONCOWKI_TEMPLATE = """
             wczytajSzkic();
             filtrWydajnosci();
             const dataInput = document.getElementById('dataProdInput');
-            if (dataInput) dataInput.addEventListener('change', aktualizujDane);
+            if (dataInput) dataInput.addEventListener('change', function() { aktualizujDane(true); });
             ['ilosc', 'data_przyd', 'etykieta_gora', 'etykieta_dol'].forEach(name => {
                 const el = document.querySelector('input[name="' + name + '"]');
                 if (el) {
@@ -2696,6 +2797,7 @@ KONCOWKI_TEMPLATE = """
             {% if 'wydajnosc' in dostep %}<a href="/?linia=wydajnosc" class="wydajnosc-tab {{ 'active' if linia == 'wydajnosc' else '' }}">{{ t.wydajnosc_tab }}</a>{% endif %}
             {% if 'raporty' in dostep %}<a href="/?linia=raporty" class="raporty-tab {{ 'active' if linia == 'raporty' else '' }}">📈 {{ t.raporty_tab }}</a>{% endif %}
             {% if 'db_art' in dostep %}<a href="/?linia=db_art" class="db-tab {{ 'active' if linia == 'db_art' else '' }}">{{ t.db_art_tab }}</a>{% endif %}
+            {% if 'magazyn_opak' in dostep %}<a href="/?linia=magazyn_opak" class="mag-tab {{ 'active' if linia == 'magazyn_opak' else '' }}">📦 {{ t.magazyn_tab }}</a>{% endif %}
             {% if 'admin' in dostep %}<a href="/?linia=admin" class="admin-tab {{ 'active' if linia == 'admin' else '' }}">{{ t.admin_tab }}</a>{% endif %}
         </div>
 
@@ -2878,6 +2980,59 @@ KONCOWKI_TEMPLATE = """
                 {% else %}
                     <p style="color: #666; font-size: 13px;">{{ t.brak_planow }}</p>
                 {% endif %}
+            </div>
+        {% elif linia == 'magazyn_opak' and 'magazyn_opak' in dostep %}
+            <div class="mag-section">
+                <h3 style="margin-top: 0; color: #0f766e;">📦 {{ t.magazyn_tab }} — Zapotrzebowanie i Partie Wydane na Produkcję</h3>
+                <p style="font-size: 13px; color: #334155;">1 szt. planu = 1 szt. OETY / OKUB / OBAN. Dla OFOL wyświetlamy informację, że jest potrzebny. Wpisany numer partii jest automatycznie podpowiadany na końcówkach linii zgodnie z ustawieniem w Bazie Artykułów.</p>
+                <form method="GET" action="/" style="max-width: 260px; margin-bottom: 12px;">
+                    <input type="hidden" name="linia" value="magazyn_opak">
+                    <label><b>{{ t.wybierz_dzien_plan }}</b></label>
+                    <select name="wybrana_data_planu" onchange="this.form.submit()">
+                        {% for dp in dostepne_daty_planu %}
+                            <option value="{{ dp }}" {{ 'selected' if dp == wybrana_data_planu else '' }}>📅 {{ dp }}</option>
+                        {% endfor %}
+                    </select>
+                </form>
+                <input type="text" id="filterMagSzukaj" placeholder="Filtruj po typie, indeksie, artykule lub numerze partii..." onkeyup="filtrMagTabeli()" style="max-width: 460px; margin-bottom: 10px;">
+                <div style="max-height: 520px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1;">
+                    <table class="progress-table" style="margin-top: 0;">
+                        <thead>
+                            <tr>
+                                <th>Typ</th>
+                                <th>Indeks opakowania</th>
+                                <th>Zapotrzebowanie ({{ wybrana_data_planu }})</th>
+                                <th>Artykuły w planie</th>
+                                <th>Aktualna partia wydana na produkcję</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="magTableBody">
+                            {% for op in zapotrzebowanie_opakowan %}
+                            <tr data-search="{{ op.typ }} {{ op.indeks }} {{ op.aktualna_partia }} {{ op.artykuly|join(' ') }}">
+                                <td><b>{{ op.typ }}</b></td>
+                                <td><b>{{ op.indeks }}</b></td>
+                                <td>
+                                    {% if op.wymaga_ofoli %}<b>Potrzebne</b>
+                                    {% elif op.ilosc_wymagana > 0 %}<b>{{ op.ilosc_wymagana }}</b> szt.
+                                    {% else %}-{% endif %}
+                                </td>
+                                <td style="font-size: 11.5px;">{{ op.artykuly|join(', ') if op.artykuly else '-' }}</td>
+                                <td>
+                                    <form method="POST" action="/zapisz-partie-opakowania" style="display: flex; gap: 6px; align-items: center; margin: 0;">
+                                        <input type="hidden" name="indeks" value="{{ op.indeks }}">
+                                        <input type="hidden" name="typ" value="{{ op.typ }}">
+                                        <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
+                                        <input type="text" name="numer_partii" value="{{ op.aktualna_partia }}" placeholder="np. ZZ-95/11/26" style="margin: 0; padding: 5px 8px; width: 170px;">
+                                        <button type="submit" style="width: auto; margin: 0; padding: 5px 10px; font-size: 12px; background: #0d9488;">💾 Zapisz</button>
+                                    </form>
+                                </td>
+                                <td>{{ '✅' if op.aktualna_partia else '-' }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
             </div>
         {% elif linia == 'progress' and 'progress' in dostep %}
             <div class="progress-section">
@@ -3097,6 +3252,30 @@ KONCOWKI_TEMPLATE = """
                         <div><label>OKUB / OBAN-OKAN:</label><input type="text" name="okub" placeholder="OKUB"><input type="text" name="oban_okan" placeholder="OBAN/OKAN" style="margin-top: 4px;"></div>
                         <div><label>OFOL 1 / OFOL 2:</label><input type="text" name="ofol_1" placeholder="OFOL 1"><input type="text" name="ofol_2" placeholder="OFOL 2" style="margin-top: 4px;"></div>
                     </div>
+                    <div class="row" style="margin-top: 8px;">
+                        <div>
+                            <label>Źródło partii — Etykieta GÓRNA / OKUB (do rozchodu):</label>
+                            <select name="partia_gora_zrodlo">
+                                <option value="oety_1">OETY 1</option>
+                                <option value="oety_2">OETY 2</option>
+                                <option value="okub">OKUB</option>
+                                <option value="oban_okan">OBAN/OKAN</option>
+                                <option value="ofol_1">OFOL 1</option>
+                                <option value="ofol_2">OFOL 2</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>Źródło partii — Etykieta DOLNA (do rozchodu):</label>
+                            <select name="partia_dol_zrodlo">
+                                <option value="oety_2">OETY 2</option>
+                                <option value="oety_1">OETY 1</option>
+                                <option value="oban_okan">OBAN/OKAN</option>
+                                <option value="okub">OKUB</option>
+                                <option value="ofol_1">OFOL 1</option>
+                                <option value="ofol_2">OFOL 2</option>
+                            </select>
+                        </div>
+                    </div>
                     <button type="submit" style="background: #ffc107; color: #000; margin-top: 12px;">{{ t.dodaj_art_btn }}</button>
                 </form>
                 <h4>{{ t.istniejace_art }} ({{ produkty_baza|length }})</h4>
@@ -3108,6 +3287,7 @@ KONCOWKI_TEMPLATE = """
                             <th>{{ t.kol_odbiorca }}</th>
                             <th>Luz / WG</th>
                             <th>Etykiety / Folie</th>
+                            <th>Partie z</th>
                             <th>MHD</th>
                             <th>{{ t.kol_akcja }}</th>
                         </tr>
@@ -3126,6 +3306,7 @@ KONCOWKI_TEMPLATE = """
                                 {% if info.okub or info.oban_okan %}<div>OKUB/OBAN: {{ [info.okub, info.oban_okan] | select | join(' / ') }}</div>{% endif %}
                                 {% if info.ofol_1 or info.ofol_2 %}<div>OFOL: {{ [info.ofol_1, info.ofol_2] | select | join(' / ') }}</div>{% endif %}
                             </td>
+                            <td style="font-size: 11.5px;">G: {{ info.partia_gora_zrodlo }}<br>D: {{ info.partia_dol_zrodlo }}</td>
                             <td>{{ info.mhd_max if info.mhd_max else '-' }}</td>
                             <td>
                                 <a href="javascript:void(0)" onclick="wypelnijFormularzEdycji('{{ kod }}')" style="color: #0284c7; text-decoration: none; font-weight: bold; margin-right: 6px;">{{ t.edytuj }}</a>
@@ -3166,6 +3347,7 @@ KONCOWKI_TEMPLATE = """
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="wydajnosc" checked style="width:auto; margin:0;"> {{ t.wydajnosc_tab }}</label>
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="raporty" checked style="width:auto; margin:0;"> {{ t.raporty_tab }}</label>
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="db_art" style="width:auto; margin:0;"> {{ t.db_art_tab }}</label>
+                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="magazyn_opak" checked style="width:auto; margin:0;"> {{ t.magazyn_tab }}</label>
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="admin" style="width:auto; margin:0;"> {{ t.admin_tab }}</label>
                     </div>
                     <button type="submit" style="background: #dc3545; color: white; margin-top: 15px;">{{ t.zapisz_uzyt_btn }}</button>
@@ -3241,14 +3423,14 @@ KONCOWKI_TEMPLATE = """
                     <div>
                         <label>{{ t.data_prod }}</label>
                         {% if role == 'admin' %}
-                            <input type="date" id="dataProdInput" name="data" value="{{ wybrana_data }}" required onchange="aktualizujDane()">
+                            <input type="date" id="dataProdInput" name="data" value="{{ wybrana_data }}" required onchange="aktualizujDane(true)">
                         {% else %}
                             <input type="date" id="dataProdInput" name="data" value="{{ dzis }}" readonly style="background: #e9ecef;">
                         {% endif %}
                     </div>
                     <div>
                         <label>{{ t.kod_art }}</label>
-                        <select id="kodSelect" name="kod" onchange="aktualizujDane()" required>
+                        <select id="kodSelect" name="kod" onchange="aktualizujDane(true)" required>
                             <option value="">{{ t.wybierz_kod }}</option>
                             {% for kod in posortowane_kody %}
                                 {% set info = produkty_baza[kod] %}
@@ -3852,7 +4034,8 @@ def index():
             pelna_nazwa=pelna_nazwa, dostep=dostep, can_access_produkcja=can_access_produkcja,
             produkty_json="{}", posortowane_kody=[], plan_json="{}", plan_wybrany_podglad={},
             plan_meta_wybrany={}, plan_mhd_daty={}, wykonane_dla_wybranej_daty_planu={},
-            filtr_linia_plan="", linia_plan_aktywny={}, zrealizowane_json="{}"
+            filtr_linia_plan="", linia_plan_aktywny={}, zrealizowane_json="{}",
+            zapotrzebowanie_opakowan=[], partie_opakowan_json="{}"
         )
 
     linia = request.args.get('linia', session.get('aktywna_linia', '1'))
@@ -3899,6 +4082,10 @@ def index():
         k: plan_wybrany_podglad_raw[k]
         for k in sorted(plan_wybrany_podglad_raw.keys(), key=klucz_sortowania_kodu)
     }
+
+    zapotrzebowanie_opakowan, partie_opakowan_dict = oblicz_zapotrzebowanie_opakowan(
+        wybrana_data_planu, produkty_baza, plan_produkcyjny.get(wybrana_data_planu, {})
+    )
 
     plan_mhd_daty = {}
     try:
@@ -4014,6 +4201,8 @@ def index():
         wykonane_dla_wybranej_daty_planu=wykonane_dla_wybranej_daty_planu,
         filtr_linia_plan=filtr_linia_plan, linia_plan_aktywny=linia_plan_aktywny,
         zrealizowane_json=json.dumps(zrealizowane_z_datami),
+        zapotrzebowanie_opakowan=zapotrzebowanie_opakowan,
+        partie_opakowan_json=json.dumps(partie_opakowan_dict),
         plan_wybrany_prog=plan_wybrany_prog, wykonane_dla_wybranej_daty_prog=wykonane_dla_wybranej_daty_prog,
         suma_planu_calkowita_prog=suma_planu_calkowita_prog, suma_wykonana_calkowita_prog=suma_wykonana_calkowita_prog,
         suma_wkladu_plan_prog=suma_wkladu_plan_prog, nadwyzka_calkowita_prog=nadwyzka_calkowita_prog,
@@ -4024,6 +4213,26 @@ def index():
         can_access_produkcja=can_access_produkcja,
         uzytkownicy_baza=uzytkownicy_baza_dict, error_msg=error_msg
     )
+
+@app.route('/zapisz-partie-opakowania', methods=['POST'])
+def zapisz_partie_opakowania():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    ind = (request.form.get('indeks') or '').strip()
+    typ = (request.form.get('typ') or 'INNE').strip()
+    nr_partii = (request.form.get('numer_partii') or '').strip()
+    dp = (request.form.get('data_planu') or '').strip()
+    if ind:
+        rec = OpakowaniePartiaModel.query.get(ind)
+        if not rec:
+            rec = OpakowaniePartiaModel(indeks=ind, typ=typ)
+            db.session.add(rec)
+        rec.typ = typ or rec.typ
+        rec.numer_partii = nr_partii
+        rec.updated_by = session.get('user') or '-'
+        rec.updated_at = datetime.now().isoformat()
+        db.session.commit()
+    return redirect(url_for('index', linia='magazyn_opak', wybrana_data_planu=dp))
 
 @app.route('/wybierz-zmiane', methods=['POST'])
 def wybierz_zmiane():
@@ -4110,6 +4319,8 @@ def dodaj_artykul():
     oban_okan = (request.form.get('oban_okan') or '').strip()
     ofol_1 = (request.form.get('ofol_1') or '').strip()
     ofol_2 = (request.form.get('ofol_2') or '').strip()
+    partia_gora_zrodlo = (request.form.get('partia_gora_zrodlo') or 'oety_1').strip()
+    partia_dol_zrodlo = (request.form.get('partia_dol_zrodlo') or 'oety_2').strip()
     try:
         mhd_val = int((request.form.get('mhd_max') or '0').strip())
     except ValueError:
@@ -4130,12 +4341,15 @@ def dodaj_artykul():
             istniejacy.ofol_1 = ofol_1
             istniejacy.ofol_2 = ofol_2
             istniejacy.mhd_max = mhd_val
+            istniejacy.partia_gora_zrodlo = partia_gora_zrodlo
+            istniejacy.partia_dol_zrodlo = partia_dol_zrodlo
         else:
             db.session.add(ArtykulModel(
                 kod=kod, nazwa=nazwa, odbiorca=odbiorca,
                 indeks_luzu=indeks_luzu, indeks_wg=indeks_wg, nazwa_wg=nazwa_wg,
                 oety_1=oety_1, oety_2=oety_2, okub=okub, oban_okan=oban_okan,
-                ofol_1=ofol_1, ofol_2=ofol_2, mhd_max=mhd_val
+                ofol_1=ofol_1, ofol_2=ofol_2, mhd_max=mhd_val,
+                partia_gora_zrodlo=partia_gora_zrodlo, partia_dol_zrodlo=partia_dol_zrodlo
             ))
         db.session.commit()
     return redirect(url_for('index', linia='db_art'))
