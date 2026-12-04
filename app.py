@@ -147,6 +147,7 @@ class LiniaPlanStanModel(db.Model):
     nastepny_kod = db.Column(db.String(50), nullable=False, default="")
     opakowania_ok = db.Column(db.Boolean, nullable=False, default=True)
     uwaga_opakowania = db.Column(db.String(250), nullable=False, default="")
+    wezwanie_opakowan_aktywne = db.Column(db.Boolean, nullable=False, default=False)
     updated_by = db.Column(db.String(80), nullable=True)
     updated_at = db.Column(db.String(50), nullable=True)
 
@@ -161,155 +162,12 @@ DEFAULT_EMPLOYEES_LIST = [
     ("EMPO120", "Tamarska Halyna"),
     ("EMPO029", "Rakitina Tamara"),
     ("EMPO107", "Sanchez Ramirez Cristopher Leandro"),
-    ("EMPO062", "Artiaga DeLa Rosa Norana"),
-    ("EMPO071", "Kyrychenko Viktoriia"),
-    ("EMPO052", "Moreno Malambo Juan David"),
-    ("EMPO014", "Hetnarowicz Dorota"),
-    ("EMPO011", "Munoz Vera Daniel Mauricio"),
-    ("EMPO051", "Espinosa Corrales Jonathan Alexis"),
-    ("EMPO004", "Correa Agustin Joel"),
-    ("EMPO122", "Siriachenko Olena"),
-    ("EMPO038", "Ortiz Montes Andres Felipe"),
-    ("EMPO055", "Avendano Ordonez Vanessa"),
-    ("EMPO031", "Padilla Fernandez Melarith Paola"),
-    ("EMPO024", "Poberezhna Iryna"),
-    ("EMPO046", "Sobolevskyi Yevhenii"),
-    ("EMPO084", "Nieto Camargo Diana Catalina"),
-    ("EMP022", "Marszeniuk Kamil"),
-    ("EMPO032", "Pardo Luna Emna Katerine"),
-    ("EMPO103", "Potes Riascos Jhonny Alexander"),
-    ("EMPO077", "Guerrero Palacios Fenis"),
-    ("EMPO044", "Bielinskyi Artem"),
-    ("EMP016", "Jaśkiewicz Karolina"),
-    ("EMPO039", "Pineda Quintana Yina Valeria"),
-    ("EMPO008", "Lashtur Anastasiia"),
-    ("EMPO091", "Sobolevskyi Oleksandr"),
-    ("EMPO086", "Sanchez Mancera Julian Andres"),
     ("EMPO030", "Sadowski Janusz"),
-    ("EMPO108", "Galvis Rojas Jackson Jesus"),
-    ("EMPO043", "Chmykhun Hennadii"),
-    ("EMP027", "Pieróg Karol"),
-    ("EMPO119", "Quinones Ferreira Heidy Maria"),
-    ("EMP006", "Bator Urszula"),
-    ("EMPO064", "Herrera Martinez Luz Carime"),
-    ("EMPO109", "Suaza Quintero Marlon Adrian"),
-    ("EMP017", "Kirko Justyna"),
-    ("EMPO088", "Tsikhanovich Iryna"),
-    ("EMPO040", "Torres Muriel Natalia Carolina"),
-    ("EMPO020", "Llanos Jimenez Javier"),
-    ("EMPO082", "Sanchez Cortes Devinson Andres"),
-    ("EMP011", "Chomontek Mariusz"),
-    ("EMPO049", "Zabaleta Sanchez Jhusty Sther"),
-    ("EMPO001", "Campo Cueto Ninoska"),
-    ("EMPO094", "Rivera Garcia Jose Manuel"),
-    ("EMPO116", "Barroso Ferrer Zunilda"),
-    ("EMP015", "Janicki Jacek"),
-    ("EMPO076", "Rivera Reyes Andres Felipe"),
-    ("EMPO018", "Munive Monsalvo Camilo Antonio"),
-    ("EMP032", "Sawko Marcin"),
-    ("EMPO112", "Moreno Diaz Andres David"),
-    ("EMPO021", "Parra Calderon Brayan Fernando"),
-    ("EMP003", "Artem (Operator) L1"),
-    ("EMPO072", "Morales Barajas Fabian Dayanny"),
-    ("EMPO115", "Valencia Ortiz Jakeline"),
-    ("EMP018", "Kobus Piotr"),
-    ("EMP031", "Sarzhevskyi Yevhen"),
-    ("EMP024", "Musiał Damian"),
-    ("EMPO012", "Denysova Ruslana"),
-    ("EMPO041", "Dubovyk Iryna"),
-    ("EMP002", "Mariusz Siwiński"),
-    ("EMPO069", "Rojas Avila Jaeth Maryory"),
-    ("EMPO067", "Osorio Suaza Angie Lorena"),
-    ("EMPT001", "Srokosz Joanna"),
-    ("EMPO027", "Carrero Rangel John Jairo"),
-    ("EMPO073", "Reyes Castaneda Maikol Alexander"),
-    ("EMP008", "Bogdanowicz Monika"),
-    ("EMPO100", "Shkolna Anastasiia"),
-    ("EMPO092", "Alvarez Begazo Alison Elvira"),
-    ("EMPO063", "Avila Pena Omaira Viviana"),
-    ("EMP028", "Polut Robert"),
-    ("EMP010", "Bola Jeremiasz"),
-    ("EMPO117", "Ferreira Jordan Maria Nereida"),
-    ("EMPO053", "Patino Plata Yosert Felipe"),
-    ("EMP005", "Artem Bielynski (operator)"),
-    ("EMPO033", "Pastrana Jimenez Eva Sandrid"),
-    ("EMPO080", "Herrera Yesenia Varon"),
-    ("EMPO098", "Chmykhun Vira"),
-    ("EMPO048", "Valencia Pineros Mery Giseth"),
-    ("EMPO003", "Alfonso Avila Brayan Esneider"),
-    ("EMPO012", "Tovar Luna Sebastian"),
-    ("EMP013", "Dudek Dorota"),
-    ("EMPO061", "Angulo Mendivil Jocabell Yolianys"),
-    ("EMPO057", "Rodriguez Malvacea Iris Coromoto"),
-    ("EMPO096", "Toledo Chaparro Yeferson Alexander"),
-    ("EMPO056", "Bacilio Somoza Faustina"),
-    ("EMPO110", "Florez Guerrero Idamis"),
-    ("EMPO083", "Bacca Cruz Sirley Michell"),
-    ("EMPO002", "Podoloschii Victor"),
-    ("EMPE001", "Dubovyk Leonid"),
-    ("EMPO010", "Sanchez Perez Juan Carlos"),
-    ("EMPO045", "Ponomarenko Nazar"),
-    ("EMP004", "Maciej Bąk (Operator)"),
-    ("EMPO009", "Kryszewska (Haidash) Nataliia"),
-    ("EMPO059", "Petryk Olena"),
-    ("EMPO050", "Ramirez Jimenez Alex Ivan"),
-    ("EMPO054", "Arcon Caceres Dana Marcela"),
-    ("EMPO079", "Bustillo Bello Diego Armando"),
-    ("EMPO075", "Bielova Olena"),
-    ("EMPO078", "Serrano Ariza Diego Alejandro"),
-    ("EMPO105", "Sabluk Inna"),
-    ("EMPO025", "Nguyen Bao Ngan"),
-    ("EMPO047", "Ramos Nieto Eduardo Luis"),
-    ("EMP033", "Semmerling Andrzej"),
-    ("EMPO066", "Munoz Talero Paula Mayerli"),
-    ("EMPO102", "Santos Lora Valentina"),
-    ("EMPO058", "Alvarez Calderon Bacilio Kiomi Mayra"),
-    ("EMPO015", "Roa Delgado Angie Julieth"),
-    ("EMPO036", "Fernandez Aranda Sandra Iris"),
-    ("EMPO019", "Quiroga Silva Luis Edgar"),
-    ("EMPO042", "Ponomarenko Oksana"),
-    ("EMPO106", "Del Rio Lopez Sandra"),
-    ("EMPO099", "Lazko Lidiia"),
-    ("EMPE003", "Sosna Zinovia"),
-    ("EMPO089", "Novikova Mariia"),
-    ("EMPO093", "Bautista Quesada Breyder Jesid"),
-    ("EMPO123", "Skunts Valerii"),
-    ("EMPO090", "Petsko Oleksandr"),
-    ("EMPO113", "Lasprilla Molina Victor Manuel"),
-    ("EMPO087", "Netylkina Iryna"),
-    ("EMPO085", "Ortega Ayala Gerson Andres"),
-    ("EMP026", "Pęski Marek"),
     ("EMPO121", "Kantymyr Tetiana"),
-    ("EMPO124", "Rodriguez Enciso Luis Eduardo"),
-    ("EMP019", "Korzeniewski Piotr"),
-    ("EMP007", "Bielańczuk Dawid"),
-    ("EMPO095", "Bokova Nadiia"),
+    ("EMPO024", "Poberezhna Iryna"),
     ("EMPKJ001", "Kosicka Krystyna"),
-    ("EMPO026", "Ardila Estupinan Catalina Julieth"),
-    ("EMPO068", "Retamoza Castillo Francisco Javier"),
-    ("EMPO114", "Duarte luna Monica Bibiana"),
-    ("EMPO006", "Volodina Anastasiia"),
-    ("EMPO016", "Sanguino Aparicio Marlin Danitza"),
-    ("EMPO028", "Garcia Suarez Hellen Patricia"),
-    ("EMP034", "Szereszewski Andrzej"),
-    ("EMPO104", "Abakumau Vadzim"),
-    ("EMPO060", "Abella Fernandez Johann Sebastian"),
-    ("EMPO035", "Murillo Casas Javier Alejandro"),
-    ("EMPO097", "Ibragimov Shukhrat"),
-    ("EMPO081", "Hrytsiuk Mariia GW"),
-    ("EMPO007", "Zabaleta Fernandez Keiber Luis"),
-    ("EMPO111", "Romero Guzman Yarelis"),
-    ("EMPO034", "Kaliusenko Artem"),
-    ("EMPO065", "Iakuba Vladyslav"),
-    ("EMPO074", "Valencia Munoz Wilmar Humberto"),
-    ("EMPO005", "Khliebas Nataliia"),
-    ("EMP021", "Łużyński Piotr"),
     ("EMPKJ002", "Witaszek Aleksandra"),
-    ("EMPO017", "Larios Tuiran Andrea Carolina"),
-    ("EMP020", "Kosior Roman"),
-    ("EMP009", "Bogucki Robert"),
-    ("EMPO013", "Cerquera Rodriguez David Ricardo"),
-    ("EMP025", "Niewiadomski Arkadiusz"),
+    ("EMPT001", "Srokosz Joanna"),
 ]
 
 # --- FUNKCJE POMOCNICZE I IMPORT Z EXCELA ---
@@ -400,11 +258,11 @@ with app.app_context():
 
     try:
         with db.engine.begin() as conn:
-            conn.execute(text("ALTER TABLE linie_monitor_stan ADD COLUMN IF NOT EXISTS started_by_login VARCHAR(80)"))
-            conn.execute(text("ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS started_by_login VARCHAR(80)"))
-            conn.execute(text("ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS ended_by_login VARCHAR(80)"))
-
             for col_sql in [
+                "ALTER TABLE linie_monitor_stan ADD COLUMN IF NOT EXISTS started_by_login VARCHAR(80)",
+                "ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS started_by_login VARCHAR(80)",
+                "ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS ended_by_login VARCHAR(80)",
+                "ALTER TABLE linie_plan_stan ADD COLUMN IF NOT EXISTS wezwanie_opakowan_aktywne BOOLEAN DEFAULT FALSE",
                 "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS indeks_luzu VARCHAR(80) DEFAULT ''",
                 "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS indeks_wg VARCHAR(80) DEFAULT ''",
                 "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS nazwa_wg VARCHAR(250) DEFAULT ''",
@@ -429,14 +287,11 @@ with app.app_context():
     admin_user = UzytkownikModel.query.filter_by(username="admin").first()
     if admin_user:
         dostepy = json.loads(admin_user.dostep)
-        zmieniono = False
         for req_perm in ["raporty", "mod_koncowki", "mod_produkcja", "magazyn_opak"]:
             if req_perm not in dostepy:
                 dostepy.append(req_perm)
-                zmieniono = True
-        if zmieniono:
-            admin_user.dostep = json.dumps(dostepy)
-            db.session.commit()
+        admin_user.dostep = json.dumps(dostepy)
+        db.session.commit()
 
     if UzytkownikModel.query.count() == 0:
         domyslni_uzyt = {
@@ -464,30 +319,12 @@ with app.app_context():
                 username=usr, haslo=info["haslo"], rola=info["rola"],
                 pelna_nazwa=info["pelna_nazwa"], dostep=json.dumps(info["dostep"])
             ))
-
-        domyslnie_produkty = {
-            "1354": {"nazwa": "Hähnchen Teriyaki 190g", "odbiorca": "Aldi SUD"},
-            "1378": {"nazwa": "Hähnchen Sweet Chili 190g", "odbiorca": "Aldi SUD"},
-            "1422": {"nazwa": "Falafel-Hummus 190g", "odbiorca": "Aldi SUD"},
-            "1553": {"nazwa": "Kanapka z jajkiem i pastą jajeczną", "odbiorca": "Perla PL"},
-            "2690": {"nazwa": "Thunfisch 190g", "odbiorca": "Aldi SUD"},
-            "3101": {"nazwa": "G&G Paprykowy 190g", "odbiorca": "EDEKA"}
-        }
-        for kod, info in domyslnie_produkty.items():
-            db.session.add(ArtykulModel(kod=kod, nazwa=info["nazwa"], odbiorca=info["odbiorca"]))
-
-        dzis_str = datetime.now().strftime('%Y-%m-%d')
-        for kod, szt in {"1354": 2500, "2690": 1500, "3101": 2000}.items():
-            db.session.add(PlanModel(data=dzis_str, kod=kod, ilosc=szt))
-
         db.session.commit()
 
     if PracownikQrModel.query.count() == 0:
         for idx, (eid, ename) in enumerate(DEFAULT_EMPLOYEES_LIST):
             if not PracownikQrModel.query.get(eid):
-                db.session.add(PracownikQrModel(
-                    emp_id=eid, imie_nazwisko=ename, stanowisko="", kolejnosc=idx
-                ))
+                db.session.add(PracownikQrModel(emp_id=eid, imie_nazwisko=ename, stanowisko="", kolejnosc=idx))
         db.session.commit()
 
     for lid in [1, 2, 3, 4, 5, 6]:
@@ -496,7 +333,8 @@ with app.app_context():
         if not LiniaPlanStanModel.query.get(lid):
             db.session.add(LiniaPlanStanModel(
                 linia_id=lid, data_planu="", aktualny_kod="", nastepny_kod="",
-                opakowania_ok=True, uwaga_opakowania="", updated_by=None, updated_at=None
+                opakowania_ok=True, uwaga_opakowania="", wezwanie_opakowan_aktywne=False,
+                updated_by=None, updated_at=None
             ))
     db.session.commit()
 
@@ -521,8 +359,7 @@ def pobierz_posortowane_produkty():
         }
         for p in posortowane
     }
-    posortowane_kody = [p.kod for p in posortowane]
-    return produkty_dict, posortowane_kody
+    return produkty_dict, [p.kod for p in posortowane]
 
 def oblicz_zapotrzebowanie_opakowan(data_planu, produkty_baza, plan_dla_dnia):
     partie_db = {p.indeks: p.numer_partii for p in OpakowaniePartiaModel.query.all()}
@@ -534,11 +371,8 @@ def oblicz_zapotrzebowanie_opakowan(data_planu, produkty_baza, plan_dla_dnia):
             return
         if ind not in zapotrzebowanie:
             zapotrzebowanie[ind] = {
-                "indeks": ind,
-                "typ": typ_op,
-                "ilosc_wymagana": 0,
-                "wymaga_ofoli": czy_ofol,
-                "aktualna_partia": partie_db.get(ind, ""),
+                "indeks": ind, "typ": typ_op, "ilosc_wymagana": 0,
+                "wymaga_ofoli": czy_ofol, "aktualna_partia": partie_db.get(ind, ""),
                 "artykuly": set()
             }
         zapotrzebowanie[ind]["artykuly"].add(kod_art)
@@ -565,20 +399,14 @@ def oblicz_zapotrzebowanie_opakowan(data_planu, produkty_baza, plan_dla_dnia):
             ind = (pi.get(fld) or "").strip()
             if ind and ind not in zapotrzebowanie:
                 zapotrzebowanie[ind] = {
-                    "indeks": ind,
-                    "typ": tp,
-                    "ilosc_wymagana": 0,
-                    "wymaga_ofoli": False,
-                    "aktualna_partia": partie_db.get(ind, ""),
+                    "indeks": ind, "typ": tp, "ilosc_wymagana": 0,
+                    "wymaga_ofoli": False, "aktualna_partia": partie_db.get(ind, ""),
                     "artykuly": set()
                 }
 
     lista = [{
-        "indeks": r["indeks"],
-        "typ": r["typ"],
-        "ilosc_wymagana": r["ilosc_wymagana"],
-        "wymaga_ofoli": r["wymaga_ofoli"],
-        "aktualna_partia": r["aktualna_partia"],
+        "indeks": r["indeks"], "typ": r["typ"], "ilosc_wymagana": r["ilosc_wymagana"],
+        "wymaga_ofoli": r["wymaga_ofoli"], "aktualna_partia": r["aktualna_partia"],
         "artykuly": sorted(list(r["artykuly"]))
     } for r in zapotrzebowanie.values()]
     lista.sort(key=lambda x: (x["typ"], x["indeks"]))
@@ -587,15 +415,12 @@ def oblicz_zapotrzebowanie_opakowan(data_planu, produkty_baza, plan_dla_dnia):
 def pobierz_linie_plan_info(target_date=None):
     dzis_iso = target_date or datetime.now().strftime('%Y-%m-%d')
     produkty_baza, _ = pobierz_posortowane_produkty()
-
-    plan_rows = PlanModel.query.filter_by(data=dzis_iso).all()
-    plan_po_kodzie = {p.kod: int(p.ilosc) for p in plan_rows}
-
+    plan_po_kodzie = {p.kod: int(p.ilosc) for p in PlanModel.query.filter_by(data=dzis_iso).all()}
     wykonane_po_kodzie = {}
     for w in WpisProdukcyjnyModel.query.filter_by(data=dzis_iso).all():
         wykonane_po_kodzie[w.kod] = wykonane_po_kodzie.get(w.kod, 0) + int(w.ilosc)
 
-    def _opis_pozycji(kod):
+    def _opis(kod):
         if not kod:
             return None
         info = produkty_baza.get(kod, {})
@@ -603,25 +428,17 @@ def pobierz_linie_plan_info(target_date=None):
         wyk_szt = wykonane_po_kodzie.get(kod, 0)
         mhd_dni = int(info.get("mhd_max") or 0)
         try:
-            dt_b = datetime.strptime(dzis_iso, '%Y-%m-%d')
-            mhd_data = (dt_b + timedelta(days=mhd_dni)).strftime('%Y-%m-%d') if mhd_dni > 0 else "-"
+            mhd_data = (datetime.strptime(dzis_iso, '%Y-%m-%d') + timedelta(days=mhd_dni)).strftime('%Y-%m-%d') if mhd_dni > 0 else "-"
         except Exception:
             mhd_data = "-"
-
         return {
-            "kod": kod,
-            "nazwa": info.get("nazwa", "Nieznany"),
-            "odbiorca": info.get("odbiorca", "-"),
-            "plan_szt": plan_szt,
-            "wykonane_szt": wyk_szt,
-            "pozostalo_szt": max(plan_szt - wyk_szt, 0),
-            "indeks_luzu": info.get("indeks_luzu", ""),
-            "indeks_wg": info.get("indeks_wg", ""),
+            "kod": kod, "nazwa": info.get("nazwa", "Nieznany"), "odbiorca": info.get("odbiorca", "-"),
+            "plan_szt": plan_szt, "wykonane_szt": wyk_szt, "pozostalo_szt": max(plan_szt - wyk_szt, 0),
+            "indeks_luzu": info.get("indeks_luzu", ""), "indeks_wg": info.get("indeks_wg", ""),
             "oety": " / ".join([x for x in [info.get("oety_1"), info.get("oety_2")] if x]),
             "okub_oban": " / ".join([x for x in [info.get("okub"), info.get("oban_okan")] if x]),
             "ofol": " / ".join([x for x in [info.get("ofol_1"), info.get("ofol_2")] if x]),
-            "mhd_max": mhd_dni,
-            "mhd_data": mhd_data
+            "mhd_max": mhd_dni, "mhd_data": mhd_data
         }
 
     wynik = {}
@@ -630,16 +447,12 @@ def pobierz_linie_plan_info(target_date=None):
         akt_kod = st.aktualny_kod if st else ""
         nast_kod = st.nastepny_kod if st else ""
         wynik[str(lid)] = {
-            "lineId": lid,
-            "dataPlanu": dzis_iso,
-            "aktualnyKod": akt_kod,
-            "nastepnyKod": nast_kod,
-            "aktualny": _opis_pozycji(akt_kod),
-            "nastepny": _opis_pozycji(nast_kod),
+            "lineId": lid, "dataPlanu": dzis_iso, "aktualnyKod": akt_kod, "nastepnyKod": nast_kod,
+            "aktualny": _opis(akt_kod), "nastepny": _opis(nast_kod),
             "opakowaniaOk": bool(st.opakowania_ok) if st else True,
             "uwagaOpakowania": st.uwaga_opakowania if st else "",
-            "updatedBy": st.updated_by if st else None,
-            "updatedAt": st.updated_at if st else None
+            "wezwanieOpakowanAktywne": bool(st.wezwanie_opakowan_aktywne) if st else False,
+            "updatedBy": st.updated_by if st else None, "updatedAt": st.updated_at if st else None
         }
     return wynik
 
@@ -649,9 +462,8 @@ def oblicz_czas_bez_nakladania(przedzialy):
     posortowane = sorted(przedzialy, key=lambda x: x[0])
     polaczone = [list(posortowane[0])]
     for start, end in posortowane[1:]:
-        ostatni = polaczone[-1]
-        if start <= ostatni[1]:
-            ostatni[1] = max(ostatni[1], end)
+        if start <= polaczone[-1][1]:
+            polaczone[-1][1] = max(polaczone[-1][1], end)
         else:
             polaczone.append([start, end])
     return sum(max(0.0, b - a) for a, b in polaczone)
@@ -681,20 +493,15 @@ def okresl_dzien_roboczy_i_zmiane(iso_str):
         return dt.strftime('%Y-%m-%d'), '1'
     if dt.hour >= 14:
         return dt.strftime('%Y-%m-%d'), '2'
-    dzien_poprzedni = (dt - timedelta(days=1)).strftime('%Y-%m-%d')
-    return dzien_poprzedni, '2'
+    return (dt - timedelta(days=1)).strftime('%Y-%m-%d'), '2'
 
 def format_sec_hhmmss(seconds):
     seconds = max(0, int(seconds or 0))
-    h = seconds // 3600
-    m = (seconds % 3600) // 60
-    s = seconds % 60
-    return f"{h:02d}:{m:02d}:{s:02d}"
+    return f"{seconds // 3600:02d}:{(seconds % 3600) // 60:02d}:{seconds % 60:02d}"
 
 def build_monitor_snapshot(target_date=None):
     today_iso = target_date or datetime.now().strftime('%Y-%m-%d')
     now_dt = datetime.now()
-
     stany_db = {s.linia_id: s for s in LiniaMonitorStanModel.query.all()}
     zdarzenia_db = LiniaMonitorZdarzenieModel.query.all()
     aktywne_db = PracownikSesjaAktywnaModel.query.all()
@@ -706,83 +513,40 @@ def build_monitor_snapshot(target_date=None):
         s = stany_db.get(lid)
         status = s.status if s else 'IDLE'
         start_iso = s.start_time_iso if s else None
-        reason = s.reason if s else ''
-        started_by = s.started_by_login if s else None
-
-        current_elapsed = 0
         start_dt = parse_iso_dt(start_iso)
-        if status != 'IDLE' and start_dt:
-            current_elapsed = max(0, int((now_dt - start_dt).total_seconds()))
-
-        daily_work_sec = 0
-        daily_stop_sec = 0
-        for h in zdarzenia_db:
-            if h.linia_id == lid and h.iso_date == today_iso:
-                if h.event_type == 'PRACA':
-                    daily_work_sec += int(h.duration_sec or 0)
-                elif h.event_type == 'POSTÓJ':
-                    daily_stop_sec += int(h.duration_sec or 0)
-
+        current_elapsed = max(0, int((now_dt - start_dt).total_seconds())) if (status != 'IDLE' and start_dt) else 0
+        daily_work_sec = sum(int(h.duration_sec or 0) for h in zdarzenia_db if h.linia_id == lid and h.iso_date == today_iso and h.event_type == 'PRACA')
+        daily_stop_sec = sum(int(h.duration_sec or 0) for h in zdarzenia_db if h.linia_id == lid and h.iso_date == today_iso and h.event_type == 'POSTÓJ')
         if status == 'RUNNING':
             daily_work_sec += current_elapsed
         elif status == 'STOPPED':
             daily_stop_sec += current_elapsed
 
-        total_emp_sec = 0
-        for eh in historia_emp_db:
-            if eh.line_id == lid and eh.iso_date == today_iso:
-                total_emp_sec += int(eh.duration_sec or 0)
-
+        total_emp_sec = sum(int(eh.duration_sec or 0) for eh in historia_emp_db if eh.line_id == lid and eh.iso_date == today_iso)
         line_active_emps = []
         for act in aktywne_db:
             if act.line_id == lid:
                 act_dt = parse_iso_dt(act.start_time_iso)
-                act_elapsed = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
-                total_emp_sec += act_elapsed
-                line_active_emps.append({
-                    "id": act.id,
-                    "empId": act.emp_id,
-                    "empName": act.emp_name,
-                    "startTimeIso": act.start_time_iso
-                })
+                if act_dt:
+                    total_emp_sec += max(0, int((now_dt - act_dt).total_seconds()))
+                line_active_emps.append({"id": act.id, "empId": act.emp_id, "empName": act.emp_name, "startTimeIso": act.start_time_iso})
 
-        line_events = [
-            {
-                "id": h.id,
-                "lineId": h.linia_id,
-                "type": h.event_type,
-                "startIso": h.start_iso,
-                "endIso": h.end_iso,
-                "durationSec": h.duration_sec,
-                "reason": h.reason,
-                "isoDate": h.iso_date,
-                "startedByLogin": h.started_by_login,
-                "endedByLogin": h.ended_by_login
-            }
-            for h in zdarzenia_db if h.linia_id == lid
-        ]
+        line_events = [{
+            "id": h.id, "lineId": h.linia_id, "type": h.event_type, "startIso": h.start_iso,
+            "endIso": h.end_iso, "durationSec": h.duration_sec, "reason": h.reason, "isoDate": h.iso_date,
+            "startedByLogin": h.started_by_login, "endedByLogin": h.ended_by_login
+        } for h in zdarzenia_db if h.linia_id == lid]
         line_events.sort(key=lambda x: x["startIso"], reverse=True)
 
         lines_payload[str(lid)] = {
-            "lineId": lid,
-            "status": status,
-            "startTimeIso": start_iso,
-            "reason": reason,
-            "startedByLogin": started_by,
-            "currentElapsedSec": current_elapsed,
-            "dailyWorkSec": daily_work_sec,
-            "dailyStopSec": daily_stop_sec,
-            "totalEmpSec": total_emp_sec,
-            "activeEmployees": line_active_emps,
-            "recentEvents": line_events[:3],
+            "lineId": lid, "status": status, "startTimeIso": start_iso,
+            "reason": s.reason if s else '', "startedByLogin": s.started_by_login if s else None,
+            "currentElapsedSec": current_elapsed, "dailyWorkSec": daily_work_sec,
+            "dailyStopSec": daily_stop_sec, "totalEmpSec": total_emp_sec,
+            "activeEmployees": line_active_emps, "recentEvents": line_events[:3],
             "planState": line_plans.get(str(lid), {})
         }
-
-    return {
-        "serverNowIso": now_dt.isoformat(),
-        "todayIso": today_iso,
-        "lines": lines_payload
-    }
+    return {"serverNowIso": now_dt.isoformat(), "todayIso": today_iso, "lines": lines_payload}
 
 # --- WIELOJĘZYCZNY SŁOWNIK (PL / EN / UK / ES) ---
 
@@ -1159,7 +923,6 @@ LOGIN_TEMPLATE = """
 </body>
 </html>
 """
-
 PRODUKCJA_MODULE_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="{{ lang }}">
@@ -1441,7 +1204,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
   <div id="subtabAdmin" style="display:none;">
     <div class="panel-card" style="background: #fef2f2; border: 1px solid #fecaca;">
       <h3 style="margin-top:0; color: #991b1b;">🔐 {{ t.zarzadzanie_uzyt }}</h3>
-      <form method="POST" action="/admin/dodaj-uzytkownika" style="background: white; padding: 16px; border-radius: 8px; margin-bottom: 20px;">
+      <form id="prodUsrForm" method="POST" action="/admin/dodaj-uzytkownika" style="background: white; padding: 16px; border-radius: 8px; margin-bottom: 20px;">
         <input type="hidden" name="powrot_modul" value="produkcja">
         <div class="row-flex">
           <div>
@@ -1450,7 +1213,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
           </div>
           <div>
             <label style="font-size:0.8rem; font-weight:bold;">{{ t.haslo }}</label>
-            <input type="password" name="password" placeholder="Nowe hasło" required>
+            <input type="password" name="password" placeholder="Nowe hasło (zostaw puste przy edycji)" required>
           </div>
           <div>
             <label style="font-size:0.8rem; font-weight:bold;">{{ t.imie_nazwisko }}</label>
@@ -1498,6 +1261,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
               <td>{{ info.rola }}</td>
               <td>{{ info.dostep | join(', ') }}</td>
               <td>
+                <a href="javascript:void(0)" onclick='wypelnijProdUzytkownika({{ usr|tojson }}, {{ info.pelna_nazwa|tojson }}, {{ info.rola|tojson }}, {{ info.dostep|tojson }})' style="color:#0284c7;font-weight:bold;margin-right:8px;">{{ t.edytuj }}</a>
                 {% if usr != 'admin' %}
                   <a href="/admin/usun-uzytkownika/{{ usr }}?powrot_modul=produkcja" style="color: #dc2626; text-decoration: none; font-weight: bold;">{{ t.usun }}</a>
                 {% else %}
@@ -1594,6 +1358,21 @@ PRODUKCJA_MODULE_TEMPLATE = """
     document.getElementById('tabBtnEmployees').classList.toggle('active', tab === 'employees');
     const adminBtn = document.getElementById('tabBtnAdmin');
     if (adminBtn) adminBtn.classList.toggle('active', tab === 'admin');
+  }
+
+  function wypelnijProdUzytkownika(username, pelnaNazwa, rola, dostepList) {
+    const form = document.getElementById('prodUsrForm');
+    if (!form) return;
+    form.querySelector('input[name="username"]').value = username || '';
+    const pw = form.querySelector('input[name="password"]');
+    pw.value = '';
+    pw.required = false;
+    form.querySelector('input[name="pelna_nazwa"]').value = pelnaNazwa || '';
+    form.querySelector('select[name="rola"]').value = rola || 'operator';
+    form.querySelectorAll('input[type="checkbox"][name="dostep"]').forEach(function(cb) {
+      cb.checked = Array.isArray(dostepList) && dostepList.includes(cb.value);
+    });
+    form.scrollIntoView({ behavior: 'smooth' });
   }
 
   function buildPlanOptionsHtml(selectedKod) {
@@ -1693,7 +1472,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
           '<div class="pack-status-row">' +
             '<label class="pack-check-label"><input type="checkbox" id="plan-pack-ok-' + id + '" checked style="width:auto;"> Zapas opakowań (OKUB/OBAN/OFOL) na produkcji OK</label>' +
           '</div>' +
-          '<input type="text" id="plan-pack-note-' + id + '" placeholder="Uwaga do opakowań / dostawy..." style="margin-top:6px; font-size:0.78rem;">' +
+          '<input type="text" id="plan-pack-note-' + id + '" placeholder="Uwaga / notatka zapotrzebowania..." style="margin-top:6px; font-size:0.78rem;">' +
           '<button type="button" class="btn-save-plan" id="btn-save-plan-' + id + '">💾 Zapisz plan i zapas opakowań</button>' +
         '</div>' +
         '<div class="emp-section">' +
@@ -2376,6 +2155,86 @@ KONCOWKI_TEMPLATE = """
         const aktualnaLinia = "{{ linia }}";
         const draftKey = "paleta_draft_linia_" + aktualnaLinia;
 
+        let audioCtx = null;
+        let bellInterval = null;
+        let soundEnabled = false;
+
+        function wlaczDzwiek() {
+            if (!audioCtx) {
+                const Ctx = window.AudioContext || window.webkitAudioContext;
+                if (Ctx) audioCtx = new Ctx();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            soundEnabled = true;
+            const stBtn = document.getElementById('soundStatusBtn');
+            if (stBtn) stBtn.innerText = '🔔 Dźwięk aktywny';
+            sprawdzDzwonekWezwan();
+        }
+
+        function zagrajPojedynczyDzwonek() {
+            if (!soundEnabled || !audioCtx || audioCtx.state !== 'running') return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.36);
+        }
+
+        function sprawdzDzwonekWezwan() {
+            const hasUnacked = Boolean(document.getElementById('unackedCallsContainer')?.dataset.hasUnacked === '1');
+            if (hasUnacked && !bellInterval) {
+                zagrajPojedynczyDzwonek();
+                bellInterval = setInterval(zagrajPojedynczyDzwonek, 2500);
+            } else if (!hasUnacked && bellInterval) {
+                clearInterval(bellInterval);
+                bellInterval = null;
+            }
+        }
+
+        function wypelnijFormularzUzytkownika(username, pelnaNazwa, rola, dostepList) {
+            const form = document.getElementById('koncUsrForm');
+            if (!form) return;
+            form.querySelector('input[name="username"]').value = username || '';
+            const pw = form.querySelector('input[name="password"]');
+            pw.value = '';
+            pw.required = false;
+            form.querySelector('input[name="pelna_nazwa"]').value = pelnaNazwa || '';
+            form.querySelector('select[name="rola"]').value = rola || 'operator';
+            form.querySelectorAll('input[type="checkbox"][name="dostep"]').forEach(function(cb) {
+                cb.checked = Array.isArray(dostepList) && dostepList.includes(cb.value);
+            });
+            form.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function filtrMagKolumny() {
+            const fTyp = (document.getElementById('fMagTyp')?.value || '').toLowerCase();
+            const fInd = (document.getElementById('fMagInd')?.value || '').toLowerCase();
+            const fZap = (document.getElementById('fMagZap')?.value || '').toLowerCase();
+            const fArt = (document.getElementById('fMagArt')?.value || '').toLowerCase();
+            const fPar = (document.getElementById('fMagPar')?.value || '').toLowerCase();
+            const fSt  = (document.getElementById('fMagSt')?.value  || '').toLowerCase();
+
+            const rows = document.getElementById('magTableBody')?.getElementsByTagName('tr') || [];
+            for (let i = 0; i < rows.length; i++) {
+                const r = rows[i];
+                const ok =
+                    (r.getAttribute('data-typ') || '').toLowerCase().includes(fTyp) &&
+                    (r.getAttribute('data-ind') || '').toLowerCase().includes(fInd) &&
+                    (r.getAttribute('data-zap') || '').toLowerCase().includes(fZap) &&
+                    (r.getAttribute('data-art') || '').toLowerCase().includes(fArt) &&
+                    (r.getAttribute('data-par') || '').toLowerCase().includes(fPar) &&
+                    (r.getAttribute('data-st')  || '').toLowerCase().includes(fSt);
+                r.style.display = ok ? '' : 'none';
+            }
+        }
+
         function zapiszSzkic() {
             if (!['1', '2', '3', '4'].includes(aktualnaLinia)) return;
             const draft = {
@@ -2550,15 +2409,6 @@ KONCOWKI_TEMPLATE = """
             }
         }
 
-        function filtrMagTabeli() {
-            const q = (document.getElementById('filterMagSzukaj')?.value || '').toLowerCase();
-            const rows = document.getElementById('magTableBody')?.getElementsByTagName('tr') || [];
-            for (let i = 0; i < rows.length; i++) {
-                const match = (rows[i].getAttribute('data-search') || '').toLowerCase().includes(q);
-                rows[i].style.display = match ? "" : "none";
-            }
-        }
-
         let sortPlanDirections = {};
         function sortPlanTable(columnIndex, isNumeric = false) {
             const tbody = document.getElementById("planTableBody");
@@ -2718,6 +2568,7 @@ KONCOWKI_TEMPLATE = """
         window.onload = function() {
             wczytajSzkic();
             filtrWydajnosci();
+            sprawdzDzwonekWezwan();
             const dataInput = document.getElementById('dataProdInput');
             if (dataInput) dataInput.addEventListener('change', function() { aktualizujDane(true); });
             ['ilosc', 'data_przyd', 'etykieta_gora', 'etykieta_dol'].forEach(name => {
@@ -2982,9 +2833,39 @@ KONCOWKI_TEMPLATE = """
                 {% endif %}
             </div>
         {% elif linia == 'magazyn_opak' and 'magazyn_opak' in dostep %}
+            {% set aktywne_wezwania = [] %}
+            {% for lid_s, lp in linie_plan_all.items() %}
+                {% if lp.wezwanieOpakowanAktywne %}
+                    {% set _ = aktywne_wezwania.append(lp) %}
+                {% endif %}
+            {% endfor %}
             <div class="mag-section">
                 <h3 style="margin-top: 0; color: #0f766e;">📦 {{ t.magazyn_tab }} — Zapotrzebowanie i Partie Wydane na Produkcję</h3>
                 <p style="font-size: 13px; color: #334155;">1 szt. planu = 1 szt. OETY / OKUB / OBAN. Dla OFOL wyświetlamy informację, że jest potrzebny. Wpisany numer partii jest automatycznie podpowiadany na końcówkach linii zgodnie z ustawieniem w Bazie Artykułów.</p>
+
+                <div id="unackedCallsContainer" data-has-unacked="{{ '1' if aktywne_wezwania|length > 0 else '0' }}" style="background:#fff7ed;border:2px solid #ea580c;border-radius:8px;padding:12px;margin-bottom:14px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                        <b>🔔 Zapotrzebowanie z produkcji ({{ aktywne_wezwania|length }} aktywnych)</b>
+                        <button type="button" id="soundStatusBtn" onclick="wlaczDzwiek()" style="width:auto;margin:0;padding:6px 12px;font-size:12px;background:#0f172a;">🔊 Włącz dzwonek w przeglądarce</button>
+                    </div>
+                    {% for w_item in aktywne_wezwania %}
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;background:white;padding:8px 10px;border-radius:6px;margin-top:8px;border:1px solid #fed7aa;flex-wrap:wrap;">
+                        <div>
+                            <b>Linia {{ w_item.lineId }}</b>
+                            {% if w_item.aktualny %} — <b>{{ w_item.aktualny.kod }}</b> ({{ w_item.aktualny.nazwa }}){% endif %}
+                            {% if not w_item.opakowaniaOk %} • <span style="color:#b91c1c;font-weight:bold;">Brak zapasu opakowań</span>{% endif %}
+                            {% if w_item.uwagaOpakowania %} • <span>Notatka: <b>{{ w_item.uwagaOpakowania }}</b></span>{% endif %}
+                        </div>
+                        <form method="POST" action="/potwierdz-wezwanie-opakowan/{{ w_item.lineId }}" style="margin:0;">
+                            <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
+                            <button type="submit" style="width:auto;margin:0;padding:5px 12px;font-size:12px;background:#16a34a;">✅ Odhacz</button>
+                        </form>
+                    </div>
+                    {% else %}
+                    <div style="font-size:12px;color:#475569;margin-top:6px;">Brak nieodhaczonych zgłoszeń zapotrzebowania z produkcji.</div>
+                    {% endfor %}
+                </div>
+
                 <form method="GET" action="/" style="max-width: 260px; margin-bottom: 12px;">
                     <input type="hidden" name="linia" value="magazyn_opak">
                     <label><b>{{ t.wybierz_dzien_plan }}</b></label>
@@ -2994,29 +2875,27 @@ KONCOWKI_TEMPLATE = """
                         {% endfor %}
                     </select>
                 </form>
-                <input type="text" id="filterMagSzukaj" placeholder="Filtruj po typie, indeksie, artykule lub numerze partii..." onkeyup="filtrMagTabeli()" style="max-width: 460px; margin-bottom: 10px;">
+
                 <div style="max-height: 520px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1;">
                     <table class="progress-table" style="margin-top: 0;">
                         <thead>
                             <tr>
-                                <th>Typ</th>
-                                <th>Indeks opakowania</th>
-                                <th>Zapotrzebowanie ({{ wybrana_data_planu }})</th>
-                                <th>Artykuły w planie</th>
-                                <th>Aktualna partia wydana na produkcję</th>
-                                <th>Status</th>
+                                <th>Typ<input type="text" id="fMagTyp" class="filter-input" onkeyup="filtrMagKolumny()" placeholder="..."></th>
+                                <th>Indeks opakowania<input type="text" id="fMagInd" class="filter-input" onkeyup="filtrMagKolumny()" placeholder="..."></th>
+                                <th>Zapotrzebowanie ({{ wybrana_data_planu }})<input type="text" id="fMagZap" class="filter-input" onkeyup="filtrMagKolumny()" placeholder="..."></th>
+                                <th>Artykuły w planie<input type="text" id="fMagArt" class="filter-input" onkeyup="filtrMagKolumny()" placeholder="..."></th>
+                                <th>Aktualna partia wydana na produkcję<input type="text" id="fMagPar" class="filter-input" onkeyup="filtrMagKolumny()" placeholder="..."></th>
+                                <th>Status<input type="text" id="fMagSt" class="filter-input" onkeyup="filtrMagKolumny()" placeholder="..."></th>
                             </tr>
                         </thead>
                         <tbody id="magTableBody">
                             {% for op in zapotrzebowanie_opakowan %}
-                            <tr data-search="{{ op.typ }} {{ op.indeks }} {{ op.aktualna_partia }} {{ op.artykuly|join(' ') }}">
+                            {% set zap_txt = 'Potrzebne' if op.wymaga_ofoli else ((op.ilosc_wymagana|string ~ ' szt.') if op.ilosc_wymagana > 0 else '-') %}
+                            {% set st_txt = '✅' if op.aktualna_partia else '-' %}
+                            <tr data-typ="{{ op.typ }}" data-ind="{{ op.indeks }}" data-zap="{{ zap_txt }}" data-art="{{ op.artykuly|join(', ') if op.artykuly else '-' }}" data-par="{{ op.aktualna_partia }}" data-st="{{ st_txt }}">
                                 <td><b>{{ op.typ }}</b></td>
                                 <td><b>{{ op.indeks }}</b></td>
-                                <td>
-                                    {% if op.wymaga_ofoli %}<b>Potrzebne</b>
-                                    {% elif op.ilosc_wymagana > 0 %}<b>{{ op.ilosc_wymagana }}</b> szt.
-                                    {% else %}-{% endif %}
-                                </td>
+                                <td>{% if op.wymaga_ofoli %}<b>Potrzebne</b>{% elif op.ilosc_wymagana > 0 %}<b>{{ op.ilosc_wymagana }}</b> szt.{% else %}-{% endif %}</td>
                                 <td style="font-size: 11.5px;">{{ op.artykuly|join(', ') if op.artykuly else '-' }}</td>
                                 <td>
                                     <form method="POST" action="/zapisz-partie-opakowania" style="display: flex; gap: 6px; align-items: center; margin: 0;">
@@ -3027,7 +2906,7 @@ KONCOWKI_TEMPLATE = """
                                         <button type="submit" style="width: auto; margin: 0; padding: 5px 10px; font-size: 12px; background: #0d9488;">💾 Zapisz</button>
                                     </form>
                                 </td>
-                                <td>{{ '✅' if op.aktualna_partia else '-' }}</td>
+                                <td>{{ st_txt }}</td>
                             </tr>
                             {% endfor %}
                         </tbody>
@@ -3320,11 +3199,11 @@ KONCOWKI_TEMPLATE = """
         {% elif linia == 'admin' and 'admin' in dostep %}
             <div class="admin-section">
                 <h3 style="margin-top: 0; color: #721c24;">🔐 {{ t.zarzadzanie_uzyt }}</h3>
-                <form action="/admin/dodaj-uzytkownika" method="POST" style="background: white; padding: 15px; border-radius: 6px; margin-bottom: 25px;">
+                <form id="koncUsrForm" action="/admin/dodaj-uzytkownika" method="POST" style="background: white; padding: 15px; border-radius: 6px; margin-bottom: 25px;">
                     <h4 style="margin-top:0;">{{ t.dodaj_nowego_uzyt }}</h4>
                     <div class="row">
                         <div><label>{{ t.login }}</label><input type="text" name="username" placeholder="np. anna" required></div>
-                        <div><label>{{ t.haslo }}</label><input type="password" name="password" placeholder="hasło" required></div>
+                        <div><label>{{ t.haslo }}</label><input type="password" name="password" placeholder="hasło (zostaw puste przy edycji)" required></div>
                         <div><label>{{ t.imie_nazwisko }}</label><input type="text" name="pelna_nazwa" placeholder="np. Anna Nowak" required></div>
                         <div>
                             <label>{{ t.rola }}</label>
@@ -3364,6 +3243,7 @@ KONCOWKI_TEMPLATE = """
                             <td>{{ info.rola }}</td>
                             <td>{{ info.dostep | join(', ') }}</td>
                             <td>
+                                <a href="javascript:void(0)" onclick='wypelnijFormularzUzytkownika({{ usr|tojson }}, {{ info.pelna_nazwa|tojson }}, {{ info.rola|tojson }}, {{ info.dostep|tojson }})' style="color:#0284c7;font-weight:bold;margin-right:8px;">{{ t.edytuj }}</a>
                                 {% if usr != 'admin' %}
                                     <a href="/admin/usun-uzytkownika/{{ usr }}" style="color: red; text-decoration: none;">{{ t.usun }}</a>
                                 {% else %}
@@ -3700,6 +3580,7 @@ def api_produkcja_linia_plan():
         st.nastepny_kod = (payload.get('nastepnyKod') or '').strip()
         st.opakowania_ok = bool(payload.get('opakowaniaOk', True))
         st.uwaga_opakowania = (payload.get('uwagaOpakowania') or '').strip()
+        st.wezwanie_opakowan_aktywne = (not st.opakowania_ok) or bool(st.uwaga_opakowania)
         st.updated_by = session.get('user') or '-'
         st.updated_at = now_dt.isoformat()
 
@@ -3711,6 +3592,20 @@ def api_produkcja_linia_plan():
     except Exception as e:
         db.session.rollback()
         return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
+
+@app.route('/potwierdz-wezwanie-opakowan/<int:line_id>', methods=['POST'])
+def potwierdz_wezwanie_opakowan(line_id):
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    if line_id in [1, 2, 3, 4, 5, 6]:
+        st = LiniaPlanStanModel.query.get(line_id)
+        if st:
+            st.wezwanie_opakowan_aktywne = False
+            st.updated_by = session.get('user') or '-'
+            st.updated_at = datetime.now().isoformat()
+            db.session.commit()
+    dp = (request.form.get('data_planu') or '').strip()
+    return redirect(url_for('index', linia='magazyn_opak', wybrana_data_planu=dp))
 
 @app.route('/api/produkcja/snapshot')
 def api_produkcja_snapshot():
@@ -4034,7 +3929,7 @@ def index():
             pelna_nazwa=pelna_nazwa, dostep=dostep, can_access_produkcja=can_access_produkcja,
             produkty_json="{}", posortowane_kody=[], plan_json="{}", plan_wybrany_podglad={},
             plan_meta_wybrany={}, plan_mhd_daty={}, wykonane_dla_wybranej_daty_planu={},
-            filtr_linia_plan="", linia_plan_aktywny={}, zrealizowane_json="{}",
+            filtr_linia_plan="", linia_plan_aktywny={}, linie_plan_all={}, zrealizowane_json="{}",
             zapotrzebowanie_opakowan=[], partie_opakowan_json="{}"
         )
 
@@ -4200,6 +4095,7 @@ def index():
         plan_meta_wybrany=plan_meta_wybrany, plan_mhd_daty=plan_mhd_daty,
         wykonane_dla_wybranej_daty_planu=wykonane_dla_wybranej_daty_planu,
         filtr_linia_plan=filtr_linia_plan, linia_plan_aktywny=linia_plan_aktywny,
+        linie_plan_all=linie_plan_info,
         zrealizowane_json=json.dumps(zrealizowane_z_datami),
         zapotrzebowanie_opakowan=zapotrzebowanie_opakowan,
         partie_opakowan_json=json.dumps(partie_opakowan_dict),
@@ -4449,16 +4345,17 @@ def admin_dodaj_uzytkownika():
     dostep = request.form.getlist('dostep')
     powrot_modul = request.form.get('powrot_modul')
 
-    if username and password and pelna_nazwa:
+    if username and pelna_nazwa:
         usr = UzytkownikModel.query.get(username)
         if usr:
-            usr.haslo = password
+            if password:
+                usr.haslo = password
             usr.pelna_nazwa = pelna_nazwa
             usr.rola = rola
             usr.dostep = json.dumps(dostep)
         else:
             db.session.add(UzytkownikModel(
-                username=username, haslo=password, rola=rola,
+                username=username, haslo=password or "operator123", rola=rola,
                 pelna_nazwa=pelna_nazwa, dostep=json.dumps(dostep)
             ))
         db.session.commit()
