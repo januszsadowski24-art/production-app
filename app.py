@@ -50,6 +50,18 @@ class OpakowaniePartiaModel(db.Model):
     updated_by = db.Column(db.String(80), nullable=True)
     updated_at = db.Column(db.String(50), nullable=True)
 
+class LuzStanModel(db.Model):
+    __tablename__ = 'magazyn_luzy_stany'
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    indeks_luzu = db.Column(db.String(120), nullable=False)
+    nazwa_luzu = db.Column(db.String(250), nullable=False, default="")
+    ilosc = db.Column(db.Integer, nullable=False, default=0)
+    data_przyjecia = db.Column(db.String(20), nullable=False)
+    partia = db.Column(db.String(100), nullable=False, default="")
+    uwagi = db.Column(db.String(250), nullable=False, default="")
+    updated_by = db.Column(db.String(80), nullable=True)
+    updated_at = db.Column(db.String(50), nullable=True)
+
 class UzytkownikModel(db.Model):
     __tablename__ = 'uzytkownicy_baza'
     username = db.Column(db.String(50), primary_key=True)
@@ -287,7 +299,7 @@ with app.app_context():
     admin_user = UzytkownikModel.query.filter_by(username="admin").first()
     if admin_user:
         dostepy = json.loads(admin_user.dostep)
-        for req_perm in ["raporty", "mod_koncowki", "mod_produkcja", "magazyn_opak"]:
+        for req_perm in ["raporty", "mod_koncowki", "mod_produkcja", "magazyn_opak", "magazyn_luz"]:
             if req_perm not in dostepy:
                 dostepy.append(req_perm)
         admin_user.dostep = json.dumps(dostepy)
@@ -299,19 +311,19 @@ with app.app_context():
                 "haslo": "admin123",
                 "rola": "admin",
                 "pelna_nazwa": "Administrator Systemu",
-                "dostep": ["mod_koncowki", "mod_produkcja", "1", "2", "3", "4", "plan", "progress", "wydajnosc", "raporty", "db_art", "magazyn_opak", "admin"]
+                "dostep": ["mod_koncowki", "mod_produkcja", "1", "2", "3", "4", "plan", "progress", "wydajnosc", "raporty", "db_art", "magazyn_opak", "magazyn_luz", "admin"]
             },
             "tetiana": {
                 "haslo": "operator123",
                 "rola": "operator",
                 "pelna_nazwa": "Tetiana Kantymyr",
-                "dostep": ["mod_koncowki", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak"]
+                "dostep": ["mod_koncowki", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak", "magazyn_luz"]
             },
             "iryna": {
                 "haslo": "operator123",
                 "rola": "operator",
                 "pelna_nazwa": "Poberezhna Iryna",
-                "dostep": ["mod_koncowki", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak"]
+                "dostep": ["mod_koncowki", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak", "magazyn_luz"]
             }
         }
         for usr, info in domyslni_uzyt.items():
@@ -360,6 +372,69 @@ def pobierz_posortowane_produkty():
         for p in posortowane
     }
     return produkty_dict, [p.kod for p in posortowane]
+
+def pobierz_liste_luzow_i_stany(produkty_baza, plan_dla_dnia=None):
+    luzy_info = {}
+    for kod_art, pi in (produkty_baza or {}).items():
+        ind_l = (pi.get("indeks_luzu") or "").strip()
+        if not ind_l:
+            continue
+        if ind_l not in luzy_info:
+            luzy_info[ind_l] = {
+                "indeks_luzu": ind_l,
+                "nazwa_luzu": pi.get("nazwa") or pi.get("nazwa_wg") or "",
+                "artykuly": set(),
+                "plan_szt": 0
+            }
+        luzy_info[ind_l]["artykuly"].add(kod_art)
+        if plan_dla_dnia and kod_art in plan_dla_dnia:
+            luzy_info[ind_l]["plan_szt"] += int(plan_dla_dnia.get(kod_art) or 0)
+
+    wpisy_stany = LuzStanModel.query.order_by(LuzStanModel.data_przyjecia.desc(), LuzStanModel.id.desc()).all()
+    suma_po_indeksie = {}
+    partie_po_indeksie = {}
+    for st in wpisy_stany:
+        idx_s = (st.indeks_luzu or "").strip()
+        if not idx_s:
+            continue
+        suma_po_indeksie[idx_s] = suma_po_indeksie.get(idx_s, 0) + int(st.ilosc or 0)
+        if st.partia:
+            partie_po_indeksie.setdefault(idx_s, [])
+            if st.partia not in partie_po_indeksie[idx_s]:
+                partie_po_indeksie[idx_s].append(st.partia)
+        if idx_s not in luzy_info:
+            luzy_info[idx_s] = {
+                "indeks_luzu": idx_s,
+                "nazwa_luzu": st.nazwa_luzu or "",
+                "artykuly": set(),
+                "plan_szt": 0
+            }
+
+    lista_luzow = []
+    for idx_l, r in luzy_info.items():
+        lista_luzow.append({
+            "indeks_luzu": idx_l,
+            "nazwa_luzu": r["nazwa_luzu"],
+            "artykuly": sorted(list(r["artykuly"])),
+            "plan_szt": r["plan_szt"],
+            "stan_magazyn": suma_po_indeksie.get(idx_l, 0),
+            "partie": partie_po_indeksie.get(idx_l, [])
+        })
+    lista_luzow.sort(key=lambda x: klucz_sortowania_kodu(x["indeks_luzu"]))
+
+    stany_rows = [{
+        "id": st.id,
+        "indeks_luzu": st.indeks_luzu,
+        "nazwa_luzu": st.nazwa_luzu or luzy_info.get(st.indeks_luzu, {}).get("nazwa_luzu", ""),
+        "ilosc": int(st.ilosc or 0),
+        "data_przyjecia": st.data_przyjecia,
+        "partia": st.partia or "",
+        "uwagi": st.uwagi or "",
+        "updated_by": st.updated_by or "-",
+        "updated_at": st.updated_at or ""
+    } for st in wpisy_stany]
+
+    return lista_luzow, stany_rows
 
 def oblicz_zapotrzebowanie_opakowan(data_planu, produkty_baza, plan_dla_dnia):
     partie_db = {p.indeks: p.numer_partii for p in OpakowaniePartiaModel.query.all()}
@@ -547,8 +622,7 @@ def build_monitor_snapshot(target_date=None):
             "planState": line_plans.get(str(lid), {})
         }
     return {"serverNowIso": now_dt.isoformat(), "todayIso": today_iso, "lines": lines_payload}
-
-# --- WIELOJĘZYCZNY SŁOWNIK (PL / EN / UK / ES) ---
+    # --- WIELOJĘZYCZNY SŁOWNIK (PL / EN / UK / ES) ---
 
 T = {
     "pl": {
@@ -560,7 +634,8 @@ T = {
         "zalog_op": "Zalogowany operator",
         "linia_1": "Linia 1", "linia_2": "Linia 2", "linia_3": "Linia 3", "linia_4": "Linia 4",
         "plan_tab": "Plan Produkcyjny", "prog_tab": "Postęp / Realizacja", "wydajnosc_tab": "Wydajność (Szt/h)",
-        "raporty_tab": "Centrum Raportów", "db_art_tab": "Baza Artykułów", "magazyn_tab": "Magazyn Opakowań", "admin_tab": "Panel Administratora",
+        "raporty_tab": "Centrum Raportów", "db_art_tab": "Baza Artykułów", "magazyn_tab": "Magazyn Opakowań",
+        "magazyn_luz_tab": "Magazyn Luzów", "admin_tab": "Panel Administratora",
         "zarejestruj": "Zarejestruj wyprodukowaną partię dla",
         "data_prod": "Data produkcji:", "kod_art": "Kod artykułu:", "wybierz_kod": "-- Wybierz kod artykułu --",
         "ilosc_szt": "Ilość sztuk (na koniec palety):", "wpisz_ilosc": "wpisz ilość na koniec...", "nazwa_ind": "Nazwa indeksu:",
@@ -634,7 +709,8 @@ T = {
         "zalog_op": "Logged-in operator",
         "linia_1": "Line 1", "linia_2": "Line 2", "linia_3": "Line 3", "linia_4": "Line 4",
         "plan_tab": "Production Plan", "prog_tab": "Progress / Execution", "wydajnosc_tab": "Efficiency (Pcs/h)",
-        "raporty_tab": "Reports Hub", "db_art_tab": "Items Database", "magazyn_tab": "Packaging Warehouse", "admin_tab": "Admin Panel",
+        "raporty_tab": "Reports Hub", "db_art_tab": "Items Database", "magazyn_tab": "Packaging Warehouse",
+        "magazyn_luz_tab": "Bulk Warehouse", "admin_tab": "Admin Panel",
         "zarejestruj": "Register produced batch for",
         "data_prod": "Production date:", "kod_art": "Item code:", "wybierz_kod": "-- Select item code --",
         "ilosc_szt": "Quantity (end of pallet):", "wpisz_ilosc": "enter end quantity...", "nazwa_ind": "Item name:",
@@ -708,7 +784,8 @@ T = {
         "zalog_op": "Авторизований оператор",
         "linia_1": "Лінія 1", "linia_2": "Лінія 2", "linia_3": "Лінія 3", "linia_4": "Лінія 4",
         "plan_tab": "План Виробництва", "prog_tab": "Прогрес / Виконання", "wydajnosc_tab": "Продуктивність (Шт/год)",
-        "raporty_tab": "Центр Звітів", "db_art_tab": "База Артикулів", "magazyn_tab": "Склад Упаковки", "admin_tab": "Панель Адміністратора",
+        "raporty_tab": "Центр Звітів", "db_art_tab": "База Артикулів", "magazyn_tab": "Склад Упаковки",
+        "magazyn_luz_tab": "Склад Сировини (Лузи)", "admin_tab": "Панель Адміністратора",
         "zarejestruj": "Зареєструвати партію для",
         "data_prod": "Дата виробництва:", "kod_art": "Код артикулу:", "wybierz_kod": "-- Оберіть код артикулу --",
         "ilosc_szt": "Кількість штук (на кінець палети):", "wpisz_ilosc": "введіть кількість...", "nazwa_ind": "Назва артикулу:",
@@ -782,7 +859,8 @@ T = {
         "zalog_op": "Operador conectado",
         "linia_1": "Línea 1", "linia_2": "Línea 2", "linia_3": "Línea 3", "linia_4": "Línea 4",
         "plan_tab": "Plan de Producción", "prog_tab": "Progreso / Ejecución", "wydajnosc_tab": "Rendimiento (Uds/h)",
-        "raporty_tab": "Centro de Informes", "db_art_tab": "Base de Artículos", "magazyn_tab": "Almacén de Envases", "admin_tab": "Panel de Administrador",
+        "raporty_tab": "Centro de Informes", "db_art_tab": "Base de Artículos", "magazyn_tab": "Almacén de Envases",
+        "magazyn_luz_tab": "Almacén de Granel", "admin_tab": "Panel de Administrador",
         "zarejestruj": "Registrar lote producido para",
         "data_prod": "Fecha de producción:", "kod_art": "Código de artículo:", "wybierz_kod": "-- Selecciona código de artículo --",
         "ilosc_szt": "Cantidad (fin de palé):", "wpisz_ilosc": "escribe cantidad final...", "nazwa_ind": "Nombre del artículo:",
@@ -923,6 +1001,7 @@ LOGIN_TEMPLATE = """
 </body>
 </html>
 """
+
 PRODUKCJA_MODULE_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="{{ lang }}">
@@ -1000,7 +1079,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
     .mat-preview { font-size: 0.72rem; color: #334155; background: #f1f5f9; padding: 5px 7px; border-radius: 5px; margin-top: 4px; }
 
     .emp-section { background: rgba(255,255,255,0.88); border: 1px solid rgba(0,0,0,0.08); border-radius: 8px; padding: 10px; margin-bottom: 12px; }
-    .emp-section-title { font-size: 0.8rem; font-weight: bold; color: #0369a1; margin-bottom: 6px; }
+    .emp-section-title { font-size: 0.8rem; font-weight: bold; color: #0369a1; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
     .emp-list { max-height: 95px; overflow-y: auto; font-size: 0.8rem; }
     .emp-item { display: flex; justify-content: space-between; align-items: center; background: white; padding: 4px 8px; border-radius: 4px; margin-bottom: 4px; border: 1px solid #e0f2fe; }
     .btn-remove-emp { background: #ef4444; color: white; border: none; border-radius: 4px; padding: 2px 7px; font-size: 0.72rem; cursor: pointer; }
@@ -1241,6 +1320,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
           <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="raporty" checked style="width:auto;"> {{ t.raporty_tab }}</label>
           <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="db_art" style="width:auto;"> {{ t.db_art_tab }}</label>
           <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="magazyn_opak" checked style="width:auto;"> {{ t.magazyn_tab }}</label>
+          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="magazyn_luz" checked style="width:auto;"> {{ t.magazyn_luz_tab }}</label>
           <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="admin" style="width:auto;"> {{ t.admin_tab }}</label>
         </div>
 
@@ -1455,7 +1535,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
           '<div class="daily-timer-box"><div class="daily-timer-label">' + escapeHtml(UI_T.t_day_stop) + '</div><div class="daily-timer-val daily-stop-val" id="daily-stop-timer-' + id + '">00:00:00</div></div>' +
         '</div>' +
         '<div class="total-emp-time-box">' +
-          '<span class="total-emp-time-label">' + escapeHtml(UI_T.t_emp_sum) + '</span>' +
+          '<span class="total-emp-time-label">' + escapeHtml(UI_T.t_emp_sum) + ' <span id="emp-count-badge-' + id + '" style="background:#1d4ed8;color:white;padding:2px 7px;border-radius:10px;font-size:0.78rem;margin-left:4px;">0 os.</span></span>' +
           '<span class="total-emp-time-val" id="total-emp-timer-' + id + '">00:00:00</span>' +
         '</div>' +
         '<div class="plan-line-box">' +
@@ -1476,7 +1556,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
           '<button type="button" class="btn-save-plan" id="btn-save-plan-' + id + '">💾 Zapisz plan i zapas opakowań</button>' +
         '</div>' +
         '<div class="emp-section">' +
-          '<div class="emp-section-title">' + escapeHtml(UI_T.scan_title) + '</div>' +
+          '<div class="emp-section-title"><span>' + escapeHtml(UI_T.scan_title) + '</span><span id="emp-scan-count-' + id + '" style="background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:10px;font-size:0.75rem;">0 zalogowanych</span></div>' +
           '<div class="scan-box">' +
             '<input type="text" id="manual-emp-' + id + '" placeholder="' + escapeHtml(UI_T.scan_ph) + '" onkeypress="handleScanKeyPress(event, ' + id + ')">' +
             '<button type="button" id="btn-scan-ok-' + id + '" style="background:#0284c7; color:white; border:none; border-radius:6px; cursor:pointer; padding:0 12px; font-weight:bold;">OK</button>' +
@@ -1576,9 +1656,15 @@ PRODUKCJA_MODULE_TEMPLATE = """
         customEl.value = lData.reason;
       }
 
+      const activeEmps = lData.activeEmployees || [];
+      const empCount = activeEmps.length;
+      const badgeEl = document.getElementById('emp-count-badge-' + id);
+      if (badgeEl) badgeEl.innerText = empCount + ' os.';
+      const scanBadgeEl = document.getElementById('emp-scan-count-' + id);
+      if (scanBadgeEl) scanBadgeEl.innerText = empCount + ' zalogowanych';
+
       const empListEl = document.getElementById('emp-list-' + id);
       if (empListEl) {
-        const activeEmps = lData.activeEmployees || [];
         empListEl.innerHTML = '';
         if (activeEmps.length === 0) {
           empListEl.innerHTML = '<div style="color:#94a3b8; text-align:center; padding:4px;">' + escapeHtml(UI_T.no_emp) + '</div>';
@@ -2097,6 +2183,8 @@ KONCOWKI_TEMPLATE = """
         .tabs a.db-tab.active { background: #d39e00; color: white; }
         .tabs a.mag-tab { background: #0d9488; color: white; }
         .tabs a.mag-tab.active { background: #0f766e; color: white; }
+        .tabs a.luz-tab { background: #2563eb; color: white; }
+        .tabs a.luz-tab.active { background: #1d4ed8; color: white; }
         .tabs a.admin-tab { background: #dc3545; color: white; }
         .tabs a.admin-tab.active { background: #bd2130; color: white; }
         label { font-weight: bold; display: block; margin-top: 10px; color: #444; font-size: 13px; }
@@ -2119,6 +2207,7 @@ KONCOWKI_TEMPLATE = """
         .raporty-section { background: #fff4e6; padding: 20px; border-radius: 8px; border: 1px solid #ffd8a8; }
         .db-section { background: #fff3cd; padding: 20px; border-radius: 8px; border: 1px solid #ffeeba; }
         .mag-section { background: #ccfbf1; padding: 20px; border-radius: 8px; border: 1px solid #99f6e4; }
+        .luz-section { background: #dbeafe; padding: 20px; border-radius: 8px; border: 1px solid #93c5fd; }
         .admin-section { background: #f8d7da; padding: 20px; border-radius: 8px; border: 1px solid #f5c6cb; }
         .error-banner { background: #f8d7da; color: #721c24; padding: 12px; border-radius: 6px; margin-bottom: 15px; border: 1px solid #f5c6cb; font-weight: bold; text-align: center; }
 
@@ -2233,6 +2322,37 @@ KONCOWKI_TEMPLATE = """
                     (r.getAttribute('data-st')  || '').toLowerCase().includes(fSt);
                 r.style.display = ok ? '' : 'none';
             }
+        }
+
+        function filtrLuzKolumny() {
+            const fInd = (document.getElementById('fLuzInd')?.value || '').toLowerCase();
+            const fNaz = (document.getElementById('fLuzNaz')?.value || '').toLowerCase();
+            const fArt = (document.getElementById('fLuzArt')?.value || '').toLowerCase();
+            const fPln = (document.getElementById('fLuzPln')?.value || '').toLowerCase();
+            const fStn = (document.getElementById('fLuzStn')?.value || '').toLowerCase();
+            const fPar = (document.getElementById('fLuzPar')?.value || '').toLowerCase();
+
+            const rows = document.getElementById('luzTableBody')?.getElementsByTagName('tr') || [];
+            for (let i = 0; i < rows.length; i++) {
+                const r = rows[i];
+                const ok =
+                    (r.getAttribute('data-ind') || '').toLowerCase().includes(fInd) &&
+                    (r.getAttribute('data-naz') || '').toLowerCase().includes(fNaz) &&
+                    (r.getAttribute('data-art') || '').toLowerCase().includes(fArt) &&
+                    (r.getAttribute('data-pln') || '').toLowerCase().includes(fPln) &&
+                    (r.getAttribute('data-stn') || '').toLowerCase().includes(fStn) &&
+                    (r.getAttribute('data-par') || '').toLowerCase().includes(fPar);
+                r.style.display = ok ? '' : 'none';
+            }
+        }
+
+        function wybierzLuzDoDodania(indeks, nazwa) {
+            const sel = document.getElementById('luzIndeksSelect');
+            if (sel) sel.value = indeks;
+            const nazInp = document.getElementById('luzNazwaInput');
+            if (nazInp) nazInp.value = nazwa || '';
+            const ilInp = document.getElementById('luzIloscInput');
+            if (ilInp) ilInp.focus();
         }
 
         function zapiszSzkic() {
@@ -2440,6 +2560,8 @@ KONCOWKI_TEMPLATE = """
             const fNazwa = (document.getElementById('filterNazwa')?.value || '').toLowerCase();
             const fOdbiorca = (document.getElementById('filterOdbiorca')?.value || '').toLowerCase();
             const fPlan = (document.getElementById('filterPlan')?.value || '').toLowerCase();
+            const fZ1 = (document.getElementById('filterZ1')?.value || '').toLowerCase();
+            const fZ2 = (document.getElementById('filterZ2')?.value || '').toLowerCase();
             const fWykonano = (document.getElementById('filterWykonano')?.value || '').toLowerCase();
             const fPozostalo = (document.getElementById('filterPozostalo')?.value || '').toLowerCase();
             const fNadwyzka = (document.getElementById('filterNadwyzka')?.value || '').toLowerCase();
@@ -2452,6 +2574,8 @@ KONCOWKI_TEMPLATE = """
                     (rows[i].getAttribute('data-nazwa') || '').toLowerCase().includes(fNazwa) &&
                     (rows[i].getAttribute('data-odbiorca') || '').toLowerCase().includes(fOdbiorca) &&
                     (rows[i].getAttribute('data-plan') || '').toLowerCase().includes(fPlan) &&
+                    (rows[i].getAttribute('data-z1') || '').toLowerCase().includes(fZ1) &&
+                    (rows[i].getAttribute('data-z2') || '').toLowerCase().includes(fZ2) &&
                     (rows[i].getAttribute('data-wykonano') || '').toLowerCase().includes(fWykonano) &&
                     (rows[i].getAttribute('data-pozostalo') || '').toLowerCase().includes(fPozostalo) &&
                     (rows[i].getAttribute('data-nadwyzka') || '').toLowerCase().includes(fNadwyzka) &&
@@ -2649,6 +2773,7 @@ KONCOWKI_TEMPLATE = """
             {% if 'raporty' in dostep %}<a href="/?linia=raporty" class="raporty-tab {{ 'active' if linia == 'raporty' else '' }}">📈 {{ t.raporty_tab }}</a>{% endif %}
             {% if 'db_art' in dostep %}<a href="/?linia=db_art" class="db-tab {{ 'active' if linia == 'db_art' else '' }}">{{ t.db_art_tab }}</a>{% endif %}
             {% if 'magazyn_opak' in dostep %}<a href="/?linia=magazyn_opak" class="mag-tab {{ 'active' if linia == 'magazyn_opak' else '' }}">📦 {{ t.magazyn_tab }}</a>{% endif %}
+            {% if 'magazyn_luz' in dostep %}<a href="/?linia=magazyn_luz" class="luz-tab {{ 'active' if linia == 'magazyn_luz' else '' }}">🥗 {{ t.magazyn_luz_tab }}</a>{% endif %}
             {% if 'admin' in dostep %}<a href="/?linia=admin" class="admin-tab {{ 'active' if linia == 'admin' else '' }}">{{ t.admin_tab }}</a>{% endif %}
         </div>
 
@@ -2727,7 +2852,7 @@ KONCOWKI_TEMPLATE = """
                                         <th onclick="sortPlanTable(2, false)">{{ t.kol_odbiorca }} ↕️<input type="text" id="filterPlanOdbiorca" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
                                         <th onclick="sortPlanTable(3, false)">{{ t.th_linia }} / {{ t.th_zmiana }} ↕️<input type="text" id="filterPlanLinia" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
                                         <th style="width: 105px;" onclick="sortPlanTable(4, true)">{{ t.plan_lbl }} ↕️<input type="text" id="filterPlanIlosc" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th style="width: 130px;" onclick="sortPlanTable(5, true)">{{ t.wykonano.replace(':', '') }} ↕️<input type="text" id="filterPlanWykonano" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                        <th style="width: 145px;" onclick="sortPlanTable(5, true)">{{ t.wykonano.replace(':', '') }} ↕️<input type="text" id="filterPlanWykonano" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
                                         <th onclick="sortPlanTable(6, false)">Przyczyna braku / nadwyżki ↕️<input type="text" id="filterPlanPrzyczyna" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
                                         <th onclick="sortPlanTable(7, false)">Uwagi ↕️<input type="text" id="filterPlanUwagi" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
                                         <th style="width: 140px;">{{ t.kol_akcja }}</th>
@@ -2780,6 +2905,7 @@ KONCOWKI_TEMPLATE = """
                                             <td><b>{{ szt }}</b> szt.</td>
                                             <td>
                                                 <div><b>{{ wyk_plan }}</b> szt. (<b>{{ proc_plan }}%</b>)</div>
+                                                <div class="plan-subdetails">Z1: <b>{{ wykonane_plan_z1.get(kod, 0) }}</b> | Z2: <b>{{ wykonane_plan_z2.get(kod, 0) }}</b></div>
                                                 <div class="plan-subdetails">
                                                     {% if czy_wykonane %}
                                                         {% if nad_plan > 0 %}+{{ nad_plan }} szt.{% else %}Zrobione{% endif %}
@@ -2913,6 +3039,107 @@ KONCOWKI_TEMPLATE = """
                     </table>
                 </div>
             </div>
+        {% elif linia == 'magazyn_luz' and 'magazyn_luz' in dostep %}
+            <div class="luz-section">
+                <h3 style="margin-top: 0; color: #1d4ed8;">🥗 {{ t.magazyn_luz_tab }} — Lista Luzów i Stany Magazynowe (Data / Partia)</h3>
+                <p style="font-size: 13px; color: #334155;">Wprowadź stan magazynowy dla wybranego indeksu luzu z podaniem daty przyjęcia oraz numeru partii (dane będą wykorzystywane w module kompletacji).</p>
+
+                <form method="POST" action="/dodaj-stan-luzu" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #93c5fd; margin-bottom: 18px;">
+                    <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
+                    <div class="row">
+                        <div style="flex: 2;">
+                            <label>Indeks luzu:</label>
+                            <select id="luzIndeksSelect" name="indeks_luzu" required>
+                                <option value="">-- Wybierz indeks luzu z bazy --</option>
+                                {% for lz in lista_luzow %}
+                                    <option value="{{ lz.indeks_luzu }}">{{ lz.indeks_luzu }} — {{ lz.nazwa_luzu }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div>
+                            <label>Ilość (szt. / op.):</label>
+                            <input type="number" id="luzIloscInput" name="ilosc" min="1" placeholder="np. 500" required>
+                        </div>
+                        <div>
+                            <label>Data przyjęcia / produkcji:</label>
+                            <input type="date" name="data_przyjecia" value="{{ dzis }}" required>
+                        </div>
+                        <div>
+                            <label>Nr partii luzu:</label>
+                            <input type="text" name="partia" placeholder="np. L-2026-12-07" required>
+                        </div>
+                        <div>
+                            <label>Uwagi (opcjonalnie):</label>
+                            <input type="text" name="uwagi" placeholder="np. chłodnia 2 / paleta 1">
+                        </div>
+                    </div>
+                    <button type="submit" style="background: #2563eb; margin-top: 12px;">➕ Zapisz ilość luzu na magazynie</button>
+                </form>
+
+                <h4>📋 Zestawienie wszystkich indeksów luzu ({{ lista_luzow|length }})</h4>
+                <div style="max-height: 360px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1; margin-bottom: 20px;">
+                    <table class="progress-table" style="margin-top: 0;">
+                        <thead>
+                            <tr>
+                                <th>Indeks luzu<input type="text" id="fLuzInd" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
+                                <th>Nazwa produktu / luzu<input type="text" id="fLuzNaz" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
+                                <th>Powiązane artykuły WG<input type="text" id="fLuzArt" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
+                                <th>Plan ({{ wybrana_data_planu }})<input type="text" id="fLuzPln" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
+                                <th>Stan na magazynie<input type="text" id="fLuzStn" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
+                                <th>Aktywne partie<input type="text" id="fLuzPar" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
+                                <th>Akcja</th>
+                            </tr>
+                        </thead>
+                        <tbody id="luzTableBody">
+                            {% for lz in lista_luzow %}
+                            <tr data-ind="{{ lz.indeks_luzu }}" data-naz="{{ lz.nazwa_luzu }}" data-art="{{ lz.artykuly|join(', ') }}" data-pln="{{ lz.plan_szt }}" data-stn="{{ lz.stan_magazyn }}" data-par="{{ lz.partie|join(', ') }}">
+                                <td><b>{{ lz.indeks_luzu }}</b></td>
+                                <td>{{ lz.nazwa_luzu or '-' }}</td>
+                                <td style="font-size: 11.5px;">{{ lz.artykuly|join(', ') if lz.artykuly else '-' }}</td>
+                                <td>{{ lz.plan_szt }} szt.</td>
+                                <td><b style="color: {{ '#15803d' if lz.stan_magazyn > 0 else '#64748b' }};">{{ lz.stan_magazyn }} szt.</b></td>
+                                <td style="font-size: 11.5px;">{{ lz.partie|join(', ') if lz.partie else '-' }}</td>
+                                <td><button type="button" onclick='wybierzLuzDoDodania({{ lz.indeks_luzu|tojson }}, {{ lz.nazwa_luzu|tojson }})' style="width:auto;margin:0;padding:4px 10px;font-size:12px;background:#2563eb;">+ Dodaj partię</button></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                <h4>📦 Szczegółowy wykaz partii luzu na magazynie ({{ stany_luzow_rows|length }})</h4>
+                <div style="max-height: 320px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1;">
+                    <table class="progress-table" style="margin-top: 0;">
+                        <thead>
+                            <tr>
+                                <th>Indeks luzu</th>
+                                <th>Nazwa</th>
+                                <th>Ilość</th>
+                                <th>Data</th>
+                                <th>Nr partii</th>
+                                <th>Uwagi</th>
+                                <th>Dodał</th>
+                                <th>Akcja</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for st in stany_luzow_rows %}
+                            <tr>
+                                <td><b>{{ st.indeks_luzu }}</b></td>
+                                <td>{{ st.nazwa_luzu or '-' }}</td>
+                                <td><b>{{ st.ilosc }}</b> szt.</td>
+                                <td>{{ st.data_przyjecia }}</td>
+                                <td><b>{{ st.partia }}</b></td>
+                                <td>{{ st.uwagi or '-' }}</td>
+                                <td>{{ st.updated_by }}</td>
+                                <td><a href="/usun-stan-luzu/{{ st.id }}?wybrana_data_planu={{ wybrana_data_planu }}" style="color: red; text-decoration: none;">{{ t.usun }}</a></td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="8" style="text-align: center; color: #64748b; padding: 15px;">Brak wprowadzonych partii luzów na magazynie.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         {% elif linia == 'progress' and 'progress' in dostep %}
             <div class="progress-section">
                 <h3 style="margin-top: 0; color: #333;">📊 {{ t.postep_tytul }}</h3>
@@ -2972,24 +3199,30 @@ KONCOWKI_TEMPLATE = """
                                 <th onclick="sortTable(1, false)">{{ t.kol_nazwa }} ↕️<input type="text" id="filterNazwa" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
                                 <th onclick="sortTable(2, false)">{{ t.kol_odbiorca }} ↕️<input type="text" id="filterOdbiorca" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
                                 <th style="width: 90px;" onclick="sortTable(3, true)">{{ t.plan_lbl }} ↕️<input type="text" id="filterPlan" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                <th style="width: 90px;" onclick="sortTable(4, true)">{{ t.tabela_ilosc }} ↕️<input type="text" id="filterWykonano" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                <th style="width: 90px;" onclick="sortTable(5, true)">{{ t.pozostalo }} ↕️<input type="text" id="filterPozostalo" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                <th style="width: 90px;" onclick="sortTable(6, true)">{{ t.nadwyzka }} ↕️<input type="text" id="filterNadwyzka" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                <th style="width: 120px;" onclick="sortTable(7, true)">% ↕️<input type="text" id="filterProcent" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                <th style="width: 90px;" onclick="sortTable(4, true)">Zmiana 1 ↕️<input type="text" id="filterZ1" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                <th style="width: 90px;" onclick="sortTable(5, true)">Zmiana 2 ↕️<input type="text" id="filterZ2" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                <th style="width: 90px;" onclick="sortTable(6, true)">{{ t.tabela_ilosc }} ↕️<input type="text" id="filterWykonano" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                <th style="width: 90px;" onclick="sortTable(7, true)">{{ t.pozostalo }} ↕️<input type="text" id="filterPozostalo" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                <th style="width: 90px;" onclick="sortTable(8, true)">{{ t.nadwyzka }} ↕️<input type="text" id="filterNadwyzka" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
+                                <th style="width: 120px;" onclick="sortTable(9, true)">% ↕️<input type="text" id="filterProcent" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
                             </tr>
                         </thead>
                         <tbody id="progressTableBody">
                             {% for kod, plan_val in plan_wybrany_prog.items() %}
                                 {% set wykonane = wykonane_dla_wybranej_daty_prog.get(kod, 0) %}
+                                {% set wyk_z1 = wykonane_prog_z1.get(kod, 0) %}
+                                {% set wyk_z2 = wykonane_prog_z2.get(kod, 0) %}
                                 {% set left_amt = [plan_val - wykonane, 0] | max %}
                                 {% set nadwyzka_amt = [wykonane - plan_val, 0] | max %}
                                 {% set procent = (wykonane / plan_val * 100) | round | int if plan_val > 0 else 0 %}
                                 {% set prod_info = produkty_baza.get(kod, {}) %}
-                                <tr data-kod="{{ kod }}" data-nazwa="{{ prod_info.get('nazwa', 'Nieznany') }}" data-odbiorca="{{ prod_info.get('odbiorca', '-') }}" data-plan="{{ plan_val }}" data-wykonano="{{ wykonane }}" data-pozostalo="{{ left_amt }}" data-nadwyzka="{{ nadwyzka_amt }}" data-procent="{{ procent }}%">
+                                <tr data-kod="{{ kod }}" data-nazwa="{{ prod_info.get('nazwa', 'Nieznany') }}" data-odbiorca="{{ prod_info.get('odbiorca', '-') }}" data-plan="{{ plan_val }}" data-z1="{{ wyk_z1 }}" data-z2="{{ wyk_z2 }}" data-wykonano="{{ wykonane }}" data-pozostalo="{{ left_amt }}" data-nadwyzka="{{ nadwyzka_amt }}" data-procent="{{ procent }}%">
                                     <td><b>{{ kod }}</b></td>
                                     <td>{{ prod_info.get('nazwa', 'Nieznany') }}</td>
                                     <td>{{ prod_info.get('odbiorca', '-') }}</td>
                                     <td>{{ plan_val }} szt.</td>
+                                    <td><b>{{ wyk_z1 }}</b> szt.</td>
+                                    <td><b>{{ wyk_z2 }}</b> szt.</td>
                                     <td><b>{{ wykonane }}</b> szt.</td>
                                     <td><b style="color: #dc3545;">{{ left_amt }}</b> szt.</td>
                                     <td><b style="color: #16a34a;">{{ nadwyzka_amt }}</b> szt.</td>
@@ -3003,7 +3236,7 @@ KONCOWKI_TEMPLATE = """
                                     </td>
                                 </tr>
                             {% else %}
-                                <tr><td colspan="8" style="text-align: center; color: #777; padding: 20px;">{{ t.brak_planu_dzis }}</td></tr>
+                                <tr><td colspan="10" style="text-align: center; color: #777; padding: 20px;">{{ t.brak_planu_dzis }}</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
@@ -3227,6 +3460,7 @@ KONCOWKI_TEMPLATE = """
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="raporty" checked style="width:auto; margin:0;"> {{ t.raporty_tab }}</label>
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="db_art" style="width:auto; margin:0;"> {{ t.db_art_tab }}</label>
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="magazyn_opak" checked style="width:auto; margin:0;"> {{ t.magazyn_tab }}</label>
+                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="magazyn_luz" checked style="width:auto; margin:0;"> {{ t.magazyn_luz_tab }}</label>
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="admin" style="width:auto; margin:0;"> {{ t.admin_tab }}</label>
                     </div>
                     <button type="submit" style="background: #dc3545; color: white; margin-top: 15px;">{{ t.zapisz_uzyt_btn }}</button>
@@ -3929,8 +4163,10 @@ def index():
             pelna_nazwa=pelna_nazwa, dostep=dostep, can_access_produkcja=can_access_produkcja,
             produkty_json="{}", posortowane_kody=[], plan_json="{}", plan_wybrany_podglad={},
             plan_meta_wybrany={}, plan_mhd_daty={}, wykonane_dla_wybranej_daty_planu={},
+            wykonane_plan_z1={}, wykonane_plan_z2={}, wykonane_prog_z1={}, wykonane_prog_z2={},
             filtr_linia_plan="", linia_plan_aktywny={}, linie_plan_all={}, zrealizowane_json="{}",
-            zapotrzebowanie_opakowan=[], partie_opakowan_json="{}"
+            zapotrzebowanie_opakowan=[], partie_opakowan_json="{}",
+            lista_luzow=[], stany_luzow_rows=[]
         )
 
     linia = request.args.get('linia', session.get('aktywna_linia', '1'))
@@ -3981,6 +4217,9 @@ def index():
     zapotrzebowanie_opakowan, partie_opakowan_dict = oblicz_zapotrzebowanie_opakowan(
         wybrana_data_planu, produkty_baza, plan_produkcyjny.get(wybrana_data_planu, {})
     )
+    lista_luzow, stany_luzow_rows = pobierz_liste_luzow_i_stany(
+        produkty_baza, plan_produkcyjny.get(wybrana_data_planu, {})
+    )
 
     plan_mhd_daty = {}
     try:
@@ -4004,9 +4243,16 @@ def index():
     } for w in WpisProdukcyjnyModel.query.all()]
 
     wykonane_dla_wybranej_daty_planu = {}
+    wykonane_plan_z1 = {}
+    wykonane_plan_z2 = {}
     for w in wpisy_baza_wszystkie:
         if w['data'] == wybrana_data_planu:
-            wykonane_dla_wybranej_daty_planu[w['kod']] = wykonane_dla_wybranej_daty_planu.get(w['kod'], 0) + int(w['ilosc'])
+            il = int(w['ilosc'])
+            wykonane_dla_wybranej_daty_planu[w['kod']] = wykonane_dla_wybranej_daty_planu.get(w['kod'], 0) + il
+            if str(w['zmiana']) == '1':
+                wykonane_plan_z1[w['kod']] = wykonane_plan_z1.get(w['kod'], 0) + il
+            elif str(w['zmiana']) == '2':
+                wykonane_plan_z2[w['kod']] = wykonane_plan_z2.get(w['kod'], 0) + il
 
     dostepne_daty_wpisow = sorted(list(set([w['data'] for w in wpisy_baza_wszystkie] + [dzis])), reverse=True)
     dostepne_daty_wpisow_lub_planu = sorted(list(set(list(plan_produkcyjny.keys()) + [w['data'] for w in wpisy_baza_wszystkie] + [dzis])), reverse=True)
@@ -4031,9 +4277,16 @@ def index():
     suma_planu_calkowita_prog = sum(int(v) for v in plan_wybrany_prog.values())
 
     wykonane_dla_wybranej_daty_prog = {}
+    wykonane_prog_z1 = {}
+    wykonane_prog_z2 = {}
     for w in wpisy_baza_wszystkie:
         if w['data'] == wybrana_data_progress:
-            wykonane_dla_wybranej_daty_prog[w['kod']] = wykonane_dla_wybranej_daty_prog.get(w['kod'], 0) + int(w['ilosc'])
+            il = int(w['ilosc'])
+            wykonane_dla_wybranej_daty_prog[w['kod']] = wykonane_dla_wybranej_daty_prog.get(w['kod'], 0) + il
+            if str(w['zmiana']) == '1':
+                wykonane_prog_z1[w['kod']] = wykonane_prog_z1.get(w['kod'], 0) + il
+            elif str(w['zmiana']) == '2':
+                wykonane_prog_z2[w['kod']] = wykonane_prog_z2.get(w['kod'], 0) + il
 
     suma_wykonana_calkowita_prog = sum(int(v) for v in wykonane_dla_wybranej_daty_prog.values())
     suma_wkladu_plan_prog = sum(min(int(wykonane_dla_wybranej_daty_prog.get(k, 0)), int(p_val)) for k, p_val in plan_wybrany_prog.items())
@@ -4094,12 +4347,15 @@ def index():
         plan_produkcyjny=plan_produkcyjny, plan_wybrany_podglad=plan_wybrany_podglad,
         plan_meta_wybrany=plan_meta_wybrany, plan_mhd_daty=plan_mhd_daty,
         wykonane_dla_wybranej_daty_planu=wykonane_dla_wybranej_daty_planu,
+        wykonane_plan_z1=wykonane_plan_z1, wykonane_plan_z2=wykonane_plan_z2,
         filtr_linia_plan=filtr_linia_plan, linia_plan_aktywny=linia_plan_aktywny,
         linie_plan_all=linie_plan_info,
         zrealizowane_json=json.dumps(zrealizowane_z_datami),
         zapotrzebowanie_opakowan=zapotrzebowanie_opakowan,
         partie_opakowan_json=json.dumps(partie_opakowan_dict),
+        lista_luzow=lista_luzow, stany_luzow_rows=stany_luzow_rows,
         plan_wybrany_prog=plan_wybrany_prog, wykonane_dla_wybranej_daty_prog=wykonane_dla_wybranej_daty_prog,
+        wykonane_prog_z1=wykonane_prog_z1, wykonane_prog_z2=wykonane_prog_z2,
         suma_planu_calkowita_prog=suma_planu_calkowita_prog, suma_wykonana_calkowita_prog=suma_wykonana_calkowita_prog,
         suma_wkladu_plan_prog=suma_wkladu_plan_prog, nadwyzka_calkowita_prog=nadwyzka_calkowita_prog,
         pozostalo_calkowite_prog=pozostalo_calkowite_prog, procent_podstawowy_prog=procent_podstawowy_prog,
@@ -4129,6 +4385,47 @@ def zapisz_partie_opakowania():
         rec.updated_at = datetime.now().isoformat()
         db.session.commit()
     return redirect(url_for('index', linia='magazyn_opak', wybrana_data_planu=dp))
+
+@app.route('/dodaj-stan-luzu', methods=['POST'])
+def dodaj_stan_luzu():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    ind_l = (request.form.get('indeks_luzu') or '').strip()
+    partia = (request.form.get('partia') or '').strip()
+    data_p = (request.form.get('data_przyjecia') or datetime.now().strftime('%Y-%m-%d')).strip()
+    uwagi = (request.form.get('uwagi') or '').strip()
+    dp = (request.form.get('data_planu') or '').strip()
+    try:
+        ilosc = int((request.form.get('ilosc') or '0').strip())
+    except ValueError:
+        ilosc = 0
+
+    if ind_l and ilosc > 0:
+        art = ArtykulModel.query.filter_by(indeks_luzu=ind_l).first()
+        nazwa_l = (art.nazwa if art else "") or ""
+        db.session.add(LuzStanModel(
+            indeks_luzu=ind_l,
+            nazwa_luzu=nazwa_l,
+            ilosc=ilosc,
+            data_przyjecia=data_p,
+            partia=partia,
+            uwagi=uwagi,
+            updated_by=session.get('user') or '-',
+            updated_at=datetime.now().isoformat()
+        ))
+        db.session.commit()
+    return redirect(url_for('index', linia='magazyn_luz', wybrana_data_planu=dp))
+
+@app.route('/usun-stan-luzu/<int:stan_id>')
+def usun_stan_luzu(stan_id):
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    rec = LuzStanModel.query.get(stan_id)
+    if rec:
+        db.session.delete(rec)
+        db.session.commit()
+    dp = (request.args.get('wybrana_data_planu') or '').strip()
+    return redirect(url_for('index', linia='magazyn_luz', wybrana_data_planu=dp))
 
 @app.route('/wybierz-zmiane', methods=['POST'])
 def wybierz_zmiane():
@@ -4449,7 +4746,7 @@ def stworz_arkusz_linii(wb, sheet_title, wpisy_linii, wybrana_data, zmiana_label
                 right=thick_black if c_idx == 12 else None
             )
 
-    ws_linia['A3'] = f"ROZCHÓD WEWNĘTRZNY - OCENA PRODUKTU - WYRÓB GOTOWY (ZMIANA {zmiana_label})"
+    ws_linia['A3'] = f"ROZCHÓD WEWNĘTRNY - OCENA PRODUKTU - WYRÓB GOTOWY (ZMIANA {zmiana_label})"
     ws_linia['A3'].font = Font(name="Calibri", size=13, bold=True, color="1F497D")
     ws_linia.merge_cells('F10:H10')
     ws_linia.cell(row=10, column=6, value="Ocena i zwolnienie partii produktu*\nCP4 Wygląd produktu, prawidłowa, czytelna etykieta***")
@@ -4555,10 +4852,17 @@ def generate():
 
         plan_map = {p.kod: int(p.ilosc) for p in PlanModel.query.filter_by(data=wybrana_data).all()}
         wykonane_map = {}
+        wykonane_z1_map = {}
+        wykonane_z2_map = {}
         for item in wpisy_dla_dnia:
-            wykonane_map[item['kod']] = wykonane_map.get(item['kod'], 0) + int(item['ilosc'])
+            il = int(item['ilosc'])
+            wykonane_map[item['kod']] = wykonane_map.get(item['kod'], 0) + il
+            if str(item['zmiana']) == '1':
+                wykonane_z1_map[item['kod']] = wykonane_z1_map.get(item['kod'], 0) + il
+            elif str(item['zmiana']) == '2':
+                wykonane_z2_map[item['kod']] = wykonane_z2_map.get(item['kod'], 0) + il
 
-        headers_p = ["Kod artykułu", "Nazwa produktu", "Odbiorca", "Plan", "Wykonano", "Pozostało", "Nadwyżka", "% Realizacji"]
+        headers_p = ["Kod artykułu", "Nazwa produktu", "Odbiorca", "Plan", "Zmiana 1", "Zmiana 2", "Wykonano", "Pozostało", "Nadwyżka", "% Realizacji"]
         ws_p.row_dimensions[3].height = 25
         for c_idx, h_text in enumerate(headers_p, start=1):
             c = ws_p.cell(row=3, column=c_idx, value=h_text)
@@ -4571,11 +4875,13 @@ def generate():
         r_p = 4
         for kod, plan_val in plan_map.items():
             wyk = wykonane_map.get(kod, 0)
+            wyk1 = wykonane_z1_map.get(kod, 0)
+            wyk2 = wykonane_z2_map.get(kod, 0)
             poz = max(plan_val - wyk, 0)
             nad = max(wyk - plan_val, 0)
             proc = round(wyk / plan_val * 100) if plan_val > 0 else 0
             p_info = produkty_all.get(kod, {})
-            vals = [str(kod), p_info.get("nazwa", "Nieznany"), p_info.get("odbiorca", "-"), int(plan_val), int(wyk), int(poz), int(nad), f"{proc}%"]
+            vals = [str(kod), p_info.get("nazwa", "Nieznany"), p_info.get("odbiorca", "-"), int(plan_val), int(wyk1), int(wyk2), int(wyk), int(poz), int(nad), f"{proc}%"]
             for c_idx, val in enumerate(vals, start=1):
                 cell = ws_p.cell(row=r_p, column=c_idx, value=val)
                 cell.font = font_normal
