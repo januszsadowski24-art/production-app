@@ -1082,7 +1082,8 @@ def get_lang_dict():
     if lang not in T:
         lang = 'pl'
     return T[lang], lang
-    LOGIN_TEMPLATE = """
+
+LOGIN_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="{{ lang }}">
 <head>
@@ -2302,7 +2303,6 @@ PRODUKCJA_MODULE_TEMPLATE = """
 </body>
 </html>
 """
-
 KONCOWKI_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="{{ lang }}">
@@ -2495,9 +2495,28 @@ KONCOWKI_TEMPLATE = """
             }
         }
 
+        function pokazInfoWybranegoLuzu() {
+            const sel = document.getElementById('luzIndeksSelect');
+            const box = document.getElementById('luzWybranyInfo');
+            if (!sel || !box) return;
+            const opt = sel.options[sel.selectedIndex];
+            if (!sel.value || !opt) {
+                box.style.display = 'none';
+                box.innerHTML = '';
+                return;
+            }
+            const klient = opt.getAttribute('data-klient') || '-';
+            const stan = opt.getAttribute('data-stan') || '0';
+            box.style.display = 'block';
+            box.innerHTML = '<b>Wybrany luz:</b> ' + sel.value + ' | <b>Klient:</b> ' + klient + ' | <b>Stan na magazynie:</b> ' + stan + ' szt.';
+        }
+
         function wybierzLuzDoDodania(indeks, nazwa) {
             const sel = document.getElementById('luzIndeksSelect');
-            if (sel) sel.value = indeks;
+            if (sel) {
+                sel.value = indeks;
+                pokazInfoWybranegoLuzu();
+            }
             const ilInp = document.getElementById('luzIloscInput');
             if (ilInp) ilInp.focus();
         }
@@ -2840,6 +2859,7 @@ KONCOWKI_TEMPLATE = """
             wczytajSzkic();
             filtrWydajnosci();
             sprawdzDzwonekWezwan();
+            pokazInfoWybranegoLuzu();
             const dataInput = document.getElementById('dataProdInput');
             if (dataInput) dataInput.addEventListener('change', function() { aktualizujDane(true); });
             ['ilosc', 'data_przyd', 'etykieta_gora', 'etykieta_dol'].forEach(name => {
@@ -3196,10 +3216,12 @@ KONCOWKI_TEMPLATE = """
                     <div class="row">
                         <div style="flex: 2;">
                             <label>Indeks luzu:</label>
-                            <select id="luzIndeksSelect" name="indeks_luzu" required>
+                            <select id="luzIndeksSelect" name="indeks_luzu" onchange="pokazInfoWybranegoLuzu()" required>
                                 <option value="">-- Wybierz indeks luzu z bazy --</option>
                                 {% for lz in lista_luzow %}
-                                    <option value="{{ lz.indeks_luzu }}">{{ lz.indeks_luzu }} — {{ lz.nazwa_luzu }}</option>
+                                    <option value="{{ lz.indeks_luzu }}" data-klient="{{ lz.odbiorca }}" data-stan="{{ lz.stan_magazyn }}">
+                                        {{ lz.indeks_luzu }} — {{ lz.nazwa_luzu }}{% if lz.odbiorca and lz.odbiorca != '-' %} [{{ lz.odbiorca }}]{% endif %}
+                                    </option>
                                 {% endfor %}
                             </select>
                         </div>
@@ -3220,6 +3242,7 @@ KONCOWKI_TEMPLATE = """
                             <input type="text" name="uwagi" placeholder="np. chłodnia 2 / paleta 1">
                         </div>
                     </div>
+                    <div id="luzWybranyInfo" style="display:none;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a;padding:8px 12px;border-radius:6px;margin-top:10px;font-size:12.5px;"></div>
                     <button type="submit" style="background: #2563eb; margin-top: 12px;">➕ Zapisz ilość luzu na magazynie</button>
                 </form>
 
@@ -4069,7 +4092,7 @@ def api_produkcja_linia_akcja():
                     emp_name=act.emp_name,
                     line_id=act.line_id,
                     start_time_iso=str(act.start_time_iso),
-                    end_time_iso=now_iso,
+                    end_iso=now_iso,
                     duration_sec=dur_emp,
                     iso_date=act.iso_date or today_iso
                 ))
@@ -5211,16 +5234,7 @@ def generate():
                     else:
                         line_shift_times[(stan_l.linia_id, zm_s)]["stop_sec"] += elapsed_s
 
-        headers_m = [
-            "Linia",
-            "Typ zdarzenia",
-            "Rozpoczęcie",
-            "Zakończenie",
-            "Czas trwania",
-            "Przyczyna postoju",
-            "Rozpoczął (login)",
-            "Zakończył (login)"
-        ]
+        headers_m = ["Linia", "Typ zdarzenia", "Rozpoczęcie", "Zakończenie", "Czas trwania", "Przyczyna postoju", "Rozpoczął (login)", "Zakończył (login)"]
         ws_m.row_dimensions[3].height = 24
         for c_idx, h_text in enumerate(headers_m, start=1):
             c = ws_m.cell(row=3, column=c_idx, value=h_text)
@@ -5229,13 +5243,7 @@ def generate():
             c.alignment = Alignment(horizontal="center", vertical="center")
             c.border = thin_border
 
-        headers_sum = [
-            "Linia",
-            "Zmiana",
-            "Łączny czas pracy (HH:MM:SS)",
-            "Łączny czas postojów (HH:MM:SS)",
-            "Praca / Postój (godz.)"
-        ]
+        headers_sum = ["Linia", "Zmiana", "Łączny czas pracy (HH:MM:SS)", "Łączny czas postojów (HH:MM:SS)", "Praca / Postój (godz.)"]
         for idx_s, h_s_text in enumerate(headers_sum, start=10):
             cs = ws_m.cell(row=3, column=idx_s, value=h_s_text)
             cs.font = font_header
@@ -5248,13 +5256,7 @@ def generate():
             for zm in ['1', '2']:
                 w_sec = line_shift_times[(lid, zm)]["work_sec"]
                 s_sec = line_shift_times[(lid, zm)]["stop_sec"]
-                vals_sum = [
-                    f"Linia {lid}",
-                    f"Zmiana {zm}",
-                    format_sec_hhmmss(w_sec),
-                    format_sec_hhmmss(s_sec),
-                    f"{round(w_sec / 3600.0, 2)}h / {round(s_sec / 3600.0, 2)}h"
-                ]
+                vals_sum = [f"Linia {lid}", f"Zmiana {zm}", format_sec_hhmmss(w_sec), format_sec_hhmmss(s_sec), f"{round(w_sec / 3600.0, 2)}h / {round(s_sec / 3600.0, 2)}h"]
                 for offset_c, val_s in enumerate(vals_sum):
                     cell_s = ws_m.cell(row=row_sum_idx, column=10 + offset_c, value=val_s)
                     cell_s.font = font_bold if offset_c in [0, 2, 3] else font_normal
@@ -5264,16 +5266,7 @@ def generate():
 
         rm = 4
         for z in zdarzenia:
-            vals_m = [
-                f"Linia {z.linia_id}",
-                z.event_type,
-                z.start_iso,
-                z.end_iso,
-                format_sec_hhmmss(z.duration_sec),
-                z.reason or '-',
-                z.started_by_login or '-',
-                z.ended_by_login or '-'
-            ]
+            vals_m = [f"Linia {z.linia_id}", z.event_type, z.start_iso, z.end_iso, format_sec_hhmmss(z.duration_sec), z.reason or '-', z.started_by_login or '-', z.ended_by_login or '-']
             for c_idx, val in enumerate(vals_m, start=1):
                 cell = ws_m.cell(row=rm, column=c_idx, value=val)
                 cell.font = font_normal
@@ -5298,11 +5291,7 @@ def generate():
         re_row = 4
         for s in sesje_hist:
             dur_s = int(s.duration_sec or 0)
-            vals_e = [
-                s.emp_id, s.emp_name, prac_meta.get(s.emp_id) or "-",
-                f"Linia {s.line_id}", s.start_time_iso, s.end_time_iso,
-                format_sec_hhmmss(dur_s), round(dur_s / 3600.0, 2)
-            ]
+            vals_e = [s.emp_id, s.emp_name, prac_meta.get(s.emp_id) or "-", f"Linia {s.line_id}", s.start_time_iso, s.end_time_iso, format_sec_hhmmss(dur_s), round(dur_s / 3600.0, 2)]
             for c_idx, val in enumerate(vals_e, start=1):
                 cell = ws_emp.cell(row=re_row, column=c_idx, value=val)
                 cell.font = font_normal
