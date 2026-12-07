@@ -174,12 +174,155 @@ DEFAULT_EMPLOYEES_LIST = [
     ("EMPO120", "Tamarska Halyna"),
     ("EMPO029", "Rakitina Tamara"),
     ("EMPO107", "Sanchez Ramirez Cristopher Leandro"),
-    ("EMPO030", "Sadowski Janusz"),
-    ("EMPO121", "Kantymyr Tetiana"),
+    ("EMPO062", "Artiaga DeLa Rosa Norana"),
+    ("EMPO071", "Kyrychenko Viktoriia"),
+    ("EMPO052", "Moreno Malambo Juan David"),
+    ("EMPO014", "Hetnarowicz Dorota"),
+    ("EMPO011", "Munoz Vera Daniel Mauricio"),
+    ("EMPO051", "Espinosa Corrales Jonathan Alexis"),
+    ("EMPO004", "Correa Agustin Joel"),
+    ("EMPO122", "Siriachenko Olena"),
+    ("EMPO038", "Ortiz Montes Andres Felipe"),
+    ("EMPO055", "Avendano Ordonez Vanessa"),
+    ("EMPO031", "Padilla Fernandez Melarith Paola"),
     ("EMPO024", "Poberezhna Iryna"),
-    ("EMPKJ001", "Kosicka Krystyna"),
-    ("EMPKJ002", "Witaszek Aleksandra"),
+    ("EMPO046", "Sobolevskyi Yevhenii"),
+    ("EMPO084", "Nieto Camargo Diana Catalina"),
+    ("EMP022", "Marszeniuk Kamil"),
+    ("EMPO032", "Pardo Luna Emna Katerine"),
+    ("EMPO103", "Potes Riascos Jhonny Alexander"),
+    ("EMPO077", "Guerrero Palacios Fenis"),
+    ("EMPO044", "Bielinskyi Artem"),
+    ("EMP016", "Jaśkiewicz Karolina"),
+    ("EMPO039", "Pineda Quintana Yina Valeria"),
+    ("EMPO008", "Lashtur Anastasiia"),
+    ("EMPO091", "Sobolevskyi Oleksandr"),
+    ("EMPO086", "Sanchez Mancera Julian Andres"),
+    ("EMPO030", "Sadowski Janusz"),
+    ("EMPO108", "Galvis Rojas Jackson Jesus"),
+    ("EMPO043", "Chmykhun Hennadii"),
+    ("EMP027", "Pieróg Karol"),
+    ("EMPO119", "Quinones Ferreira Heidy Maria"),
+    ("EMP006", "Bator Urszula"),
+    ("EMPO064", "Herrera Martinez Luz Carime"),
+    ("EMPO109", "Suaza Quintero Marlon Adrian"),
+    ("EMP017", "Kirko Justyna"),
+    ("EMPO088", "Tsikhanovich Iryna"),
+    ("EMPO040", "Torres Muriel Natalia Carolina"),
+    ("EMPO020", "Llanos Jimenez Javier"),
+    ("EMPO082", "Sanchez Cortes Devinson Andres"),
+    ("EMP011", "Chomontek Mariusz"),
+    ("EMPO049", "Zabaleta Sanchez Jhusty Sther"),
+    ("EMPO001", "Campo Cueto Ninoska"),
+    ("EMPO094", "Rivera Garcia Jose Manuel"),
+    ("EMPO116", "Barroso Ferrer Zunilda"),
+    ("EMP015", "Janicki Jacek"),
+    ("EMPO076", "Rivera Reyes Andres Felipe"),
+    ("EMPO018", "Munive Monsalvo Camilo Antonio"),
+    ("EMP032", "Sawko Marcin"),
+    ("EMPO112", "Moreno Diaz Andres David"),
+    ("EMPO021", "Parra Calderon Brayan Fernando"),
+    ("EMP003", "Artem (Operator) L1"),
+    ("EMPO072", "Morales Barajas Fabian Dayanny"),
+    ("EMPO115", "Valencia Ortiz Jakeline"),
+    ("EMP018", "Kobus Piotr"),
+    ("EMP031", "Sarzhevskyi Yevhen"),
+    ("EMP024", "Musiał Damian"),
+    ("EMPO012", "Denysova Ruslana"),
+    ("EMPO041", "Dubovyk Iryna"),
+    ("EMP002", "Mariusz Siwiński"),
+    ("EMPO069", "Rojas Avila Jaeth Maryory"),
+    ("EMPO067", "Osorio Suaza Angie Lorena"),
     ("EMPT001", "Srokosz Joanna"),
+    ("EMPO027", "Carrero Rangel John Jairo"),
+    ("EMPO073", "Reyes Castaneda Maikol Alexander"),
+    ("EMP008", "Bogdanowicz Monika"),
+    ("EMPO100", "Shkolna Anastasiia"),
+    ("EMPO092", "Alvarez Begazo Alison Elvira"),
+    ("EMPO063", "Avila Pena Omaira Viviana"),
+    ("EMP028", "Polut Robert"),
+    ("EMP010", "Bola Jeremiasz"),
+    ("EMPO117", "Ferreira Jordan Maria Nereida"),
+    ("EMPO053", "Patino Plata Yosert Felipe"),
+    ("EMP005", "Artem Bielynski (operator)"),
+    ("EMPO033", "Pastrana Jimenez Eva Sandrid"),
+    ("EMPO080", "Herrera Yesenia Varon"),
+    ("EMPO098", "Chmykhun Vira"),
+    ("EMPO048", "Valencia Pineros Mery Giseth"),
+    ("EMPO003", "Alfonso Avila Brayan Esneider"),
+    ("EMPO012", "Tovar Luna Sebastian"),
+    ("EMP013", "Dudek Dorota"),
+    ("EMPO061", "Angulo Mendivil Jocabell Yolianys"),
+    ("EMPO057", "Rodriguez Malvacea Iris Coromoto"),
+    ("EMPO096", "Toledo Chaparro Yeferson Alexander"),
+    ("EMPO056", "Bacilio Somoza Faustina"),
+    ("EMPO110", "Florez Guerrero Idamis"),
+    ("EMPO083", "Bacca Cruz Sirley Michell"),
+    ("EMPO002", "Podoloschii Victor"),
+    ("EMPE001", "Dubovyk Leonid"),
+    ("EMPO010", "Sanchez Perez Juan Carlos"),
+    ("EMPO045", "Ponomarenko Nazar"),
+    ("EMP004", "Maciej Bąk (Operator)"),
+    ("EMPO009", "Kryszewska (Haidash) Nataliia"),
+    ("EMPO059", "Petryk Olena"),
+    ("EMPO050", "Ramirez Jimenez Alex Ivan"),
+    ("EMPO054", "Arcon Caceres Dana Marcela"),
+    ("EMPO079", "Bustillo Bello Diego Armando"),
+    ("EMPO075", "Bielova Olena"),
+    ("EMPO078", "Serrano Ariza Diego Alejandro"),
+    ("EMPO105", "Sabluk Inna"),
+    ("EMPO025", "Nguyen Bao Ngan"),
+    ("EMPO047", "Ramos Nieto Eduardo Luis"),
+    ("EMP033", "Semmerling Andrzej"),
+    ("EMPO066", "Munoz Talero Paula Mayerli"),
+    ("EMPO102", "Santos Lora Valentina"),
+    ("EMPO058", "Alvarez Calderon Bacilio Kiomi Mayra"),
+    ("EMPO015", "Roa Delgado Angie Julieth"),
+    ("EMPO036", "Fernandez Aranda Sandra Iris"),
+    ("EMPO019", "Quiroga Silva Luis Edgar"),
+    ("EMPO042", "Ponomarenko Oksana"),
+    ("EMPO106", "Del Rio Lopez Sandra"),
+    ("EMPO099", "Lazko Lidiia"),
+    ("EMPE003", "Sosna Zinovia"),
+    ("EMPO089", "Novikova Mariia"),
+    ("EMPO093", "Bautista Quesada Breyder Jesid"),
+    ("EMPO123", "Skunts Valerii"),
+    ("EMPO090", "Petsko Oleksandr"),
+    ("EMPO113", "Lasprilla Molina Victor Manuel"),
+    ("EMPO087", "Netylkina Iryna"),
+    ("EMPO085", "Ortega Ayala Gerson Andres"),
+    ("EMP026", "Pęski Marek"),
+    ("EMPO121", "Kantymyr Tetiana"),
+    ("EMPO124", "Rodriguez Enciso Luis Eduardo"),
+    ("EMP019", "Korzeniewski Piotr"),
+    ("EMP007", "Bielańczuk Dawid"),
+    ("EMPO095", "Bokova Nadiia"),
+    ("EMPKJ001", "Kosicka Krystyna"),
+    ("EMPO026", "Ardila Estupinan Catalina Julieth"),
+    ("EMPO068", "Retamoza Castillo Francisco Javier"),
+    ("EMPO114", "Duarte luna Monica Bibiana"),
+    ("EMPO006", "Volodina Anastasiia"),
+    ("EMPO016", "Sanguino Aparicio Marlin Danitza"),
+    ("EMPO028", "Garcia Suarez Hellen Patricia"),
+    ("EMP034", "Szereszewski Andrzej"),
+    ("EMPO104", "Abakumau Vadzim"),
+    ("EMPO060", "Abella Fernandez Johann Sebastian"),
+    ("EMPO035", "Murillo Casas Javier Alejandro"),
+    ("EMPO097", "Ibragimov Shukhrat"),
+    ("EMPO081", "Hrytsiuk Mariia GW"),
+    ("EMPO007", "Zabaleta Fernandez Keiber Luis"),
+    ("EMPO111", "Romero Guzman Yarelis"),
+    ("EMPO034", "Kaliusenko Artem"),
+    ("EMPO065", "Iakuba Vladyslav"),
+    ("EMPO074", "Valencia Munoz Wilmar Humberto"),
+    ("EMPO005", "Khliebas Nataliia"),
+    ("EMP021", "Łużyński Piotr"),
+    ("EMPKJ002", "Witaszek Aleksandra"),
+    ("EMPO017", "Larios Tuiran Andrea Carolina"),
+    ("EMP020", "Kosior Roman"),
+    ("EMP009", "Bogucki Robert"),
+    ("EMPO013", "Cerquera Rodriguez David Ricardo"),
+    ("EMP025", "Niewiadomski Arkadiusz"),
 ]
 
 # --- FUNKCJE POMOCNICZE I IMPORT Z EXCELA ---
@@ -383,9 +526,12 @@ def pobierz_liste_luzow_i_stany(produkty_baza, plan_dla_dnia=None):
             luzy_info[ind_l] = {
                 "indeks_luzu": ind_l,
                 "nazwa_luzu": pi.get("nazwa") or pi.get("nazwa_wg") or "",
+                "odbiorca": pi.get("odbiorca") or "",
                 "artykuly": set(),
                 "plan_szt": 0
             }
+        elif not luzy_info[ind_l].get("odbiorca") and pi.get("odbiorca"):
+            luzy_info[ind_l]["odbiorca"] = pi.get("odbiorca")
         luzy_info[ind_l]["artykuly"].add(kod_art)
         if plan_dla_dnia and kod_art in plan_dla_dnia:
             luzy_info[ind_l]["plan_szt"] += int(plan_dla_dnia.get(kod_art) or 0)
@@ -406,6 +552,7 @@ def pobierz_liste_luzow_i_stany(produkty_baza, plan_dla_dnia=None):
             luzy_info[idx_s] = {
                 "indeks_luzu": idx_s,
                 "nazwa_luzu": st.nazwa_luzu or "",
+                "odbiorca": "",
                 "artykuly": set(),
                 "plan_szt": 0
             }
@@ -415,6 +562,7 @@ def pobierz_liste_luzow_i_stany(produkty_baza, plan_dla_dnia=None):
         lista_luzow.append({
             "indeks_luzu": idx_l,
             "nazwa_luzu": r["nazwa_luzu"],
+            "odbiorca": r.get("odbiorca") or "-",
             "artykuly": sorted(list(r["artykuly"])),
             "plan_szt": r["plan_szt"],
             "stan_magazyn": suma_po_indeksie.get(idx_l, 0),
@@ -426,6 +574,7 @@ def pobierz_liste_luzow_i_stany(produkty_baza, plan_dla_dnia=None):
         "id": st.id,
         "indeks_luzu": st.indeks_luzu,
         "nazwa_luzu": st.nazwa_luzu or luzy_info.get(st.indeks_luzu, {}).get("nazwa_luzu", ""),
+        "odbiorca": luzy_info.get(st.indeks_luzu, {}).get("odbiorca") or "-",
         "ilosc": int(st.ilosc or 0),
         "data_przyjecia": st.data_przyjecia,
         "partia": st.partia or "",
@@ -622,7 +771,8 @@ def build_monitor_snapshot(target_date=None):
             "planState": line_plans.get(str(lid), {})
         }
     return {"serverNowIso": now_dt.isoformat(), "todayIso": today_iso, "lines": lines_payload}
-    # --- WIELOJĘZYCZNY SŁOWNIK (PL / EN / UK / ES) ---
+
+# --- WIELOJĘZYCZNY SŁOWNIK (PL / EN / UK / ES) ---
 
 T = {
     "pl": {
@@ -932,8 +1082,7 @@ def get_lang_dict():
     if lang not in T:
         lang = 'pl'
     return T[lang], lang
-
-LOGIN_TEMPLATE = """
+    LOGIN_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="{{ lang }}">
 <head>
@@ -2349,8 +2498,6 @@ KONCOWKI_TEMPLATE = """
         function wybierzLuzDoDodania(indeks, nazwa) {
             const sel = document.getElementById('luzIndeksSelect');
             if (sel) sel.value = indeks;
-            const nazInp = document.getElementById('luzNazwaInput');
-            if (nazInp) nazInp.value = nazwa || '';
             const ilInp = document.getElementById('luzIloscInput');
             if (ilInp) ilInp.focus();
         }
@@ -3041,8 +3188,8 @@ KONCOWKI_TEMPLATE = """
             </div>
         {% elif linia == 'magazyn_luz' and 'magazyn_luz' in dostep %}
             <div class="luz-section">
-                <h3 style="margin-top: 0; color: #1d4ed8;">🥗 {{ t.magazyn_luz_tab }} — Lista Luzów i Stany Magazynowe (Data / Partia)</h3>
-                <p style="font-size: 13px; color: #334155;">Wprowadź stan magazynowy dla wybranego indeksu luzu z podaniem daty przyjęcia oraz numeru partii (dane będą wykorzystywane w module kompletacji).</p>
+                <h3 style="margin-top: 0; color: #1d4ed8;">🥗 {{ t.magazyn_luz_tab }} — Lista Luzów i Stany Magazynowe (Data przydatności / Partia)</h3>
+                <p style="font-size: 13px; color: #334155;">Wprowadź stan magazynowy dla wybranego indeksu luzu z podaniem daty przydatności oraz numeru partii (dane będą wykorzystywane w module kompletacji).</p>
 
                 <form method="POST" action="/dodaj-stan-luzu" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #93c5fd; margin-bottom: 18px;">
                     <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
@@ -3061,7 +3208,7 @@ KONCOWKI_TEMPLATE = """
                             <input type="number" id="luzIloscInput" name="ilosc" min="1" placeholder="np. 500" required>
                         </div>
                         <div>
-                            <label>Data przyjęcia / produkcji:</label>
+                            <label>Data przydatności:</label>
                             <input type="date" name="data_przyjecia" value="{{ dzis }}" required>
                         </div>
                         <div>
@@ -3113,8 +3260,9 @@ KONCOWKI_TEMPLATE = """
                             <tr>
                                 <th>Indeks luzu</th>
                                 <th>Nazwa</th>
+                                <th>Klient</th>
                                 <th>Ilość</th>
-                                <th>Data</th>
+                                <th>Data przydatności</th>
                                 <th>Nr partii</th>
                                 <th>Uwagi</th>
                                 <th>Dodał</th>
@@ -3126,6 +3274,7 @@ KONCOWKI_TEMPLATE = """
                             <tr>
                                 <td><b>{{ st.indeks_luzu }}</b></td>
                                 <td>{{ st.nazwa_luzu or '-' }}</td>
+                                <td>{{ st.odbiorca or '-' }}</td>
                                 <td><b>{{ st.ilosc }}</b> szt.</td>
                                 <td>{{ st.data_przyjecia }}</td>
                                 <td><b>{{ st.partia }}</b></td>
@@ -3134,7 +3283,7 @@ KONCOWKI_TEMPLATE = """
                                 <td><a href="/usun-stan-luzu/{{ st.id }}?wybrana_data_planu={{ wybrana_data_planu }}" style="color: red; text-decoration: none;">{{ t.usun }}</a></td>
                             </tr>
                             {% else %}
-                            <tr><td colspan="8" style="text-align: center; color: #64748b; padding: 15px;">Brak wprowadzonych partii luzów na magazynie.</td></tr>
+                            <tr><td colspan="9" style="text-align: center; color: #64748b; padding: 15px;">Brak wprowadzonych partii luzów na magazynie.</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
@@ -4746,7 +4895,7 @@ def stworz_arkusz_linii(wb, sheet_title, wpisy_linii, wybrana_data, zmiana_label
                 right=thick_black if c_idx == 12 else None
             )
 
-    ws_linia['A3'] = f"ROZCHÓD WEWNĘTRNY - OCENA PRODUKTU - WYRÓB GOTOWY (ZMIANA {zmiana_label})"
+    ws_linia['A3'] = f"ROZCHÓD WEWNĘTRZNY - OCENA PRODUKTU - WYRÓB GOTOWY (ZMIANA {zmiana_label})"
     ws_linia['A3'].font = Font(name="Calibri", size=13, bold=True, color="1F497D")
     ws_linia.merge_cells('F10:H10')
     ws_linia.cell(row=10, column=6, value="Ocena i zwolnienie partii produktu*\nCP4 Wygląd produktu, prawidłowa, czytelna etykieta***")
