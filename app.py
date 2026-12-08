@@ -3,6 +3,7 @@ import openpyxl
 from openpyxl.drawing.image import Image
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 import os
 import re
 import json
@@ -21,6 +22,11 @@ SUPABASE_URI = os.getenv(
 app.config['SQLALCHEMY_DATABASE_URI'] = SUPABASE_URI
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 db = SQLAlchemy(app)
+
+TZ_PL = ZoneInfo("Europe/Warsaw")
+
+def teraz_pl():
+    return datetime.now(TZ_PL).replace(tzinfo=None)
 
 # --- MODELE BAZODANOWE (JEDNA WSPÓLNA BAZA POSTGRESQL) ---
 
@@ -637,7 +643,7 @@ def oblicz_zapotrzebowanie_opakowan(data_planu, produkty_baza, plan_dla_dnia):
     return lista, partie_db
 
 def pobierz_linie_plan_info(target_date=None):
-    dzis_iso = target_date or datetime.now().strftime('%Y-%m-%d')
+    dzis_iso = target_date or teraz_pl().strftime('%Y-%m-%d')
     produkty_baza, _ = pobierz_posortowane_produkty()
     plan_po_kodzie = {p.kod: int(p.ilosc) for p in PlanModel.query.filter_by(data=dzis_iso).all()}
     wykonane_po_kodzie = {}
@@ -705,7 +711,10 @@ def parse_iso_dt(iso_str):
     if not iso_str:
         return None
     try:
-        return datetime.fromisoformat(iso_str.replace('Z', '+00:00')).replace(tzinfo=None)
+        dt = datetime.fromisoformat(iso_str.replace('Z', '+00:00'))
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(TZ_PL).replace(tzinfo=None)
+        return dt
     except Exception:
         return None
 
@@ -724,8 +733,8 @@ def format_sec_hhmmss(seconds):
     return f"{seconds // 3600:02d}:{(seconds % 3600) // 60:02d}:{seconds % 60:02d}"
 
 def build_monitor_snapshot(target_date=None):
-    today_iso = target_date or datetime.now().strftime('%Y-%m-%d')
-    now_dt = datetime.now()
+    now_dt = teraz_pl()
+    today_iso = target_date or now_dt.strftime('%Y-%m-%d')
     stany_db = {s.linia_id: s for s in LiniaMonitorStanModel.query.all()}
     zdarzenia_db = LiniaMonitorZdarzenieModel.query.all()
     aktywne_db = PracownikSesjaAktywnaModel.query.all()
@@ -2359,25 +2368,20 @@ KONCOWKI_TEMPLATE = """
         .luz-section { background: #dbeafe; padding: 20px; border-radius: 8px; border: 1px solid #93c5fd; }
         .admin-section { background: #f8d7da; padding: 20px; border-radius: 8px; border: 1px solid #f5c6cb; }
         .error-banner { background: #f8d7da; color: #721c24; padding: 12px; border-radius: 6px; margin-bottom: 15px; border: 1px solid #f5c6cb; font-weight: bold; text-align: center; }
-
         .progress-table { width: 100%; border-collapse: collapse; margin-top: 15px; background: white; font-size: 13px; }
         .progress-table th, .progress-table td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
         .progress-table th { background-color: #f1f5f9; cursor: pointer; user-select: none; }
         .progress-table th:hover { background-color: #e2e8f0; }
         .filter-input { width: 100%; padding: 5px 6px; margin-top: 5px; font-size: 12px; border: 1px solid #94a3b8; border-radius: 4px; box-sizing: border-box; font-weight: normal; cursor: text; }
-
         .wyd-layout { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
         .wyd-table-col { flex: 3; min-width: 550px; }
         .wyd-side-summary { flex: 1; min-width: 240px; background: white; border: 2px solid #6f42c1; border-radius: 8px; padding: 16px; box-shadow: 0 2px 6px rgba(0,0,0,0.05); }
         .wyd-stat-row { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #eee; }
         .wyd-stat-row:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
-
         .plan-meta-badge { display: inline-block; background: #e0f2fe; color: #0369a1; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: bold; margin-left: 5px; }
         .plan-subdetails { font-size: 11.5px; color: #475569; margin-top: 2px; }
-
         tr.plan-row-done td { background-color: #dcfce7 !important; color: #15803d !important; }
         tr.plan-row-done .plan-subdetails { color: #166534 !important; }
-
         @media print {
             .header-bar, .tabs, form, button, .filter-input { display: none !important; }
             body { background: white; padding: 0; }
@@ -2458,7 +2462,6 @@ KONCOWKI_TEMPLATE = """
             const fArt = (document.getElementById('fMagArt')?.value || '').toLowerCase();
             const fPar = (document.getElementById('fMagPar')?.value || '').toLowerCase();
             const fSt  = (document.getElementById('fMagSt')?.value  || '').toLowerCase();
-
             const rows = document.getElementById('magTableBody')?.getElementsByTagName('tr') || [];
             for (let i = 0; i < rows.length; i++) {
                 const r = rows[i];
@@ -2480,7 +2483,6 @@ KONCOWKI_TEMPLATE = """
             const fPln = (document.getElementById('fLuzPln')?.value || '').toLowerCase();
             const fStn = (document.getElementById('fLuzStn')?.value || '').toLowerCase();
             const fPar = (document.getElementById('fLuzPar')?.value || '').toLowerCase();
-
             const rows = document.getElementById('luzTableBody')?.getElementsByTagName('tr') || [];
             for (let i = 0; i < rows.length; i++) {
                 const r = rows[i];
@@ -2623,10 +2625,8 @@ KONCOWKI_TEMPLATE = """
         function wypelnijFormularzEdycji(kod) {
             const p = baza[kod];
             if (!p) return;
-
             const form = document.getElementById('artykulForm');
             if (!form) return;
-
             form.querySelector('input[name="kod"]').value = kod;
             form.querySelector('input[name="nazwa"]').value = p.nazwa || "";
             form.querySelector('input[name="odbiorca"]').value = p.odbiorca || "";
@@ -2642,17 +2642,12 @@ KONCOWKI_TEMPLATE = """
             form.querySelector('input[name="ofol_2"]').value = p.ofol_2 || "";
             if (form.querySelector('select[name="partia_gora_zrodlo"]')) form.querySelector('select[name="partia_gora_zrodlo"]').value = p.partia_gora_zrodlo || "oety_1";
             if (form.querySelector('select[name="partia_dol_zrodlo"]')) form.querySelector('select[name="partia_dol_zrodlo"]').value = p.partia_dol_zrodlo || "oety_2";
-
             form.style.border = "2px solid #0284c7";
             form.style.background = "#f0f9ff";
             const badge = document.getElementById('editArtBadge');
-            if (badge) {
-                badge.style.display = "inline-block";
-                badge.innerText = "Edytujesz kod: " + kod;
-            }
+            if (badge) { badge.style.display = "inline-block"; badge.innerText = "Edytujesz kod: " + kod; }
             const cancelBtn = document.getElementById('cancelArtEditBtn');
             if (cancelBtn) cancelBtn.style.display = "inline-block";
-
             form.scrollIntoView({ behavior: "smooth", block: "start" });
         }
 
@@ -2677,7 +2672,6 @@ KONCOWKI_TEMPLATE = """
             const fWykonano = (document.getElementById('filterPlanWykonano')?.value || '').toLowerCase();
             const fPrzyczyna = (document.getElementById('filterPlanPrzyczyna')?.value || '').toLowerCase();
             const fUwagi = (document.getElementById('filterPlanUwagi')?.value || '').toLowerCase();
-
             const rows = document.getElementById('planTableBody')?.getElementsByTagName('tr') || [];
             for (let i = 0; i < rows.length; i++) {
                 const row = rows[i];
@@ -2732,7 +2726,6 @@ KONCOWKI_TEMPLATE = """
             const fPozostalo = (document.getElementById('filterPozostalo')?.value || '').toLowerCase();
             const fNadwyzka = (document.getElementById('filterNadwyzka')?.value || '').toLowerCase();
             const fProcent = (document.getElementById('filterProcent')?.value || '').toLowerCase();
-
             const rows = document.getElementById('progressTableBody')?.getElementsByTagName('tr') || [];
             for (let i = 0; i < rows.length; i++) {
                 const match =
@@ -2756,40 +2749,22 @@ KONCOWKI_TEMPLATE = """
             const fSztuki = (document.getElementById('filterWydSztuki')?.value || '').toLowerCase();
             const fCzas = (document.getElementById('filterWydCzas')?.value || '').toLowerCase();
             const fWyd = (document.getElementById('filterWydSztH')?.value || '').toLowerCase();
-
             const tbody = document.getElementById('wydajnoscTableBody');
             if (!tbody) return;
-
             const rows = tbody.getElementsByTagName('tr');
-            let sumaSztuk = 0;
-            let sumaCzas = 0;
-
+            let sumaSztuk = 0, sumaCzas = 0;
             for (let i = 0; i < rows.length; i++) {
                 const row = rows[i];
                 if (!row.hasAttribute('data-sztuki')) continue;
-
                 const dLinia = (row.getAttribute('data-linia') || '').toLowerCase();
                 const dZmiana = (row.getAttribute('data-zmiana') || '').toLowerCase();
                 const dSztukiRaw = parseFloat(row.getAttribute('data-sztuki') || '0') || 0;
                 const dCzasRaw = parseFloat(row.getAttribute('data-czas') || '0') || 0;
                 const dWydRaw = (row.getAttribute('data-wyd') || '').toLowerCase();
-
-                const match =
-                    dLinia.includes(fLinia) &&
-                    dZmiana.includes(fZmiana) &&
-                    String(dSztukiRaw).includes(fSztuki) &&
-                    String(dCzasRaw).includes(fCzas) &&
-                    dWydRaw.includes(fWyd);
-
-                if (match) {
-                    row.style.display = "";
-                    sumaSztuk += dSztukiRaw;
-                    sumaCzas += dCzasRaw;
-                } else {
-                    row.style.display = "none";
-                }
+                const match = dLinia.includes(fLinia) && dZmiana.includes(fZmiana) && String(dSztukiRaw).includes(fSztuki) && String(dCzasRaw).includes(fCzas) && dWydRaw.includes(fWyd);
+                if (match) { row.style.display = ""; sumaSztuk += dSztukiRaw; sumaCzas += dCzasRaw; }
+                else { row.style.display = "none"; }
             }
-
             if (document.getElementById('wydSumaSztuk')) document.getElementById('wydSumaSztuk').innerText = sumaSztuk + " szt.";
             if (document.getElementById('wydSumaCzas')) document.getElementById('wydSumaCzas').innerText = sumaCzas.toFixed(2) + " h";
             if (document.getElementById('wydSrednia')) {
@@ -2800,9 +2775,7 @@ KONCOWKI_TEMPLATE = """
 
         function numerKoduDoPorownania(val) {
             const cleaned = String(val || "").replace(/\s+/g, "").trim();
-            if (/^\d+$/.test(cleaned)) {
-                return parseInt(cleaned, 10);
-            }
+            if (/^\d+$/.test(cleaned)) return parseInt(cleaned, 10);
             const match = cleaned.match(/\d+/);
             return match ? parseInt(match[0], 10) : Number.MAX_SAFE_INTEGER;
         }
@@ -2820,9 +2793,7 @@ KONCOWKI_TEMPLATE = """
                 if (columnIndex === 0) {
                     const numA = numerKoduDoPorownania(cellA);
                     const numB = numerKoduDoPorownania(cellB);
-                    if (numA !== numB) {
-                        return dir === 'asc' ? numA - numB : numB - numA;
-                    }
+                    if (numA !== numB) return dir === 'asc' ? numA - numB : numB - numA;
                     return dir === 'asc' ? cellA.localeCompare(cellB) : cellB.localeCompare(cellA);
                 }
                 if (isNumeric) {
@@ -2864,27 +2835,16 @@ KONCOWKI_TEMPLATE = """
             if (dataInput) dataInput.addEventListener('change', function() { aktualizujDane(true); });
             ['ilosc', 'data_przyd', 'etykieta_gora', 'etykieta_dol'].forEach(name => {
                 const el = document.querySelector('input[name="' + name + '"]');
-                if (el) {
-                    el.addEventListener('input', zapiszSzkic);
-                    el.addEventListener('change', zapiszSzkic);
-                }
+                if (el) { el.addEventListener('input', zapiszSzkic); el.addEventListener('change', zapiszSzkic); }
             });
         };
 
         function walidujFormularz(event) {
             const iloscVal = parseInt(document.querySelector('input[name="ilosc"]')?.value || "0", 10);
-            if (!iloscVal || iloscVal < 1) {
-                alert(UI_KT.ilosc_szt);
-                event.preventDefault();
-                return false;
-            }
+            if (!iloscVal || iloscVal < 1) { alert(UI_KT.ilosc_szt); event.preventDefault(); return false; }
             const start = document.getElementById('czasStart').value;
             const koniec = document.getElementById('czasKoniec').value;
-            if (start && koniec && koniec <= start) {
-                alert(UI_KT.czas_start_lbl + " / " + UI_KT.czas_koniec_lbl);
-                event.preventDefault();
-                return false;
-            }
+            if (start && koniec && koniec <= start) { alert(UI_KT.czas_start_lbl + " / " + UI_KT.czas_koniec_lbl); event.preventDefault(); return false; }
             wyczyscSzkicPoDodaniu();
             return true;
         }
@@ -2951,32 +2911,10 @@ KONCOWKI_TEMPLATE = """
                 <h3 style="margin-top: 0; color: #385723;">📋 {{ t.wklej_plan }}</h3>
                 <form action="/zapisz-plan" method="POST" style="margin-bottom: 20px;">
                     <div class="row">
-                        <div>
-                            <label><b>{{ t.wybierz_dzien_plan }}</b></label>
-                            <input type="date" name="data_planu" value="{{ wybrana_data_planu or dzis }}" required>
-                        </div>
-                        <div>
-                            <label><b>{{ t.th_linia }} (opcjonalnie):</b></label>
-                            <select name="linia_planu">
-                                <option value="">-- Wszystkie / nieokreślona --</option>
-                                <option value="1">{{ t.linia_1 }}</option>
-                                <option value="2">{{ t.linia_2 }}</option>
-                                <option value="3">{{ t.linia_3 }}</option>
-                                <option value="4">{{ t.linia_4 }}</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label><b>{{ t.th_zmiana }} (opcjonalnie):</b></label>
-                            <select name="zmiana_planu">
-                                <option value="">-- Dowolna --</option>
-                                <option value="1">{{ t.th_zmiana }} 1</option>
-                                <option value="2">{{ t.th_zmiana }} 2</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label><b>Uwagi (opcjonalnie):</b></label>
-                            <input type="text" name="uwagi_planu" placeholder="np. priorytet / partia...">
-                        </div>
+                        <div><label><b>{{ t.wybierz_dzien_plan }}</b></label><input type="date" name="data_planu" value="{{ wybrana_data_planu or dzis }}" required></div>
+                        <div><label><b>{{ t.th_linia }} (opcjonalnie):</b></label><select name="linia_planu"><option value="">-- Wszystkie / nieokreślona --</option><option value="1">{{ t.linia_1 }}</option><option value="2">{{ t.linia_2 }}</option><option value="3">{{ t.linia_3 }}</option><option value="4">{{ t.linia_4 }}</option></select></div>
+                        <div><label><b>{{ t.th_zmiana }} (opcjonalnie):</b></label><select name="zmiana_planu"><option value="">-- Dowolna --</option><option value="1">{{ t.th_zmiana }} 1</option><option value="2">{{ t.th_zmiana }} 2</option></select></div>
+                        <div><label><b>Uwagi (opcjonalnie):</b></label><input type="text" name="uwagi_planu" placeholder="np. priorytet / partia..."></div>
                     </div>
                     <p style="font-size: 13px; color: #444; margin-top: 12px;">{{ t.instrukcja_plan }}</p>
                     <textarea name="surowy_plan" rows="8" placeholder="Wklej skopiowane kolumny z Excela (Kod [Tab] Ilość)..." style="font-family: monospace; font-size: 13px;"></textarea>
@@ -2989,9 +2927,7 @@ KONCOWKI_TEMPLATE = """
                     <div style="flex: 1; min-width: 200px; max-width: 260px;">
                         <label><b>{{ t.wybierz_dzien_plan }}</b></label>
                         <select name="wybrana_data_planu" onchange="this.form.submit()">
-                            {% for data_p in dostepne_daty_planu %}
-                                <option value="{{ data_p }}" {{ 'selected' if data_p == wybrana_data_planu else '' }}>📅 {{ data_p }}</option>
-                            {% endfor %}
+                            {% for data_p in dostepne_daty_planu %}<option value="{{ data_p }}" {{ 'selected' if data_p == wybrana_data_planu else '' }}>📅 {{ data_p }}</option>{% endfor %}
                         </select>
                     </div>
                     <div style="flex: 1; min-width: 170px; max-width: 220px;">
@@ -3040,17 +2976,7 @@ KONCOWKI_TEMPLATE = """
                                         {% set proc_plan = (wyk_plan / szt * 100) | round | int if szt > 0 else 0 %}
                                         {% set czy_wykonane = (szt > 0 and wyk_plan >= szt) %}
                                         {% set przyczyna_txt = m_info.get('przyczyna_rozbieznosci', '') %}
-                                        <tr
-                                            class="{{ 'plan-row-done' if czy_wykonane else '' }}"
-                                            data-kod="{{ kod }}"
-                                            data-nazwa="{{ p_info.get('nazwa', 'Nieznany') }} {{ p_info.get('indeks_luzu', '') }} {{ p_info.get('indeks_wg', '') }} {{ ofol_str }} {{ okub_str }} {{ oety_str }} {{ mhd_data_str }}"
-                                            data-odbiorca="{{ p_info.get('odbiorca', '-') }}"
-                                            data-lz="{{ lz_txt or '-' }}"
-                                            data-ilosc="{{ szt }}"
-                                            data-wykonano="{{ wyk_plan }} {{ proc_plan }}%"
-                                            data-przyczyna="{{ przyczyna_txt or '-' }}"
-                                            data-uwagi="{{ m_info.get('uwagi', '-') }}"
-                                        >
+                                        <tr class="{{ 'plan-row-done' if czy_wykonane else '' }}" data-kod="{{ kod }}" data-nazwa="{{ p_info.get('nazwa', 'Nieznany') }} {{ p_info.get('indeks_luzu', '') }} {{ p_info.get('indeks_wg', '') }} {{ ofol_str }} {{ okub_str }} {{ oety_str }} {{ mhd_data_str }}" data-odbiorca="{{ p_info.get('odbiorca', '-') }}" data-lz="{{ lz_txt or '-' }}" data-ilosc="{{ szt }}" data-wykonano="{{ wyk_plan }} {{ proc_plan }}%" data-przyczyna="{{ przyczyna_txt or '-' }}" data-uwagi="{{ m_info.get('uwagi', '-') }}">
                                             <td><b>{{ kod }}</b></td>
                                             <td>
                                                 <div><b>{{ p_info.get('nazwa', 'Nieznany') }}</b>{% if czy_wykonane %} ✅{% endif %}</div>
@@ -3073,13 +2999,7 @@ KONCOWKI_TEMPLATE = """
                                             <td>
                                                 <div><b>{{ wyk_plan }}</b> szt. (<b>{{ proc_plan }}%</b>)</div>
                                                 <div class="plan-subdetails">Z1: <b>{{ wykonane_plan_z1.get(kod, 0) }}</b> | Z2: <b>{{ wykonane_plan_z2.get(kod, 0) }}</b></div>
-                                                <div class="plan-subdetails">
-                                                    {% if czy_wykonane %}
-                                                        {% if nad_plan > 0 %}+{{ nad_plan }} szt.{% else %}Zrobione{% endif %}
-                                                    {% else %}
-                                                        {{ t.pozostalo }} <b>{{ poz_plan }}</b> szt.
-                                                    {% endif %}
-                                                </div>
+                                                <div class="plan-subdetails">{% if czy_wykonane %}{% if nad_plan > 0 %}+{{ nad_plan }} szt.{% else %}Zrobione{% endif %}{% else %}{{ t.pozostalo }} <b>{{ poz_plan }}</b> szt.{% endif %}</div>
                                             </td>
                                             <td>{{ przyczyna_txt if przyczyna_txt else '-' }}</td>
                                             <td>{{ m_info.get('uwagi') if m_info.get('uwagi') else '-' }}</td>
@@ -3096,18 +3016,8 @@ KONCOWKI_TEMPLATE = """
                                                     <input type="hidden" name="kod" value="{{ kod }}">
                                                     <span style="font-size: 12px; font-weight: bold;">{{ kod }} — {{ t.nowa_ilosc_szt }}</span>
                                                     <input type="number" name="ilosc" min="0" value="{{ szt }}" required style="width: 100px; margin-top: 0; padding: 5px 8px;">
-                                                    <select name="linia" style="width: 95px; margin-top: 0; padding: 5px 6px;">
-                                                        <option value="" {{ 'selected' if not m_info.get('linia') else '' }}>Linia -</option>
-                                                        <option value="1" {{ 'selected' if m_info.get('linia') == '1' else '' }}>L1</option>
-                                                        <option value="2" {{ 'selected' if m_info.get('linia') == '2' else '' }}>L2</option>
-                                                        <option value="3" {{ 'selected' if m_info.get('linia') == '3' else '' }}>L3</option>
-                                                        <option value="4" {{ 'selected' if m_info.get('linia') == '4' else '' }}>L4</option>
-                                                    </select>
-                                                    <select name="zmiana" style="width: 95px; margin-top: 0; padding: 5px 6px;">
-                                                        <option value="" {{ 'selected' if not m_info.get('zmiana') else '' }}>Zmiana -</option>
-                                                        <option value="1" {{ 'selected' if m_info.get('zmiana') == '1' else '' }}>Z1</option>
-                                                        <option value="2" {{ 'selected' if m_info.get('zmiana') == '2' else '' }}>Z2</option>
-                                                    </select>
+                                                    <select name="linia" style="width: 95px; margin-top: 0; padding: 5px 6px;"><option value="" {{ 'selected' if not m_info.get('linia') else '' }}>Linia -</option><option value="1" {{ 'selected' if m_info.get('linia') == '1' else '' }}>L1</option><option value="2" {{ 'selected' if m_info.get('linia') == '2' else '' }}>L2</option><option value="3" {{ 'selected' if m_info.get('linia') == '3' else '' }}>L3</option><option value="4" {{ 'selected' if m_info.get('linia') == '4' else '' }}>L4</option></select>
+                                                    <select name="zmiana" style="width: 95px; margin-top: 0; padding: 5px 6px;"><option value="" {{ 'selected' if not m_info.get('zmiana') else '' }}>Zmiana -</option><option value="1" {{ 'selected' if m_info.get('zmiana') == '1' else '' }}>Z1</option><option value="2" {{ 'selected' if m_info.get('zmiana') == '2' else '' }}>Z2</option></select>
                                                     <input type="text" name="przyczyna_rozbieznosci" value="{{ przyczyna_txt }}" placeholder="Przyczyna braku lub nadwyżki..." style="width: 210px; margin-top: 0; padding: 5px 8px;">
                                                     <input type="text" name="uwagi" value="{{ m_info.get('uwagi', '') }}" placeholder="Uwagi..." style="width: 140px; margin-top: 0; padding: 5px 8px;">
                                                     <button type="submit" style="width: auto; margin-top: 0; padding: 6px 12px; font-size: 12px; background: #0284c7;">{{ t.zapisz_zmiane_btn }}</button>
@@ -3128,14 +3038,11 @@ KONCOWKI_TEMPLATE = """
         {% elif linia == 'magazyn_opak' and 'magazyn_opak' in dostep %}
             {% set aktywne_wezwania = [] %}
             {% for lid_s, lp in linie_plan_all.items() %}
-                {% if lp.wezwanieOpakowanAktywne %}
-                    {% set _ = aktywne_wezwania.append(lp) %}
-                {% endif %}
+                {% if lp.wezwanieOpakowanAktywne %}{% set _ = aktywne_wezwania.append(lp) %}{% endif %}
             {% endfor %}
             <div class="mag-section">
                 <h3 style="margin-top: 0; color: #0f766e;">📦 {{ t.magazyn_tab }} — Zapotrzebowanie i Partie Wydane na Produkcję</h3>
                 <p style="font-size: 13px; color: #334155;">1 szt. planu = 1 szt. OETY / OKUB / OBAN. Dla OFOL wyświetlamy informację, że jest potrzebny. Wpisany numer partii jest automatycznie podpowiadany na końcówkach linii zgodnie z ustawieniem w Bazie Artykułów.</p>
-
                 <div id="unackedCallsContainer" data-has-unacked="{{ '1' if aktywne_wezwania|length > 0 else '0' }}" style="background:#fff7ed;border:2px solid #ea580c;border-radius:8px;padding:12px;margin-bottom:14px;">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
                         <b>🔔 Zapotrzebowanie z produkcji ({{ aktywne_wezwania|length }} aktywnych)</b>
@@ -3143,32 +3050,18 @@ KONCOWKI_TEMPLATE = """
                     </div>
                     {% for w_item in aktywne_wezwania %}
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;background:white;padding:8px 10px;border-radius:6px;margin-top:8px;border:1px solid #fed7aa;flex-wrap:wrap;">
-                        <div>
-                            <b>Linia {{ w_item.lineId }}</b>
-                            {% if w_item.aktualny %} — <b>{{ w_item.aktualny.kod }}</b> ({{ w_item.aktualny.nazwa }}){% endif %}
-                            {% if not w_item.opakowaniaOk %} • <span style="color:#b91c1c;font-weight:bold;">Brak zapasu opakowań</span>{% endif %}
-                            {% if w_item.uwagaOpakowania %} • <span>Notatka: <b>{{ w_item.uwagaOpakowania }}</b></span>{% endif %}
-                        </div>
-                        <form method="POST" action="/potwierdz-wezwanie-opakowan/{{ w_item.lineId }}" style="margin:0;">
-                            <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
-                            <button type="submit" style="width:auto;margin:0;padding:5px 12px;font-size:12px;background:#16a34a;">✅ Odhacz</button>
-                        </form>
+                        <div><b>Linia {{ w_item.lineId }}</b>{% if w_item.aktualny %} — <b>{{ w_item.aktualny.kod }}</b> ({{ w_item.aktualny.nazwa }}){% endif %}{% if not w_item.opakowaniaOk %} • <span style="color:#b91c1c;font-weight:bold;">Brak zapasu opakowań</span>{% endif %}{% if w_item.uwagaOpakowania %} • <span>Notatka: <b>{{ w_item.uwagaOpakowania }}</b></span>{% endif %}</div>
+                        <form method="POST" action="/potwierdz-wezwanie-opakowan/{{ w_item.lineId }}" style="margin:0;"><input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}"><button type="submit" style="width:auto;margin:0;padding:5px 12px;font-size:12px;background:#16a34a;">✅ Odhacz</button></form>
                     </div>
                     {% else %}
                     <div style="font-size:12px;color:#475569;margin-top:6px;">Brak nieodhaczonych zgłoszeń zapotrzebowania z produkcji.</div>
                     {% endfor %}
                 </div>
-
                 <form method="GET" action="/" style="max-width: 260px; margin-bottom: 12px;">
                     <input type="hidden" name="linia" value="magazyn_opak">
                     <label><b>{{ t.wybierz_dzien_plan }}</b></label>
-                    <select name="wybrana_data_planu" onchange="this.form.submit()">
-                        {% for dp in dostepne_daty_planu %}
-                            <option value="{{ dp }}" {{ 'selected' if dp == wybrana_data_planu else '' }}>📅 {{ dp }}</option>
-                        {% endfor %}
-                    </select>
+                    <select name="wybrana_data_planu" onchange="this.form.submit()">{% for dp in dostepne_daty_planu %}<option value="{{ dp }}" {{ 'selected' if dp == wybrana_data_planu else '' }}>📅 {{ dp }}</option>{% endfor %}</select>
                 </form>
-
                 <div style="max-height: 520px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1;">
                     <table class="progress-table" style="margin-top: 0;">
                         <thead>
@@ -3186,15 +3079,12 @@ KONCOWKI_TEMPLATE = """
                             {% set zap_txt = 'Potrzebne' if op.wymaga_ofoli else ((op.ilosc_wymagana|string ~ ' szt.') if op.ilosc_wymagana > 0 else '-') %}
                             {% set st_txt = '✅' if op.aktualna_partia else '-' %}
                             <tr data-typ="{{ op.typ }}" data-ind="{{ op.indeks }}" data-zap="{{ zap_txt }}" data-art="{{ op.artykuly|join(', ') if op.artykuly else '-' }}" data-par="{{ op.aktualna_partia }}" data-st="{{ st_txt }}">
-                                <td><b>{{ op.typ }}</b></td>
-                                <td><b>{{ op.indeks }}</b></td>
+                                <td><b>{{ op.typ }}</b></td><td><b>{{ op.indeks }}</b></td>
                                 <td>{% if op.wymaga_ofoli %}<b>Potrzebne</b>{% elif op.ilosc_wymagana > 0 %}<b>{{ op.ilosc_wymagana }}</b> szt.{% else %}-{% endif %}</td>
                                 <td style="font-size: 11.5px;">{{ op.artykuly|join(', ') if op.artykuly else '-' }}</td>
                                 <td>
                                     <form method="POST" action="/zapisz-partie-opakowania" style="display: flex; gap: 6px; align-items: center; margin: 0;">
-                                        <input type="hidden" name="indeks" value="{{ op.indeks }}">
-                                        <input type="hidden" name="typ" value="{{ op.typ }}">
-                                        <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
+                                        <input type="hidden" name="indeks" value="{{ op.indeks }}"><input type="hidden" name="typ" value="{{ op.typ }}"><input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
                                         <input type="text" name="numer_partii" value="{{ op.aktualna_partia }}" placeholder="np. ZZ-95/11/26" style="margin: 0; padding: 5px 8px; width: 170px;">
                                         <button type="submit" style="width: auto; margin: 0; padding: 5px 10px; font-size: 12px; background: #0d9488;">💾 Zapisz</button>
                                     </form>
@@ -3210,7 +3100,6 @@ KONCOWKI_TEMPLATE = """
             <div class="luz-section">
                 <h3 style="margin-top: 0; color: #1d4ed8;">🥗 {{ t.magazyn_luz_tab }} — Lista Luzów i Stany Magazynowe (Data przydatności / Partia)</h3>
                 <p style="font-size: 13px; color: #334155;">Wprowadź stan magazynowy dla wybranego indeksu luzu z podaniem daty przydatności oraz numeru partii (dane będą wykorzystywane w module kompletacji).</p>
-
                 <form method="POST" action="/dodaj-stan-luzu" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #93c5fd; margin-bottom: 18px;">
                     <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
                     <div class="row">
@@ -3218,29 +3107,13 @@ KONCOWKI_TEMPLATE = """
                             <label>Indeks luzu:</label>
                             <select id="luzIndeksSelect" name="indeks_luzu" onchange="pokazInfoWybranegoLuzu()" required>
                                 <option value="">-- Wybierz indeks luzu z bazy --</option>
-                                {% for lz in lista_luzow %}
-                                    <option value="{{ lz.indeks_luzu }}" data-klient="{{ lz.odbiorca }}" data-stan="{{ lz.stan_magazyn }}">
-                                        {{ lz.indeks_luzu }} — {{ lz.nazwa_luzu }}{% if lz.odbiorca and lz.odbiorca != '-' %} [{{ lz.odbiorca }}]{% endif %}
-                                    </option>
-                                {% endfor %}
+                                {% for lz in lista_luzow %}<option value="{{ lz.indeks_luzu }}" data-klient="{{ lz.odbiorca }}" data-stan="{{ lz.stan_magazyn }}">{{ lz.indeks_luzu }} — {{ lz.nazwa_luzu }}{% if lz.odbiorca and lz.odbiorca != '-' %} [{{ lz.odbiorca }}]{% endif %}</option>{% endfor %}
                             </select>
                         </div>
-                        <div>
-                            <label>Ilość (szt. / op.):</label>
-                            <input type="number" id="luzIloscInput" name="ilosc" min="1" placeholder="np. 500" required>
-                        </div>
-                        <div>
-                            <label>Data przydatności:</label>
-                            <input type="date" name="data_przyjecia" value="{{ dzis }}" required>
-                        </div>
-                        <div>
-                            <label>Nr partii luzu:</label>
-                            <input type="text" name="partia" placeholder="np. L-2026-12-07" required>
-                        </div>
-                        <div>
-                            <label>Uwagi (opcjonalnie):</label>
-                            <input type="text" name="uwagi" placeholder="np. chłodnia 2 / paleta 1">
-                        </div>
+                        <div><label>Ilość (szt. / op.):</label><input type="number" id="luzIloscInput" name="ilosc" min="1" placeholder="np. 500" required></div>
+                        <div><label>Data przydatności:</label><input type="date" name="data_przyjecia" value="{{ dzis }}" required></div>
+                        <div><label>Nr partii luzu:</label><input type="text" name="partia" placeholder="np. L-2026-12-07" required></div>
+                        <div><label>Uwagi (opcjonalnie):</label><input type="text" name="uwagi" placeholder="np. chłodnia 2 / paleta 1"></div>
                     </div>
                     <div id="luzWybranyInfo" style="display:none;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a;padding:8px 12px;border-radius:6px;margin-top:10px;font-size:12.5px;"></div>
                     <button type="submit" style="background: #2563eb; margin-top: 12px;">➕ Zapisz ilość luzu na magazynie</button>
@@ -3263,8 +3136,7 @@ KONCOWKI_TEMPLATE = """
                         <tbody id="luzTableBody">
                             {% for lz in lista_luzow %}
                             <tr data-ind="{{ lz.indeks_luzu }}" data-naz="{{ lz.nazwa_luzu }}" data-art="{{ lz.artykuly|join(', ') }}" data-pln="{{ lz.plan_szt }}" data-stn="{{ lz.stan_magazyn }}" data-par="{{ lz.partie|join(', ') }}">
-                                <td><b>{{ lz.indeks_luzu }}</b></td>
-                                <td>{{ lz.nazwa_luzu or '-' }}</td>
+                                <td><b>{{ lz.indeks_luzu }}</b></td><td>{{ lz.nazwa_luzu or '-' }}</td>
                                 <td style="font-size: 11.5px;">{{ lz.artykuly|join(', ') if lz.artykuly else '-' }}</td>
                                 <td>{{ lz.plan_szt }} szt.</td>
                                 <td><b style="color: {{ '#15803d' if lz.stan_magazyn > 0 else '#64748b' }};">{{ lz.stan_magazyn }} szt.</b></td>
@@ -3279,30 +3151,13 @@ KONCOWKI_TEMPLATE = """
                 <h4>📦 Szczegółowy wykaz partii luzu na magazynie ({{ stany_luzow_rows|length }})</h4>
                 <div style="max-height: 320px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1;">
                     <table class="progress-table" style="margin-top: 0;">
-                        <thead>
-                            <tr>
-                                <th>Indeks luzu</th>
-                                <th>Nazwa</th>
-                                <th>Klient</th>
-                                <th>Ilość</th>
-                                <th>Data przydatności</th>
-                                <th>Nr partii</th>
-                                <th>Uwagi</th>
-                                <th>Dodał</th>
-                                <th>Akcja</th>
-                            </tr>
-                        </thead>
+                        <thead><tr><th>Indeks luzu</th><th>Nazwa</th><th>Klient</th><th>Ilość</th><th>Data przydatności</th><th>Nr partii</th><th>Uwagi</th><th>Dodał</th><th>Akcja</th></tr></thead>
                         <tbody>
                             {% for st in stany_luzow_rows %}
                             <tr>
-                                <td><b>{{ st.indeks_luzu }}</b></td>
-                                <td>{{ st.nazwa_luzu or '-' }}</td>
-                                <td>{{ st.odbiorca or '-' }}</td>
-                                <td><b>{{ st.ilosc }}</b> szt.</td>
-                                <td>{{ st.data_przyjecia }}</td>
-                                <td><b>{{ st.partia }}</b></td>
-                                <td>{{ st.uwagi or '-' }}</td>
-                                <td>{{ st.updated_by }}</td>
+                                <td><b>{{ st.indeks_luzu }}</b></td><td>{{ st.nazwa_luzu or '-' }}</td><td>{{ st.odbiorca or '-' }}</td>
+                                <td><b>{{ st.ilosc }}</b> szt.</td><td>{{ st.data_przyjecia }}</td><td><b>{{ st.partia }}</b></td>
+                                <td>{{ st.uwagi or '-' }}</td><td>{{ st.updated_by }}</td>
                                 <td><a href="/usun-stan-luzu/{{ st.id }}?wybrana_data_planu={{ wybrana_data_planu }}" style="color: red; text-decoration: none;">{{ t.usun }}</a></td>
                             </tr>
                             {% else %}
@@ -3317,43 +3172,24 @@ KONCOWKI_TEMPLATE = """
                 <h3 style="margin-top: 0; color: #333;">📊 {{ t.postep_tytul }}</h3>
                 <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 15px; margin-bottom: 20px; flex-wrap: wrap;">
                     <form method="GET" action="/" style="flex: 1; max-width: 300px; margin: 0;">
-                        <input type="hidden" name="linia" value="progress">
-                        <label><b>{{ t.wybierz_dzien_prog }}</b></label>
-                        <select name="wybrana_data_progress" onchange="this.form.submit()">
-                            {% for data_d in dostepne_daty_wpisow_lub_planu %}
-                                <option value="{{ data_d }}" {{ 'selected' if data_d == wybrana_data_progress else '' }}>📅 {{ data_d }}</option>
-                            {% endfor %}
-                        </select>
+                        <input type="hidden" name="linia" value="progress"><label><b>{{ t.wybierz_dzien_prog }}</b></label>
+                        <select name="wybrana_data_progress" onchange="this.form.submit()">{% for data_d in dostepne_daty_wpisow_lub_planu %}<option value="{{ data_d }}" {{ 'selected' if data_d == wybrana_data_progress else '' }}>📅 {{ data_d }}</option>{% endfor %}</select>
                     </form>
-                    <div>
-                        <button type="button" onclick="window.print()" style="background: #007bff; width: auto; padding: 10px 18px; margin: 0; font-size: 13px;">🖨️ PDF / Print</button>
-                    </div>
+                    <div><button type="button" onclick="window.print()" style="background: #007bff; width: auto; padding: 10px 18px; margin: 0; font-size: 13px;">🖨️ PDF / Print</button></div>
                 </div>
-
                 <div style="background: white; padding: 20px; border-radius: 8px; margin-bottom: 25px; border: 2px solid #28a745; box-shadow: 0 2px 6px rgba(0,0,0,0.05);">
                     <div style="font-size: 16px; font-weight: bold; margin-bottom: 10px; color: #155724; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
                         <span>🚀 {{ t.podsumowanie_dnia }} ({{ wybrana_data_progress }})</span>
                         <span>{{ t.realizacja_podstawowa }} <b>{{ procent_podstawowy_prog }}%</b> | {{ t.realizacja_z_nadwyzka }} <b>{{ procent_calkowity_prog }}%</b></span>
                     </div>
-
-                    <div style="margin-bottom: 6px; font-size: 12px; color: #004085; font-weight: bold;">
-                        {{ t.realizacja_podstawowa }} {{ suma_wkladu_plan_prog }} / {{ suma_planu_calkowita_prog }} szt. ({{ procent_podstawowy_prog }}%)
-                    </div>
+                    <div style="margin-bottom: 6px; font-size: 12px; color: #004085; font-weight: bold;">{{ t.realizacja_podstawowa }} {{ suma_wkladu_plan_prog }} / {{ suma_planu_calkowita_prog }} szt. ({{ procent_podstawowy_prog }}%)</div>
                     <div style="background: #e9ecef; border-radius: 8px; height: 22px; overflow: hidden; border: 1px solid #ced4da; margin-bottom: 12px;">
-                        <div style="background: {{ '#28a745' if procent_podstawowy_prog >= 100 else '#007bff' }}; width: {{ [procent_podstawowy_prog, 100] | min }}%; height: 100%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-size: 12px;">
-                            {{ procent_podstawowy_prog }}%
-                        </div>
+                        <div style="background: {{ '#28a745' if procent_podstawowy_prog >= 100 else '#007bff' }}; width: {{ [procent_podstawowy_prog, 100] | min }}%; height: 100%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-size: 12px;">{{ procent_podstawowy_prog }}%</div>
                     </div>
-
-                    <div style="margin-bottom: 6px; font-size: 12px; color: #155724; font-weight: bold;">
-                        {{ t.realizacja_z_nadwyzka }} {{ suma_wykonana_calkowita_prog }} / {{ suma_planu_calkowita_prog }} szt. ({{ procent_calkowity_prog }}%)
-                    </div>
+                    <div style="margin-bottom: 6px; font-size: 12px; color: #155724; font-weight: bold;">{{ t.realizacja_z_nadwyzka }} {{ suma_wykonana_calkowita_prog }} / {{ suma_planu_calkowita_prog }} szt. ({{ procent_calkowity_prog }}%)</div>
                     <div style="background: #e9ecef; border-radius: 8px; height: 22px; overflow: hidden; border: 1px solid #ced4da; margin-bottom: 12px;">
-                        <div style="background: {{ '#16a34a' if procent_calkowity_prog >= 100 else '#17a2b8' }}; width: {{ [procent_calkowity_prog, 100] | min }}%; height: 100%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-size: 12px;">
-                            {{ procent_calkowity_prog }}%
-                        </div>
+                        <div style="background: {{ '#16a34a' if procent_calkowity_prog >= 100 else '#17a2b8' }}; width: {{ [procent_calkowity_prog, 100] | min }}%; height: 100%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-size: 12px;">{{ procent_calkowity_prog }}%</div>
                     </div>
-
                     <div style="font-size: 14px; color: #333; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
                         <span>📋 {{ t.do_zrobienia }} <b>{{ suma_planu_calkowita_prog }} szt.</b></span>
                         <span>✅ {{ t.wykonano }} <b>{{ suma_wykonana_calkowita_prog }} szt.</b></span>
@@ -3389,23 +3225,10 @@ KONCOWKI_TEMPLATE = """
                                 {% set procent = (wykonane / plan_val * 100) | round | int if plan_val > 0 else 0 %}
                                 {% set prod_info = produkty_baza.get(kod, {}) %}
                                 <tr data-kod="{{ kod }}" data-nazwa="{{ prod_info.get('nazwa', 'Nieznany') }}" data-odbiorca="{{ prod_info.get('odbiorca', '-') }}" data-plan="{{ plan_val }}" data-z1="{{ wyk_z1 }}" data-z2="{{ wyk_z2 }}" data-wykonano="{{ wykonane }}" data-pozostalo="{{ left_amt }}" data-nadwyzka="{{ nadwyzka_amt }}" data-procent="{{ procent }}%">
-                                    <td><b>{{ kod }}</b></td>
-                                    <td>{{ prod_info.get('nazwa', 'Nieznany') }}</td>
-                                    <td>{{ prod_info.get('odbiorca', '-') }}</td>
-                                    <td>{{ plan_val }} szt.</td>
-                                    <td><b>{{ wyk_z1 }}</b> szt.</td>
-                                    <td><b>{{ wyk_z2 }}</b> szt.</td>
-                                    <td><b>{{ wykonane }}</b> szt.</td>
-                                    <td><b style="color: #dc3545;">{{ left_amt }}</b> szt.</td>
-                                    <td><b style="color: #16a34a;">{{ nadwyzka_amt }}</b> szt.</td>
-                                    <td>
-                                        <div style="display: flex; align-items: center; gap: 8px;">
-                                            <span><b>{{ procent }}%</b></span>
-                                            <div style="background: #e9ecef; border-radius: 4px; height: 10px; flex: 1; overflow: hidden; border: 1px solid #ced4da;">
-                                                <div style="background: {{ '#28a745' if procent >= 100 else '#007bff' }}; width: {{ [procent, 100] | min }}%; height: 100%;"></div>
-                                            </div>
-                                        </div>
-                                    </td>
+                                    <td><b>{{ kod }}</b></td><td>{{ prod_info.get('nazwa', 'Nieznany') }}</td><td>{{ prod_info.get('odbiorca', '-') }}</td>
+                                    <td>{{ plan_val }} szt.</td><td><b>{{ wyk_z1 }}</b> szt.</td><td><b>{{ wyk_z2 }}</b> szt.</td><td><b>{{ wykonane }}</b> szt.</td>
+                                    <td><b style="color: #dc3545;">{{ left_amt }}</b> szt.</td><td><b style="color: #16a34a;">{{ nadwyzka_amt }}</b> szt.</td>
+                                    <td><div style="display: flex; align-items: center; gap: 8px;"><span><b>{{ procent }}%</b></span><div style="background: #e9ecef; border-radius: 4px; height: 10px; flex: 1; overflow: hidden; border: 1px solid #ced4da;"><div style="background: {{ '#28a745' if procent >= 100 else '#007bff' }}; width: {{ [procent, 100] | min }}%; height: 100%;"></div></div></div></td>
                                 </tr>
                             {% else %}
                                 <tr><td colspan="10" style="text-align: center; color: #777; padding: 20px;">{{ t.brak_planu_dzis }}</td></tr>
@@ -3418,19 +3241,13 @@ KONCOWKI_TEMPLATE = """
             <div class="wydajnosc-section">
                 <h3 style="margin-top: 0; color: #5a32a3;">⏱️ {{ t.raport_wyd_tytul }}</h3>
                 <p style="font-size: 13px; color: #555;">{{ t.raport_wyd_opis }}</p>
-
                 <form method="GET" action="/" style="margin-bottom: 20px; display: flex; gap: 10px; align-items: flex-end;">
                     <input type="hidden" name="linia" value="wydajnosc">
                     <div style="flex: 1; max-width: 300px;">
                         <label><b>{{ t.data_raportu_hist }}</b></label>
-                        <select name="wybrana_data_wydajnosc" onchange="this.form.submit()">
-                            {% for data_d in dostepne_daty_wpisow %}
-                                <option value="{{ data_d }}" {{ 'selected' if data_d == wybrana_data_wydajnosc else '' }}>📅 {{ data_d }}</option>
-                            {% endfor %}
-                        </select>
+                        <select name="wybrana_data_wydajnosc" onchange="this.form.submit()">{% for data_d in dostepne_daty_wpisow %}<option value="{{ data_d }}" {{ 'selected' if data_d == wybrana_data_wydajnosc else '' }}>📅 {{ data_d }}</option>{% endfor %}</select>
                     </div>
                 </form>
-
                 <div class="wyd-layout">
                     <div class="wyd-table-col">
                         <table class="progress-table" id="wydajnoscTable" style="margin-top: 0;">
@@ -3446,31 +3263,19 @@ KONCOWKI_TEMPLATE = """
                             <tbody id="wydajnoscTableBody">
                                 {% for stat in statystyki_wydajnosci_lista %}
                                 <tr data-linia="{{ t.linia_prefix }} {{ stat.linia }}" data-zmiana="{{ t.th_zmiana }} {{ stat.zmiana }}" data-sztuki="{{ stat.suma_sztuk }}" data-czas="{{ stat.czas_godz }}" data-wyd="{{ stat.sztuk_na_godzine }}">
-                                    <td><b>{{ t.linia_prefix }} {{ stat.linia }}</b></td>
-                                    <td>{{ t.th_zmiana }} {{ stat.zmiana }}</td>
-                                    <td><b>{{ stat.suma_sztuk }} szt.</b></td>
-                                    <td>{{ stat.czas_godz }} h</td>
+                                    <td><b>{{ t.linia_prefix }} {{ stat.linia }}</b></td><td>{{ t.th_zmiana }} {{ stat.zmiana }}</td>
+                                    <td><b>{{ stat.suma_sztuk }} szt.</b></td><td>{{ stat.czas_godz }} h</td>
                                     <td><b style="color: #6f42c1; font-size: 15px;">{{ stat.sztuk_na_godzine }} szt/h</b></td>
                                 </tr>
                                 {% endfor %}
                             </tbody>
                         </table>
                     </div>
-
                     <div class="wyd-side-summary">
                         <h4 style="margin-top: 0; color: #5a32a3; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">📌 {{ t.podsumowanie_dnia.split()[0] }}</h4>
-                        <div class="wyd-stat-row">
-                            <div style="font-size: 12px; color: #555;">{{ t.laczna_suma_wypr }}</div>
-                            <div id="wydSumaSztuk" style="font-size: 20px; font-weight: bold; color: #28a745; margin-top: 2px;">0 szt.</div>
-                        </div>
-                        <div class="wyd-stat-row">
-                            <div style="font-size: 12px; color: #555;">{{ t.laczny_czas }}</div>
-                            <div id="wydSumaCzas" style="font-size: 15px; font-weight: bold; color: #333; margin-top: 2px;">0.00 h</div>
-                        </div>
-                        <div class="wyd-stat-row">
-                            <div style="font-size: 12px; color: #555;">{{ t.srednia_wyd }}</div>
-                            <div id="wydSrednia" style="font-size: 16px; font-weight: bold; color: #6f42c1; margin-top: 2px;">0.0 szt/h</div>
-                        </div>
+                        <div class="wyd-stat-row"><div style="font-size: 12px; color: #555;">{{ t.laczna_suma_wypr }}</div><div id="wydSumaSztuk" style="font-size: 20px; font-weight: bold; color: #28a745; margin-top: 2px;">0 szt.</div></div>
+                        <div class="wyd-stat-row"><div style="font-size: 12px; color: #555;">{{ t.laczny_czas }}</div><div id="wydSumaCzas" style="font-size: 15px; font-weight: bold; color: #333; margin-top: 2px;">0.00 h</div></div>
+                        <div class="wyd-stat-row"><div style="font-size: 12px; color: #555;">{{ t.srednia_wyd }}</div><div id="wydSrednia" style="font-size: 16px; font-weight: bold; color: #6f42c1; margin-top: 2px;">0.0 szt/h</div></div>
                     </div>
                 </div>
             </div>
@@ -3482,7 +3287,6 @@ KONCOWKI_TEMPLATE = """
                     <form action="/generate" method="GET">
                         <label><b>{{ t.data_raportu_hist }}</b></label>
                         <input type="date" name="data" value="{{ wybrana_data }}" style="margin-bottom: 15px; max-width: 280px;" required>
-
                         <label><b>{{ t.raporty_tab }}:</b></label>
                         <select name="typ_raportu" style="margin-bottom: 20px;">
                             <optgroup label="{{ t.mod_koncowki_nazwa }}">
@@ -3497,7 +3301,6 @@ KONCOWKI_TEMPLATE = """
                                 <option value="monitoring_linie_pracownicy">👥 {{ t.mod_produkcja_nazwa }}</option>
                             </optgroup>
                         </select>
-
                         <button type="submit" style="background: #fd7e14; color: white;">📥 XLSX</button>
                     </form>
                 </div>
@@ -3505,16 +3308,12 @@ KONCOWKI_TEMPLATE = """
         {% elif linia == 'db_art' and 'db_art' in dostep %}
             <div class="db-section">
                 <h3 style="margin-top: 0; color: #856404;">📦 {{ t.zarzadzanie_art }}</h3>
-
                 {% if role == 'admin' %}
                 <form action="/import-artykuly-excel" method="POST" style="margin-bottom: 15px; background: #fef9c3; padding: 12px 15px; border-radius: 6px; border: 1px solid #facc15; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-                    <div style="font-size: 13px; color: #713f12;">
-                        <b>📥 Import z pliku Excel:</b> <code>zestawienie do planu.xlsx</code> (uzupełni EAN, klienta, nazwę luzu, indeks luzu, wyrób gotowy, etykiety, folie i MHD MAX).
-                    </div>
+                    <div style="font-size: 13px; color: #713f12;"><b>📥 Import z pliku Excel:</b> <code>zestawienie do planu.xlsx</code> (uzupełni EAN, klienta, nazwę luzu, indeks luzu, wyrób gotowy, etykiety, folie i MHD MAX).</div>
                     <button type="submit" style="width: auto; margin-top: 0; padding: 8px 16px; font-size: 13px; background: #ca8a04; color: white;">📥 Importuj z Excela</button>
                 </form>
                 {% endif %}
-
                 <form id="artykulForm" action="/dodaj-artykul" method="POST" style="margin-bottom: 25px; background: white; padding: 15px; border-radius: 6px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 10px; flex-wrap: wrap;">
                         <span id="editArtBadge" style="display: none; background: #0284c7; color: white; padding: 3px 10px; border-radius: 5px; font-size: 12px; font-weight: bold;"></span>
@@ -3537,65 +3336,24 @@ KONCOWKI_TEMPLATE = """
                         <div><label>OFOL 1 / OFOL 2:</label><input type="text" name="ofol_1" placeholder="OFOL 1"><input type="text" name="ofol_2" placeholder="OFOL 2" style="margin-top: 4px;"></div>
                     </div>
                     <div class="row" style="margin-top: 8px;">
-                        <div>
-                            <label>Źródło partii — Etykieta GÓRNA / OKUB (do rozchodu):</label>
-                            <select name="partia_gora_zrodlo">
-                                <option value="oety_1">OETY 1</option>
-                                <option value="oety_2">OETY 2</option>
-                                <option value="okub">OKUB</option>
-                                <option value="oban_okan">OBAN/OKAN</option>
-                                <option value="ofol_1">OFOL 1</option>
-                                <option value="ofol_2">OFOL 2</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label>Źródło partii — Etykieta DOLNA (do rozchodu):</label>
-                            <select name="partia_dol_zrodlo">
-                                <option value="oety_2">OETY 2</option>
-                                <option value="oety_1">OETY 1</option>
-                                <option value="oban_okan">OBAN/OKAN</option>
-                                <option value="okub">OKUB</option>
-                                <option value="ofol_1">OFOL 1</option>
-                                <option value="ofol_2">OFOL 2</option>
-                            </select>
-                        </div>
+                        <div><label>Źródło partii — Etykieta GÓRNA / OKUB (do rozchodu):</label><select name="partia_gora_zrodlo"><option value="oety_1">OETY 1</option><option value="oety_2">OETY 2</option><option value="okub">OKUB</option><option value="oban_okan">OBAN/OKAN</option><option value="ofol_1">OFOL 1</option><option value="ofol_2">OFOL 2</option></select></div>
+                        <div><label>Źródło partii — Etykieta DOLNA (do rozchodu):</label><select name="partia_dol_zrodlo"><option value="oety_2">OETY 2</option><option value="oety_1">OETY 1</option><option value="oban_okan">OBAN/OKAN</option><option value="okub">OKUB</option><option value="ofol_1">OFOL 1</option><option value="ofol_2">OFOL 2</option></select></div>
                     </div>
                     <button type="submit" style="background: #ffc107; color: #000; margin-top: 12px;">{{ t.dodaj_art_btn }}</button>
                 </form>
                 <h4>{{ t.istniejace_art }} ({{ produkty_baza|length }})</h4>
                 <div style="max-height: 420px; overflow-y: auto; background: white; border-radius: 6px;">
                     <table>
-                        <tr>
-                            <th>{{ t.kol_kod }}</th>
-                            <th>{{ t.kol_nazwa }}</th>
-                            <th>{{ t.kol_odbiorca }}</th>
-                            <th>Luz / WG</th>
-                            <th>Etykiety / Folie</th>
-                            <th>Partie z</th>
-                            <th>MHD</th>
-                            <th>{{ t.kol_akcja }}</th>
-                        </tr>
+                        <tr><th>{{ t.kol_kod }}</th><th>{{ t.kol_nazwa }}</th><th>{{ t.kol_odbiorca }}</th><th>Luz / WG</th><th>Etykiety / Folie</th><th>Partie z</th><th>MHD</th><th>{{ t.kol_akcja }}</th></tr>
                         {% for kod in posortowane_kody %}
                         {% set info = produkty_baza[kod] %}
                         <tr>
-                            <td><b>{{ kod }}</b></td>
-                            <td>{{ info.nazwa }}</td>
-                            <td>{{ info.odbiorca }}</td>
-                            <td style="font-size: 11.5px;">
-                                {% if info.indeks_luzu %}<div>Luz: {{ info.indeks_luzu }}</div>{% endif %}
-                                {% if info.indeks_wg %}<div>WG: {{ info.indeks_wg }}</div>{% endif %}
-                            </td>
-                            <td style="font-size: 11.5px;">
-                                {% if info.oety_1 or info.oety_2 %}<div>OETY: {{ [info.oety_1, info.oety_2] | select | join(' / ') }}</div>{% endif %}
-                                {% if info.okub or info.oban_okan %}<div>OKUB/OBAN: {{ [info.okub, info.oban_okan] | select | join(' / ') }}</div>{% endif %}
-                                {% if info.ofol_1 or info.ofol_2 %}<div>OFOL: {{ [info.ofol_1, info.ofol_2] | select | join(' / ') }}</div>{% endif %}
-                            </td>
+                            <td><b>{{ kod }}</b></td><td>{{ info.nazwa }}</td><td>{{ info.odbiorca }}</td>
+                            <td style="font-size: 11.5px;">{% if info.indeks_luzu %}<div>Luz: {{ info.indeks_luzu }}</div>{% endif %}{% if info.indeks_wg %}<div>WG: {{ info.indeks_wg }}</div>{% endif %}</td>
+                            <td style="font-size: 11.5px;">{% if info.oety_1 or info.oety_2 %}<div>OETY: {{ [info.oety_1, info.oety_2] | select | join(' / ') }}</div>{% endif %}{% if info.okub or info.oban_okan %}<div>OKUB/OBAN: {{ [info.okub, info.oban_okan] | select | join(' / ') }}</div>{% endif %}{% if info.ofol_1 or info.ofol_2 %}<div>OFOL: {{ [info.ofol_1, info.ofol_2] | select | join(' / ') }}</div>{% endif %}</td>
                             <td style="font-size: 11.5px;">G: {{ info.partia_gora_zrodlo }}<br>D: {{ info.partia_dol_zrodlo }}</td>
                             <td>{{ info.mhd_max if info.mhd_max else '-' }}</td>
-                            <td>
-                                <a href="javascript:void(0)" onclick="wypelnijFormularzEdycji('{{ kod }}')" style="color: #0284c7; text-decoration: none; font-weight: bold; margin-right: 6px;">{{ t.edytuj }}</a>
-                                <a href="/usun-artykul/{{ kod }}" style="color: red; text-decoration: none;">{{ t.usun }}</a>
-                            </td>
+                            <td><a href="javascript:void(0)" onclick="wypelnijFormularzEdycji('{{ kod }}')" style="color: #0284c7; text-decoration: none; font-weight: bold; margin-right: 6px;">{{ t.edytuj }}</a><a href="/usun-artykul/{{ kod }}" style="color: red; text-decoration: none;">{{ t.usun }}</a></td>
                         </tr>
                         {% endfor %}
                     </table>
@@ -3610,13 +3368,7 @@ KONCOWKI_TEMPLATE = """
                         <div><label>{{ t.login }}</label><input type="text" name="username" placeholder="np. anna" required></div>
                         <div><label>{{ t.haslo }}</label><input type="password" name="password" placeholder="hasło (zostaw puste przy edycji)" required></div>
                         <div><label>{{ t.imie_nazwisko }}</label><input type="text" name="pelna_nazwa" placeholder="np. Anna Nowak" required></div>
-                        <div>
-                            <label>{{ t.rola }}</label>
-                            <select name="rola">
-                                <option value="operator">operator</option>
-                                <option value="admin">admin</option>
-                            </select>
-                        </div>
+                        <div><label>{{ t.rola }}</label><select name="rola"><option value="operator">operator</option><option value="admin">admin</option></select></div>
                     </div>
                     <label>{{ t.uprawnienia_lbl }}</label>
                     <div style="display: flex; gap: 15px; margin-top: 5px; flex-wrap: wrap; font-size: 13px;">
@@ -3644,17 +3396,10 @@ KONCOWKI_TEMPLATE = """
                         <tr><th>{{ t.login }}</th><th>{{ t.imie_nazwisko }}</th><th>{{ t.rola }}</th><th>{{ t.uprawnienia_lbl.split()[0] }}</th><th>{{ t.kol_akcja }}</th></tr>
                         {% for usr, info in uzytkownicy_baza.items() %}
                         <tr>
-                            <td><b>{{ usr }}</b></td>
-                            <td>{{ info.pelna_nazwa }}</td>
-                            <td>{{ info.rola }}</td>
-                            <td>{{ info.dostep | join(', ') }}</td>
+                            <td><b>{{ usr }}</b></td><td>{{ info.pelna_nazwa }}</td><td>{{ info.rola }}</td><td>{{ info.dostep | join(', ') }}</td>
                             <td>
                                 <a href="javascript:void(0)" onclick='wypelnijFormularzUzytkownika({{ usr|tojson }}, {{ info.pelna_nazwa|tojson }}, {{ info.rola|tojson }}, {{ info.dostep|tojson }})' style="color:#0284c7;font-weight:bold;margin-right:8px;">{{ t.edytuj }}</a>
-                                {% if usr != 'admin' %}
-                                    <a href="/admin/usun-uzytkownika/{{ usr }}" style="color: red; text-decoration: none;">{{ t.usun }}</a>
-                                {% else %}
-                                    <i>{{ t.systemowy }}</i>
-                                {% endif %}
+                                {% if usr != 'admin' %}<a href="/admin/usun-uzytkownika/{{ usr }}" style="color: red; text-decoration: none;">{{ t.usun }}</a>{% else %}<i>{{ t.systemowy }}</i>{% endif %}
                             </td>
                         </tr>
                         {% endfor %}
@@ -3666,36 +3411,13 @@ KONCOWKI_TEMPLATE = """
             <div class="line-plan-banner">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
                     <b>📋 Informacja z produkcji — {{ t.linia_prefix }} {{ linia }} ({{ linia_plan_aktywny.dataPlanu }})</b>
-                    {% if linia_plan_aktywny.opakowaniaOk %}
-                        <span class="pack-ok-pill">✅ Zapas opakowań na produkcji OK</span>
-                    {% else %}
-                        <span class="pack-need-pill">🚚 Uwaga: trzeba dostarczyć opakowania!</span>
-                    {% endif %}
+                    {% if linia_plan_aktywny.opakowaniaOk %}<span class="pack-ok-pill">✅ Zapas opakowań na produkcji OK</span>{% else %}<span class="pack-need-pill">🚚 Uwaga: trzeba dostarczyć opakowania!</span>{% endif %}
                 </div>
                 {% if linia_plan_aktywny.aktualny %}
-                    <div style="margin-bottom: 4px;">
-                        <b>Produkujemy teraz:</b> <b>{{ linia_plan_aktywny.aktualny.kod }}</b> - {{ linia_plan_aktywny.aktualny.nazwa }}
-                        (Plan: <b>{{ linia_plan_aktywny.aktualny.plan_szt }}</b> szt., {{ t.wykonano }} <b>{{ linia_plan_aktywny.aktualny.wykonane_szt }}</b> szt.)
-                        {% if linia_plan_aktywny.aktualny.okub_oban or linia_plan_aktywny.aktualny.ofol or linia_plan_aktywny.aktualny.oety %}
-                            <span style="color: #334155;"> • Materiały:
-                                {% if linia_plan_aktywny.aktualny.okub_oban %}OKUB/OBAN: <b>{{ linia_plan_aktywny.aktualny.okub_oban }}</b>{% endif %}
-                                {% if linia_plan_aktywny.aktualny.ofol %} • OFOL: <b>{{ linia_plan_aktywny.aktualny.ofol }}</b>{% endif %}
-                                {% if linia_plan_aktywny.aktualny.oety %} • OETY: <b>{{ linia_plan_aktywny.aktualny.oety }}</b>{% endif %}
-                            </span>
-                        {% endif %}
-                    </div>
+                    <div style="margin-bottom: 4px;"><b>Produkujemy teraz:</b> <b>{{ linia_plan_aktywny.aktualny.kod }}</b> - {{ linia_plan_aktywny.aktualny.nazwa }} (Plan: <b>{{ linia_plan_aktywny.aktualny.plan_szt }}</b> szt., {{ t.wykonano }} <b>{{ linia_plan_aktywny.aktualny.wykonane_szt }}</b> szt.)</div>
                 {% endif %}
                 {% if linia_plan_aktywny.nastepny %}
-                    <div style="margin-bottom: 4px;">
-                        <b>Następne w kolejce:</b> <b>{{ linia_plan_aktywny.nastepny.kod }}</b> - {{ linia_plan_aktywny.nastepny.nazwa }}
-                        (Plan: <b>{{ linia_plan_aktywny.nastepny.plan_szt }}</b> szt.)
-                        {% if linia_plan_aktywny.nastepny.okub_oban or linia_plan_aktywny.nastepny.ofol %}
-                            <span style="color: #334155;"> • Materiały:
-                                {% if linia_plan_aktywny.nastepny.okub_oban %}OKUB/OBAN: <b>{{ linia_plan_aktywny.nastepny.okub_oban }}</b>{% endif %}
-                                {% if linia_plan_aktywny.nastepny.ofol %} • OFOL: <b>{{ linia_plan_aktywny.nastepny.ofol }}</b>{% endif %}
-                            </span>
-                        {% endif %}
-                    </div>
+                    <div style="margin-bottom: 4px;"><b>Następne w kolejce:</b> <b>{{ linia_plan_aktywny.nastepny.kod }}</b> - {{ linia_plan_aktywny.nastepny.nazwa }} (Plan: <b>{{ linia_plan_aktywny.nastepny.plan_szt }}</b> szt.)</div>
                 {% endif %}
                 {% if linia_plan_aktywny.uwagaOpakowania %}
                     <div style="font-size: 12px; color: #0369a1;"><b>Uwaga do opakowań:</b> {{ linia_plan_aktywny.uwagaOpakowania }}</div>
@@ -3708,43 +3430,29 @@ KONCOWKI_TEMPLATE = """
                 <div class="row">
                     <div>
                         <label>{{ t.data_prod }}</label>
-                        {% if role == 'admin' %}
-                            <input type="date" id="dataProdInput" name="data" value="{{ wybrana_data }}" required onchange="aktualizujDane(true)">
-                        {% else %}
-                            <input type="date" id="dataProdInput" name="data" value="{{ dzis }}" readonly style="background: #e9ecef;">
-                        {% endif %}
+                        {% if role == 'admin' %}<input type="date" id="dataProdInput" name="data" value="{{ wybrana_data }}" required onchange="aktualizujDane(true)">{% else %}<input type="date" id="dataProdInput" name="data" value="{{ dzis }}" readonly style="background: #e9ecef;">{% endif %}
                     </div>
                     <div>
                         <label>{{ t.kod_art }}</label>
                         <select id="kodSelect" name="kod" onchange="aktualizujDane(true)" required>
                             <option value="">{{ t.wybierz_kod }}</option>
-                            {% for kod in posortowane_kody %}
-                                {% set info = produkty_baza[kod] %}
-                                <option value="{{ kod }}">{{ kod }} - {{ info.nazwa }} ({{ info.odbiorca }})</option>
-                            {% endfor %}
+                            {% for kod in posortowane_kody %}{% set info = produkty_baza[kod] %}<option value="{{ kod }}">{{ kod }} - {{ info.nazwa }} ({{ info.odbiorca }})</option>{% endfor %}
                         </select>
                     </div>
-                    <div>
-                        <label>{{ t.ilosc_szt }}</label>
-                        <input type="number" name="ilosc" min="1" placeholder="{{ t.ph_ilosc }}">
-                    </div>
+                    <div><label>{{ t.ilosc_szt }}</label><input type="number" name="ilosc" min="1" placeholder="{{ t.ph_ilosc }}"></div>
                 </div>
-
                 <div id="planInfoBox" class="plan-info-box"></div>
-
                 <div class="row">
                     <div style="flex: 2;"><label>{{ t.nazwa_ind }}</label><input type="text" id="nazwaInput" name="nazwa" required readonly style="background: #e9ecef;"></div>
                     <div style="flex: 2;"><label>{{ t.odbiorca }}</label><input type="text" id="odbiorcaInput" name="odbiorca" required readonly style="background: #e9ecef;"></div>
                     <div style="flex: 1;"><label>{{ t.data_przyd }}</label><input type="date" name="data_przyd" min="{{ min_data }}" required></div>
                 </div>
-
                 <div class="row">
                     <div><label>{{ t.nr_partii }}</label><input type="text" name="partia_prod" value="{{ domyslna_partia }}" required></div>
                     <div><label>{{ t.ety_gora }}</label><input type="text" name="etykieta_gora" placeholder="{{ t.ph_etygora }}" required></div>
                     <div><label>{{ t.ety_dol }}</label><input type="text" name="etykieta_dol" placeholder="{{ t.ph_etydol }}" required></div>
                     <div><label>{{ t.operator }}</label><input type="text" name="operator" value="{{ pelna_nazwa }}" readonly style="background: #e9ecef; font-weight: bold;"></div>
                 </div>
-
                 <div style="background: #e8f4fd; padding: 15px; border-radius: 6px; margin-top: 15px; border: 1px solid #b8daff;">
                     <label style="margin-top:0; color: #004085; font-size: 14px;">🛡️ {{ t.bhp_tytul }}</label>
                     <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
@@ -3752,12 +3460,8 @@ KONCOWKI_TEMPLATE = """
                         <label style="font-weight: normal; display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" name="potwierdzenie_oczyszczenia" required style="width: auto; margin:0;"><span>{{ t.bhp_2 }}</span></label>
                     </div>
                 </div>
-
                 <div style="background: #f8f9fa; padding: 12px; border-radius: 6px; margin-top: 15px; border: 1px dashed #007bff; display: flex; gap: 15px; align-items: center;">
-                    <div style="flex: 1;">
-                        <label style="margin-top:0; color: #004085;">⏱️ {{ t.czas_pracy_tytul }}</label>
-                        <span style="font-size: 12px; color: #666;">{{ t.czas_opis }}</span>
-                    </div>
+                    <div style="flex: 1;"><label style="margin-top:0; color: #004085;">⏱️ {{ t.czas_pracy_tytul }}</label><span style="font-size: 12px; color: #666;">{{ t.czas_opis }}</span></div>
                     <div style="display: flex; gap: 10px;">
                         <button type="button" onclick="ustawCzas('start')" style="background: #17a2b8; margin-top:0; padding: 8px 15px; font-size: 13px;">▶️ {{ t.start_palety }}</button>
                         <button type="button" onclick="ustawCzas('koniec')" style="background: #6c757d; margin-top:0; padding: 8px 15px; font-size: 13px;">⏹️ {{ t.koniec_palety }}</button>
@@ -3767,7 +3471,6 @@ KONCOWKI_TEMPLATE = """
                     <div><label>{{ t.czas_start_lbl }}</label><input type="time" id="czasStart" name="czas_start" onchange="zapiszSzkic()" required></div>
                     <div><label>{{ t.czas_koniec_lbl }}</label><input type="time" id="czasKoniec" name="czas_koniec" onchange="zapiszSzkic()" required></div>
                 </div>
-
                 <script>
                     function ustawCzas(typ) {
                         const now = new Date();
@@ -3777,12 +3480,10 @@ KONCOWKI_TEMPLATE = """
                         zapiszSzkic();
                     }
                 </script>
-
                 <button type="submit">{{ t.dodaj_btn }}</button>
             </form>
 
             <hr style="margin: 25px 0;">
-
             {% if role == 'admin' %}
                 <h3>📊 {{ t.wybierz_dzien_hist }}</h3>
                 <form method="GET" action="/" style="display: flex; gap: 10px; align-items: flex-end; margin-bottom: 15px;">
@@ -3793,10 +3494,7 @@ KONCOWKI_TEMPLATE = """
 
             <h3>📊 {{ t.realizacja_biez }} {{ t.linia_prefix }} {{ linia }} ({{ wybrana_data }})</h3>
             <table>
-                <tr>
-                    <th>{{ t.tabela_nr }}</th><th>{{ t.kol_kod }}</th><th>{{ t.kol_nazwa }}</th><th>{{ t.tabela_ilosc }}</th>
-                    <th>{{ t.tabela_czas }}</th><th>{{ t.tabela_bhp }}</th><th>{{ t.tabela_szczegoly }}</th><th>{{ t.kol_akcja }}</th>
-                </tr>
+                <tr><th>{{ t.tabela_nr }}</th><th>{{ t.kol_kod }}</th><th>{{ t.kol_nazwa }}</th><th>{{ t.tabela_ilosc }}</th><th>{{ t.tabela_czas }}</th><th>{{ t.tabela_bhp }}</th><th>{{ t.tabela_szczegoly }}</th><th>{{ t.kol_akcja }}</th></tr>
                 {% for wpis in wpisy_dla_linii %}
                 <tr>
                     <td>{{ loop.index }}</td><td>{{ wpis.kod }}</td><td>{{ wpis.nazwa }}</td><td><b>{{ wpis.ilosc }}</b> szt.</td>
@@ -3808,7 +3506,6 @@ KONCOWKI_TEMPLATE = """
                 <tr><td colspan="8" style="text-align: center; color: #777;">{{ t.brak_wpisow }}</td></tr>
                 {% endfor %}
             </table>
-
             <div class="summary-box">{{ t.lacznie }} {{ suma_sztuk }} szt.</div>
         {% else %}
             <div style="text-align: center; padding: 40px; color: #dc3545;"><h3>⚠️ {{ t.brak_dostepu }}</h3></div>
@@ -3818,8 +3515,6 @@ KONCOWKI_TEMPLATE = """
 </body>
 </html>
 """
-
-# --- ZMIANA JĘZYKA, LOGOWANIE I PRZEŁĄCZANIE MODUŁÓW ---
 
 @app.route('/set-lang/<lang_code>')
 def set_lang(lang_code):
@@ -3840,16 +3535,13 @@ def login():
         username = (request.form.get('username') or '').strip()
         password = request.form.get('password') or ''
         modul = request.form.get('modul', 'koncowki')
-
         user_db = UzytkownikModel.query.filter_by(username=username, haslo=password).first()
         if not user_db:
             return render_template_string(LOGIN_TEMPLATE, t=t, lang=lang, wybrany_modul=modul, error="Nieprawidłowy login lub hasło!")
-
         dostep_lista = json.loads(user_db.dostep)
         if not czy_ma_dostep_do_modulu(dostep_lista, user_db.rola, modul):
             nazwa_m = t["mod_produkcja_nazwa"] if modul == "produkcja" else t["mod_koncowki_nazwa"]
             return render_template_string(LOGIN_TEMPLATE, t=t, lang=lang, wybrany_modul=modul, error=f"{t['brak_dostepu']} ({nazwa_m})")
-
         zachowany_lang = session.get('lang', lang)
         session.clear()
         session['lang'] = zachowany_lang
@@ -3858,11 +3550,7 @@ def login():
         session['pelna_nazwa'] = user_db.pelna_nazwa
         session['dostep'] = dostep_lista
         session['modul'] = modul
-
-        if modul == 'produkcja':
-            return redirect(url_for('produkcja_view'))
-        return redirect(url_for('index'))
-
+        return redirect(url_for('produkcja_view' if modul == 'produkcja' else 'index'))
     return render_template_string(LOGIN_TEMPLATE, t=t, lang=lang, wybrany_modul=wybrany_modul, error=None)
 
 @app.route('/przelacz-modul/<modul>')
@@ -3871,16 +3559,13 @@ def przelacz_modul(modul):
         return redirect(url_for('login'))
     if modul not in ['koncowki', 'produkcja']:
         return redirect(url_for('index'))
-
     dostep_lista = session.get('dostep', [])
     rola = session.get('rola')
     if not czy_ma_dostep_do_modulu(dostep_lista, rola, modul):
         return "Brak uprawnień do tego modułu!", 403
-
     session['modul'] = modul
     if modul == 'produkcja':
         return redirect(url_for('produkcja_view'))
-
     target_linia = request.args.get('linia')
     if target_linia:
         session['aktywna_linia'] = target_linia
@@ -3894,94 +3579,63 @@ def logout():
     session['lang'] = zachowany_lang
     return redirect(url_for('login'))
 
-# --- WIDOK MODUŁU PRODUKCYJNEGO (LINIE 1-6 + PRACOWNICY/QR + ADMIN) ---
-
 @app.route('/produkcja')
 def produkcja_view():
     if 'user' not in session:
         return redirect(url_for('login'))
-
     dostep_lista = session.get('dostep', [])
     rola = session.get('rola')
     if not czy_ma_dostep_do_modulu(dostep_lista, rola, 'produkcja'):
         return "Brak uprawnień do Modułu Produkcyjnego!", 403
-
     t, lang = get_lang_dict()
     session['modul'] = 'produkcja'
-    dzis = datetime.now().strftime('%Y-%m-%d')
+    dzis = teraz_pl().strftime('%Y-%m-%d')
     wybrana_data = request.args.get('wybrana_data', dzis) if rola == 'admin' else dzis
-
     pracownicy_rows = PracownikQrModel.query.order_by(PracownikQrModel.kolejnosc.asc(), PracownikQrModel.emp_id.asc()).all()
     employees_dict = {
-        p.emp_id: {
-            "emp_id": p.emp_id,
-            "imie_nazwisko": p.imie_nazwisko,
-            "stanowisko": p.stanowisko or "",
-            "kolejnosc": p.kolejnosc
-        }
+        p.emp_id: {"emp_id": p.emp_id, "imie_nazwisko": p.imie_nazwisko, "stanowisko": p.stanowisko or "", "kolejnosc": p.kolejnosc}
         for p in pracownicy_rows
     }
-
     produkty_baza, _ = pobierz_posortowane_produkty()
-    plan_dzis_rows = PlanModel.query.filter_by(data=dzis).all()
-    plan_dzis_rows_sorted = sorted(plan_dzis_rows, key=lambda x: klucz_sortowania_kodu(x.kod))
-    plan_dzis_lista = []
-    for pl in plan_dzis_rows_sorted:
-        p_inf = produkty_baza.get(pl.kod, {})
-        plan_dzis_lista.append({
-            "kod": pl.kod,
-            "nazwa": p_inf.get("nazwa", "Nieznany"),
-            "odbiorca": p_inf.get("odbiorca", "-"),
-            "plan_szt": int(pl.ilosc),
-            "okub_oban": " / ".join([x for x in [p_inf.get("okub"), p_inf.get("oban_okan")] if x]),
-            "ofol": " / ".join([x for x in [p_inf.get("ofol_1"), p_inf.get("ofol_2")] if x]),
-            "oety": " / ".join([x for x in [p_inf.get("oety_1"), p_inf.get("oety_2")] if x]),
-            "mhd_max": int(p_inf.get("mhd_max") or 0)
-        })
-
+    plan_dzis_rows = sorted(PlanModel.query.filter_by(data=dzis).all(), key=lambda x: klucz_sortowania_kodu(x.kod))
+    plan_dzis_lista = [{
+        "kod": pl.kod,
+        "nazwa": produkty_baza.get(pl.kod, {}).get("nazwa", "Nieznany"),
+        "odbiorca": produkty_baza.get(pl.kod, {}).get("odbiorca", "-"),
+        "plan_szt": int(pl.ilosc),
+        "okub_oban": " / ".join([x for x in [produkty_baza.get(pl.kod, {}).get("okub"), produkty_baza.get(pl.kod, {}).get("oban_okan")] if x]),
+        "ofol": " / ".join([x for x in [produkty_baza.get(pl.kod, {}).get("ofol_1"), produkty_baza.get(pl.kod, {}).get("ofol_2")] if x]),
+        "oety": " / ".join([x for x in [produkty_baza.get(pl.kod, {}).get("oety_1"), produkty_baza.get(pl.kod, {}).get("oety_2")] if x]),
+        "mhd_max": int(produkty_baza.get(pl.kod, {}).get("mhd_max") or 0)
+    } for pl in plan_dzis_rows]
     snapshot = build_monitor_snapshot(wybrana_data)
     uzytkownicy_baza_dict = {
         u.username: {"pelna_nazwa": u.pelna_nazwa, "rola": u.rola, "dostep": json.loads(u.dostep)}
         for u in UzytkownikModel.query.all()
     }
-    can_access_koncowki = czy_ma_dostep_do_modulu(dostep_lista, rola, 'koncowki')
-
     return render_template_string(
-        PRODUKCJA_MODULE_TEMPLATE,
-        t=t,
-        lang=lang,
-        pelna_nazwa=session.get('pelna_nazwa'),
-        role=rola,
-        dostep=dostep_lista,
-        can_access_koncowki=can_access_koncowki,
-        employees_json=json.dumps(employees_dict),
-        initial_snapshot_json=json.dumps(snapshot),
-        plan_dzis_lista=plan_dzis_lista,
-        plan_dzis_lista_json=json.dumps(plan_dzis_lista),
-        plan_data_dzis=dzis,
-        uzytkownicy_baza=uzytkownicy_baza_dict
+        PRODUKCJA_MODULE_TEMPLATE, t=t, lang=lang, pelna_nazwa=session.get('pelna_nazwa'),
+        role=rola, dostep=dostep_lista, can_access_koncowki=czy_ma_dostep_do_modulu(dostep_lista, rola, 'koncowki'),
+        employees_json=json.dumps(employees_dict), initial_snapshot_json=json.dumps(snapshot),
+        plan_dzis_lista=plan_dzis_lista, plan_dzis_lista_json=json.dumps(plan_dzis_lista),
+        plan_data_dzis=dzis, uzytkownicy_baza=uzytkownicy_baza_dict
     )
 
 @app.route('/api/produkcja/linia-plan', methods=['POST'])
 def api_produkcja_linia_plan():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
-
     try:
         payload = request.get_json(silent=True) or {}
         line_id = int(payload.get('lineId', 0))
         if line_id not in [1, 2, 3, 4, 5, 6]:
             return jsonify({"error": "Nieprawidłowy numer linii"}), 400
-
-        now_dt = datetime.now()
-        today_iso = now_dt.strftime('%Y-%m-%d')
-
+        now_dt = teraz_pl()
         st = LiniaPlanStanModel.query.get(line_id)
         if not st:
             st = LiniaPlanStanModel(linia_id=line_id)
             db.session.add(st)
-
-        st.data_planu = (payload.get('dataPlanu') or today_iso).strip()
+        st.data_planu = (payload.get('dataPlanu') or now_dt.strftime('%Y-%m-%d')).strip()
         st.aktualny_kod = (payload.get('aktualnyKod') or '').strip()
         st.nastepny_kod = (payload.get('nastepnyKod') or '').strip()
         st.opakowania_ok = bool(payload.get('opakowaniaOk', True))
@@ -3989,12 +3643,8 @@ def api_produkcja_linia_plan():
         st.wezwanie_opakowan_aktywne = (not st.opakowania_ok) or bool(st.uwaga_opakowania)
         st.updated_by = session.get('user') or '-'
         st.updated_at = now_dt.isoformat()
-
         db.session.commit()
-        return jsonify({
-            "ok": True,
-            "linePlan": pobierz_linie_plan_info(st.data_planu)
-        })
+        return jsonify({"ok": True, "linePlan": pobierz_linie_plan_info(st.data_planu)})
     except Exception as e:
         db.session.rollback()
         return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
@@ -4008,7 +3658,7 @@ def potwierdz_wezwanie_opakowan(line_id):
         if st:
             st.wezwanie_opakowan_aktywne = False
             st.updated_by = session.get('user') or '-'
-            st.updated_at = datetime.now().isoformat()
+            st.updated_at = teraz_pl().isoformat()
             db.session.commit()
     dp = (request.form.get('data_planu') or '').strip()
     return redirect(url_for('index', linia='magazyn_opak', wybrana_data_planu=dp))
@@ -4017,7 +3667,7 @@ def potwierdz_wezwanie_opakowan(line_id):
 def api_produkcja_snapshot():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
-    dzis = datetime.now().strftime('%Y-%m-%d')
+    dzis = teraz_pl().strftime('%Y-%m-%d')
     wybrana_data = request.args.get('data', dzis) if session.get('rola') == 'admin' else dzis
     return jsonify(build_monitor_snapshot(wybrana_data))
 
@@ -4025,25 +3675,19 @@ def api_produkcja_snapshot():
 def api_produkcja_linia_akcja():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
-
     try:
         login_uzytkownika = session.get('user') or '-'
         payload = request.get_json(silent=True) or {}
         line_id = int(payload.get('lineId', 0))
         action = payload.get('action')
         reason = (payload.get('reason') or '').strip()
-
         if line_id not in [1, 2, 3, 4, 5, 6]:
             return jsonify({"error": "Nieprawidłowy numer linii"}), 400
-
         stan = LiniaMonitorStanModel.query.get(line_id)
         if not stan:
-            stan = LiniaMonitorStanModel(
-                linia_id=line_id, status='IDLE', start_time_iso=None, reason='', started_by_login=None
-            )
+            stan = LiniaMonitorStanModel(linia_id=line_id, status='IDLE', start_time_iso=None, reason='', started_by_login=None)
             db.session.add(stan)
-
-        now_dt = datetime.now()
+        now_dt = teraz_pl()
         now_iso = now_dt.isoformat()
         today_iso = now_dt.strftime('%Y-%m-%d')
 
@@ -4053,15 +3697,10 @@ def api_produkcja_linia_akcja():
                 dur = max(0, int((now_dt - prev_dt).total_seconds())) if prev_dt else 0
                 ev_date = prev_dt.strftime('%Y-%m-%d') if prev_dt else (str(stan.start_time_iso)[:10] or today_iso)
                 db.session.add(LiniaMonitorZdarzenieModel(
-                    linia_id=line_id,
-                    event_type='PRACA' if stan.status == 'RUNNING' else 'POSTÓJ',
-                    start_iso=str(stan.start_time_iso),
-                    end_iso=now_iso,
-                    duration_sec=dur,
-                    reason=stan.reason or '-',
-                    iso_date=ev_date,
-                    started_by_login=stan.started_by_login or login_uzytkownika,
-                    ended_by_login=login_uzytkownika
+                    linia_id=line_id, event_type='PRACA' if stan.status == 'RUNNING' else 'POSTÓJ',
+                    start_iso=str(stan.start_time_iso), end_iso=now_iso, duration_sec=dur,
+                    reason=stan.reason or '-', iso_date=ev_date,
+                    started_by_login=stan.started_by_login or login_uzytkownika, ended_by_login=login_uzytkownika
                 ))
 
         if action == 'start':
@@ -4070,7 +3709,6 @@ def api_produkcja_linia_akcja():
             stan.start_time_iso = now_iso
             stan.reason = ''
             stan.started_by_login = login_uzytkownika
-
         elif action == 'stop':
             if not reason:
                 return jsonify({"error": "Wybierz lub wpisz przyczynę postoju!"}), 400
@@ -4079,35 +3717,25 @@ def api_produkcja_linia_akcja():
             stan.start_time_iso = now_iso
             stan.reason = reason
             stan.started_by_login = login_uzytkownika
-
         elif action == 'end':
             zamknij_poprzedni_okres()
-
-            aktywne_na_linii = PracownikSesjaAktywnaModel.query.filter_by(line_id=line_id).all()
-            for act in aktywne_na_linii:
+            for act in PracownikSesjaAktywnaModel.query.filter_by(line_id=line_id).all():
                 act_dt = parse_iso_dt(act.start_time_iso)
                 dur_emp = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
                 db.session.add(PracownikSesjaHistoriaModel(
-                    emp_id=act.emp_id,
-                    emp_name=act.emp_name,
-                    line_id=act.line_id,
-                    start_time_iso=str(act.start_time_iso),
-                    end_iso=now_iso,
-                    duration_sec=dur_emp,
-                    iso_date=act.iso_date or today_iso
+                    emp_id=act.emp_id, emp_name=act.emp_name, line_id=act.line_id,
+                    start_time_iso=str(act.start_time_iso), end_time_iso=now_iso,
+                    duration_sec=dur_emp, iso_date=act.iso_date or today_iso
                 ))
                 db.session.delete(act)
-
             stan.status = 'IDLE'
             stan.start_time_iso = None
             stan.reason = ''
             stan.started_by_login = None
         else:
             return jsonify({"error": "Nieznana akcja"}), 400
-
         db.session.commit()
         return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso)})
-
     except Exception as e:
         db.session.rollback()
         return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
@@ -4116,16 +3744,13 @@ def api_produkcja_linia_akcja():
 def api_produkcja_skan_pracownika():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
-
     try:
         payload = request.get_json(silent=True) or {}
         line_id = int(payload.get('lineId', 0))
         emp_id = (payload.get('empId') or '').strip()
         new_name = (payload.get('newName') or '').strip()
-
         if line_id not in [1, 2, 3, 4, 5, 6] or not emp_id:
             return jsonify({"error": "Nieprawidłowe dane skanowania"}), 400
-
         prac = PracownikQrModel.query.get(emp_id)
         if not prac:
             if not new_name:
@@ -4134,64 +3759,40 @@ def api_produkcja_skan_pracownika():
             prac = PracownikQrModel(emp_id=emp_id, imie_nazwisko=new_name, stanowisko="", kolejnosc=max_kol + 1)
             db.session.add(prac)
             db.session.flush()
-
-        now_dt = datetime.now()
+        now_dt = teraz_pl()
         now_iso = now_dt.isoformat()
         today_iso = now_dt.strftime('%Y-%m-%d')
-
         same_line_act = PracownikSesjaAktywnaModel.query.filter_by(emp_id=emp_id, line_id=line_id).first()
         if same_line_act:
             act_dt = parse_iso_dt(same_line_act.start_time_iso)
             dur = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
             db.session.add(PracownikSesjaHistoriaModel(
-                emp_id=same_line_act.emp_id,
-                emp_name=same_line_act.emp_name,
-                line_id=same_line_act.line_id,
-                start_time_iso=str(same_line_act.start_time_iso),
-                end_time_iso=now_iso,
-                duration_sec=dur,
-                iso_date=same_line_act.iso_date or today_iso
+                emp_id=same_line_act.emp_id, emp_name=same_line_act.emp_name, line_id=same_line_act.line_id,
+                start_time_iso=str(same_line_act.start_time_iso), end_time_iso=now_iso,
+                duration_sec=dur, iso_date=same_line_act.iso_date or today_iso
             ))
             db.session.delete(same_line_act)
         else:
-            other_acts = PracownikSesjaAktywnaModel.query.filter_by(emp_id=emp_id).all()
-            for act in other_acts:
+            for act in PracownikSesjaAktywnaModel.query.filter_by(emp_id=emp_id).all():
                 act_dt = parse_iso_dt(act.start_time_iso)
                 dur = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
                 db.session.add(PracownikSesjaHistoriaModel(
-                    emp_id=act.emp_id,
-                    emp_name=act.emp_name,
-                    line_id=act.line_id,
-                    start_time_iso=str(act.start_time_iso),
-                    end_time_iso=now_iso,
-                    duration_sec=dur,
-                    iso_date=act.iso_date or today_iso
+                    emp_id=act.emp_id, emp_name=act.emp_name, line_id=act.line_id,
+                    start_time_iso=str(act.start_time_iso), end_time_iso=now_iso,
+                    duration_sec=dur, iso_date=act.iso_date or today_iso
                 ))
                 db.session.delete(act)
-
             db.session.add(PracownikSesjaAktywnaModel(
-                emp_id=prac.emp_id,
-                emp_name=prac.imie_nazwisko,
-                line_id=line_id,
-                start_time_iso=now_iso,
-                iso_date=today_iso
+                emp_id=prac.emp_id, emp_name=prac.imie_nazwisko, line_id=line_id,
+                start_time_iso=now_iso, iso_date=today_iso
             ))
-
         db.session.commit()
-
         pracownicy_rows = PracownikQrModel.query.order_by(PracownikQrModel.kolejnosc.asc(), PracownikQrModel.emp_id.asc()).all()
         employees_dict = {
-            p.emp_id: {
-                "emp_id": p.emp_id,
-                "imie_nazwisko": p.imie_nazwisko,
-                "stanowisko": p.stanowisko or "",
-                "kolejnosc": p.kolejnosc
-            }
+            p.emp_id: {"emp_id": p.emp_id, "imie_nazwisko": p.imie_nazwisko, "stanowisko": p.stanowisko or "", "kolejnosc": p.kolejnosc}
             for p in pracownicy_rows
         }
-
         return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso), "employees": employees_dict})
-
     except Exception as e:
         db.session.rollback()
         return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
@@ -4200,55 +3801,41 @@ def api_produkcja_skan_pracownika():
 def api_produkcja_wymelduj_pracownika():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
-
     try:
         payload = request.get_json(silent=True) or {}
         line_id = int(payload.get('lineId', 0))
         emp_id = (payload.get('empId') or '').strip()
-
-        now_dt = datetime.now()
+        now_dt = teraz_pl()
         now_iso = now_dt.isoformat()
         today_iso = now_dt.strftime('%Y-%m-%d')
-
         act = PracownikSesjaAktywnaModel.query.filter_by(emp_id=emp_id, line_id=line_id).first()
         if act:
             act_dt = parse_iso_dt(act.start_time_iso)
             dur = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
             db.session.add(PracownikSesjaHistoriaModel(
-                emp_id=act.emp_id,
-                emp_name=act.emp_name,
-                line_id=act.line_id,
-                start_time_iso=str(act.start_time_iso),
-                end_time_iso=now_iso,
-                duration_sec=dur,
-                iso_date=act.iso_date or today_iso
+                emp_id=act.emp_id, emp_name=act.emp_name, line_id=act.line_id,
+                start_time_iso=str(act.start_time_iso), end_time_iso=now_iso,
+                duration_sec=dur, iso_date=act.iso_date or today_iso
             ))
             db.session.delete(act)
             db.session.commit()
-
         return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso)})
-
     except Exception as e:
         db.session.rollback()
         return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
-
-# --- WSPÓLNA BAZA PRACOWNIKÓW (API) ---
 
 @app.route('/api/pracownicy/zapisz', methods=['POST'])
 def api_pracownicy_zapisz():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
-
     try:
         payload = request.get_json(silent=True) or {}
         emp_id = (payload.get('empId') or '').strip()
         imie_nazwisko = (payload.get('imieNazwisko') or '').strip()
         stanowisko = (payload.get('stanowisko') or '').strip()
         is_edit = bool(payload.get('isEdit'))
-
         if not emp_id or not imie_nazwisko:
             return jsonify({"error": "Wymagane ID oraz Imię i Nazwisko"}), 400
-
         prac = PracownikQrModel.query.get(emp_id)
         if prac:
             prac.imie_nazwisko = imie_nazwisko
@@ -4259,24 +3846,15 @@ def api_pracownicy_zapisz():
             max_kol = db.session.query(db.func.max(PracownikQrModel.kolejnosc)).scalar() or 0
             prac = PracownikQrModel(emp_id=emp_id, imie_nazwisko=imie_nazwisko, stanowisko=stanowisko, kolejnosc=max_kol + 1)
             db.session.add(prac)
-
         for act in PracownikSesjaAktywnaModel.query.filter_by(emp_id=emp_id).all():
             act.emp_name = imie_nazwisko
-
         db.session.commit()
-
         pracownicy_rows = PracownikQrModel.query.order_by(PracownikQrModel.kolejnosc.asc(), PracownikQrModel.emp_id.asc()).all()
         employees_dict = {
-            p.emp_id: {
-                "emp_id": p.emp_id,
-                "imie_nazwisko": p.imie_nazwisko,
-                "stanowisko": p.stanowisko or "",
-                "kolejnosc": p.kolejnosc
-            }
+            p.emp_id: {"emp_id": p.emp_id, "imie_nazwisko": p.imie_nazwisko, "stanowisko": p.stanowisko or "", "kolejnosc": p.kolejnosc}
             for p in pracownicy_rows
         }
         return jsonify({"ok": True, "employees": employees_dict})
-
     except Exception as e:
         db.session.rollback()
         return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
@@ -4285,7 +3863,6 @@ def api_pracownicy_zapisz():
 def api_pracownicy_usun():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
-
     try:
         payload = request.get_json(silent=True) or {}
         emp_id = (payload.get('empId') or '').strip()
@@ -4293,42 +3870,30 @@ def api_pracownicy_usun():
         if prac:
             db.session.delete(prac)
             db.session.commit()
-
         pracownicy_rows = PracownikQrModel.query.order_by(PracownikQrModel.kolejnosc.asc(), PracownikQrModel.emp_id.asc()).all()
         employees_dict = {
-            p.emp_id: {
-                "emp_id": p.emp_id,
-                "imie_nazwisko": p.imie_nazwisko,
-                "stanowisko": p.stanowisko or "",
-                "kolejnosc": p.kolejnosc
-            }
+            p.emp_id: {"emp_id": p.emp_id, "imie_nazwisko": p.imie_nazwisko, "stanowisko": p.stanowisko or "", "kolejnosc": p.kolejnosc}
             for p in pracownicy_rows
         }
         return jsonify({"ok": True, "employees": employees_dict})
-
     except Exception as e:
         db.session.rollback()
         return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
-
-# --- MODUŁ KOŃCÓWKI LINII / KOMPLETACJA / CENTRUM RAPORTÓW ---
 
 @app.route('/')
 def index():
     if 'user' not in session:
         return redirect(url_for('login'))
-
     dostep = session.get('dostep', [])
     role = session.get('rola')
     if not czy_ma_dostep_do_modulu(dostep, role, 'koncowki') and czy_ma_dostep_do_modulu(dostep, role, 'produkcja'):
         return redirect(url_for('produkcja_view'))
-
     session['modul'] = 'koncowki'
     t, lang = get_lang_dict()
     user = session.get('user')
     pelna_nazwa = session.get('pelna_nazwa')
     wypr_zmiana = session.get('wybrana_zmiana')
     can_access_produkcja = czy_ma_dostep_do_modulu(dostep, role, 'produkcja')
-
     if not wypr_zmiana:
         return render_template_string(
             KONCOWKI_TEMPLATE, t=t, lang=lang, wypr_zmiana=None, user=user, role=role,
@@ -4337,194 +3902,131 @@ def index():
             plan_meta_wybrany={}, plan_mhd_daty={}, wykonane_dla_wybranej_daty_planu={},
             wykonane_plan_z1={}, wykonane_plan_z2={}, wykonane_prog_z1={}, wykonane_prog_z2={},
             filtr_linia_plan="", linia_plan_aktywny={}, linie_plan_all={}, zrealizowane_json="{}",
-            zapotrzebowanie_opakowan=[], partie_opakowan_json="{}",
-            lista_luzow=[], stany_luzow_rows=[]
+            zapotrzebowanie_opakowan=[], partie_opakowan_json="{}", lista_luzow=[], stany_luzow_rows=[]
         )
-
     linia = request.args.get('linia', session.get('aktywna_linia', '1'))
     session['aktywna_linia'] = linia
-
-    dzis = datetime.now().strftime('%Y-%m-%d')
+    now_pl = teraz_pl()
+    dzis = now_pl.strftime('%Y-%m-%d')
     wybrana_data = request.args.get('wybrana_data', dzis) if role == 'admin' else dzis
-
-    min_data = (datetime.now() + timedelta(days=4)).strftime('%Y-%m-%d')
-    dof = datetime.now().timetuple().tm_yday
+    min_data = (now_pl + timedelta(days=4)).strftime('%Y-%m-%d')
+    dof = now_pl.timetuple().tm_yday
     domyslna_partia = f"{dof}/{wypr_zmiana}/{linia}"
     error_msg = session.pop('error_msg', None)
-
     produkty_baza, posortowane_kody = pobierz_posortowane_produkty()
     linie_plan_info = pobierz_linie_plan_info(dzis)
     linia_plan_aktywny = linie_plan_info.get(str(linia), {})
-
     plan_produkcyjny = {}
     plan_meta_all = {}
     for pl in PlanModel.query.all():
         plan_produkcyjny.setdefault(pl.data, {})[pl.kod] = pl.ilosc
         plan_meta_all.setdefault(pl.data, {})[pl.kod] = {
-            "linia": pl.linia or "",
-            "zmiana": pl.zmiana or "",
-            "uwagi": pl.uwagi or "",
-            "przyczyna_rozbieznosci": pl.przyczyna_rozbieznosci or ""
+            "linia": pl.linia or "", "zmiana": pl.zmiana or "",
+            "uwagi": pl.uwagi or "", "przyczyna_rozbieznosci": pl.przyczyna_rozbieznosci or ""
         }
-
     dostepne_daty_planu = sorted(plan_produkcyjny.keys(), reverse=True)
     wybrana_data_planu = request.args.get('wybrana_data_planu', dostepne_daty_planu[0] if dostepne_daty_planu else dzis)
     if wybrana_data_planu not in plan_produkcyjny and dostepne_daty_planu:
         wybrana_data_planu = dostepne_daty_planu[0]
-
     filtr_linia_plan = (request.args.get('filtr_linia_plan') or '').strip()
     plan_meta_wybrany = plan_meta_all.get(wybrana_data_planu, {})
     plan_wybrany_podglad_raw = plan_produkcyjny.get(wybrana_data_planu, {})
     if filtr_linia_plan:
-        plan_wybrany_podglad_raw = {
-            k: v for k, v in plan_wybrany_podglad_raw.items()
-            if plan_meta_wybrany.get(k, {}).get("linia", "") == filtr_linia_plan
-        }
-
-    plan_wybrany_podglad = {
-        k: plan_wybrany_podglad_raw[k]
-        for k in sorted(plan_wybrany_podglad_raw.keys(), key=klucz_sortowania_kodu)
-    }
-
-    zapotrzebowanie_opakowan, partie_opakowan_dict = oblicz_zapotrzebowanie_opakowan(
-        wybrana_data_planu, produkty_baza, plan_produkcyjny.get(wybrana_data_planu, {})
-    )
-    lista_luzow, stany_luzow_rows = pobierz_liste_luzow_i_stany(
-        produkty_baza, plan_produkcyjny.get(wybrana_data_planu, {})
-    )
-
+        plan_wybrany_podglad_raw = {k: v for k, v in plan_wybrany_podglad_raw.items() if plan_meta_wybrany.get(k, {}).get("linia", "") == filtr_linia_plan}
+    plan_wybrany_podglad = {k: plan_wybrany_podglad_raw[k] for k in sorted(plan_wybrany_podglad_raw.keys(), key=klucz_sortowania_kodu)}
+    zapotrzebowanie_opakowan, partie_opakowan_dict = oblicz_zapotrzebowanie_opakowan(wybrana_data_planu, produkty_baza, plan_produkcyjny.get(wybrana_data_planu, {}))
+    lista_luzow, stany_luzow_rows = pobierz_liste_luzow_i_stany(produkty_baza, plan_produkcyjny.get(wybrana_data_planu, {}))
     plan_mhd_daty = {}
     try:
         dt_plan_base = datetime.strptime(wybrana_data_planu, '%Y-%m-%d')
     except Exception:
         dt_plan_base = datetime.strptime(dzis, '%Y-%m-%d')
-
     for kod_p in plan_wybrany_podglad.keys():
         mhd_dni = int(produkty_baza.get(kod_p, {}).get("mhd_max") or 0)
-        if mhd_dni > 0:
-            plan_mhd_daty[kod_p] = (dt_plan_base + timedelta(days=mhd_dni)).strftime('%Y-%m-%d')
-        else:
-            plan_mhd_daty[kod_p] = "-"
-
+        plan_mhd_daty[kod_p] = (dt_plan_base + timedelta(days=mhd_dni)).strftime('%Y-%m-%d') if mhd_dni > 0 else "-"
     wpisy_baza_wszystkie = [{
         "id": w.id, "data": w.data, "linia": w.linia, "zmiana": w.zmiana, "kod": w.kod,
-        "nazwa": w.nazwa, "odbiorca": w.odbiorca, "ilosc": w.ilosc,
-        "data_przyd": w.data_przyd, "partia_prod": w.partia_prod,
-        "etykieta_gora": w.etykieta_gora, "etykieta_dol": w.etykieta_dol,
+        "nazwa": w.nazwa, "odbiorca": w.odbiorca, "ilosc": w.ilosc, "data_przyd": w.data_przyd,
+        "partia_prod": w.partia_prod, "etykieta_gora": w.etykieta_gora, "etykieta_dol": w.etykieta_dol,
         "czas_start": w.czas_start, "czas_koniec": w.czas_koniec, "operator": w.operator
     } for w in WpisProdukcyjnyModel.query.all()]
-
-    wykonane_dla_wybranej_daty_planu = {}
-    wykonane_plan_z1 = {}
-    wykonane_plan_z2 = {}
+    wykonane_dla_wybranej_daty_planu, wykonane_plan_z1, wykonane_plan_z2 = {}, {}, {}
     for w in wpisy_baza_wszystkie:
         if w['data'] == wybrana_data_planu:
             il = int(w['ilosc'])
             wykonane_dla_wybranej_daty_planu[w['kod']] = wykonane_dla_wybranej_daty_planu.get(w['kod'], 0) + il
-            if str(w['zmiana']) == '1':
-                wykonane_plan_z1[w['kod']] = wykonane_plan_z1.get(w['kod'], 0) + il
-            elif str(w['zmiana']) == '2':
-                wykonane_plan_z2[w['kod']] = wykonane_plan_z2.get(w['kod'], 0) + il
-
+            if str(w['zmiana']) == '1': wykonane_plan_z1[w['kod']] = wykonane_plan_z1.get(w['kod'], 0) + il
+            elif str(w['zmiana']) == '2': wykonane_plan_z2[w['kod']] = wykonane_plan_z2.get(w['kod'], 0) + il
     dostepne_daty_wpisow = sorted(list(set([w['data'] for w in wpisy_baza_wszystkie] + [dzis])), reverse=True)
     dostepne_daty_wpisow_lub_planu = sorted(list(set(list(plan_produkcyjny.keys()) + [w['data'] for w in wpisy_baza_wszystkie] + [dzis])), reverse=True)
-
     wybrana_data_progress = request.args.get('wybrana_data_progress', dzis)
     if wybrana_data_progress not in dostepne_daty_wpisow_lub_planu and dostepne_daty_wpisow_lub_planu:
         wybrana_data_progress = dostepne_daty_wpisow_lub_planu[0]
-
     wybrana_data_wydajnosc = request.args.get('wybrana_data_wydajnosc', dzis)
     if wybrana_data_wydajnosc not in dostepne_daty_wpisow and dostepne_daty_wpisow:
         wybrana_data_wydajnosc = dostepne_daty_wpisow[0]
-
     zrealizowane_z_datami = {}
     for w in wpisy_baza_wszystkie:
         zrealizowane_z_datami.setdefault(w['data'], {})[w['kod']] = zrealizowane_z_datami.get(w['data'], {}).get(w['kod'], 0) + int(w['ilosc'])
-
     plan_wybrany_prog_raw = plan_produkcyjny.get(wybrana_data_progress, {})
-    plan_wybrany_prog = {
-        k: plan_wybrany_prog_raw[k]
-        for k in sorted(plan_wybrany_prog_raw.keys(), key=klucz_sortowania_kodu)
-    }
+    plan_wybrany_prog = {k: plan_wybrany_prog_raw[k] for k in sorted(plan_wybrany_prog_raw.keys(), key=klucz_sortowania_kodu)}
     suma_planu_calkowita_prog = sum(int(v) for v in plan_wybrany_prog.values())
-
-    wykonane_dla_wybranej_daty_prog = {}
-    wykonane_prog_z1 = {}
-    wykonane_prog_z2 = {}
+    wykonane_dla_wybranej_daty_prog, wykonane_prog_z1, wykonane_prog_z2 = {}, {}, {}
     for w in wpisy_baza_wszystkie:
         if w['data'] == wybrana_data_progress:
             il = int(w['ilosc'])
             wykonane_dla_wybranej_daty_prog[w['kod']] = wykonane_dla_wybranej_daty_prog.get(w['kod'], 0) + il
-            if str(w['zmiana']) == '1':
-                wykonane_prog_z1[w['kod']] = wykonane_prog_z1.get(w['kod'], 0) + il
-            elif str(w['zmiana']) == '2':
-                wykonane_prog_z2[w['kod']] = wykonane_prog_z2.get(w['kod'], 0) + il
-
+            if str(w['zmiana']) == '1': wykonane_prog_z1[w['kod']] = wykonane_prog_z1.get(w['kod'], 0) + il
+            elif str(w['zmiana']) == '2': wykonane_prog_z2[w['kod']] = wykonane_prog_z2.get(w['kod'], 0) + il
     suma_wykonana_calkowita_prog = sum(int(v) for v in wykonane_dla_wybranej_daty_prog.values())
     suma_wkladu_plan_prog = sum(min(int(wykonane_dla_wybranej_daty_prog.get(k, 0)), int(p_val)) for k, p_val in plan_wybrany_prog.items())
     nadwyzka_calkowita_prog = sum(max(int(wykonane_dla_wybranej_daty_prog.get(k, 0)) - int(p_val), 0) for k, p_val in plan_wybrany_prog.items())
     pozostalo_calkowite_prog = max(suma_planu_calkowita_prog - suma_wkladu_plan_prog, 0)
-
     procent_podstawowy_prog = round(suma_wkladu_plan_prog / suma_planu_calkowita_prog * 100) if suma_planu_calkowita_prog > 0 else 0
     procent_calkowity_prog = round(suma_wykonana_calkowita_prog / suma_planu_calkowita_prog * 100) if suma_planu_calkowita_prog > 0 else 0
-
     wpisy_dla_linii = [w for w in wpisy_baza_wszystkie if w['data'] == wybrana_data and w['linia'] == linia and w['zmiana'] == wypr_zmiana]
     suma_sztuk = sum(int(w['ilosc']) for w in wpisy_dla_linii)
-
     grupy_wyd = {}
     for item in wpisy_baza_wszystkie:
         if item['data'] == wybrana_data_wydajnosc:
             key = f"L{str(item['linia'])}_Z{str(item['zmiana'])}"
-            if key not in grupy_wyd:
-                grupy_wyd[key] = {"suma_sztuk": 0, "przedzialy": []}
+            if key not in grupy_wyd: grupy_wyd[key] = {"suma_sztuk": 0, "przedzialy": []}
             grupy_wyd[key]["suma_sztuk"] += int(item['ilosc'])
             try:
                 t1 = datetime.strptime(item['czas_start'], '%H:%M')
                 t2 = datetime.strptime(item['czas_koniec'], '%H:%M')
-                m1 = t1.hour * 60 + t1.minute
-                m2 = t2.hour * 60 + t2.minute
-                if m2 > m1:
-                    grupy_wyd[key]["przedzialy"].append((m1, m2))
-            except Exception:
-                pass
-
+                m1, m2 = t1.hour * 60 + t1.minute, t2.hour * 60 + t2.minute
+                if m2 > m1: grupy_wyd[key]["przedzialy"].append((m1, m2))
+            except Exception: pass
     statystyki_wydajnosci_lista = []
     for l_nr in ['1', '2', '3', '4']:
         for z_nr in ['1', '2']:
             dane_g = grupy_wyd.get(f"L{l_nr}_Z{z_nr}", {"suma_sztuk": 0, "przedzialy": []})
-            czas_minut = oblicz_czas_bez_nakladania(dane_g["przedzialy"])
-            godziny = czas_minut / 60.0
-            czas_godz = round(godziny, 2)
-            sztuk_na_godzine = round(dane_g["suma_sztuk"] / godziny, 1) if godziny > 0 else 0
+            godziny = oblicz_czas_bez_nakladania(dane_g["przedzialy"]) / 60.0
             statystyki_wydajnosci_lista.append({
                 "linia": l_nr, "zmiana": z_nr, "suma_sztuk": dane_g["suma_sztuk"],
-                "czas_godz": czas_godz, "sztuk_na_godzine": sztuk_na_godzine
+                "czas_godz": round(godziny, 2),
+                "sztuk_na_godzine": round(dane_g["suma_sztuk"] / godziny, 1) if godziny > 0 else 0
             })
-
     uzytkownicy_baza_dict = {
         u.username: {"pelna_nazwa": u.pelna_nazwa, "rola": u.rola, "dostep": json.loads(u.dostep)}
         for u in UzytkownikModel.query.all()
     }
-
     return render_template_string(
-        KONCOWKI_TEMPLATE,
-        t=t, lang=lang, linia=linia, wypr_zmiana=wypr_zmiana, dzis=dzis,
+        KONCOWKI_TEMPLATE, t=t, lang=lang, linia=linia, wypr_zmiana=wypr_zmiana, dzis=dzis,
         wybrana_data=wybrana_data, wybrana_data_planu=wybrana_data_planu,
         wybrana_data_progress=wybrana_data_progress, wybrana_data_wydajnosc=wybrana_data_wydajnosc,
         dostepne_daty_planu=dostepne_daty_planu, dostepne_daty_wpisow=dostepne_daty_wpisow,
         dostepne_daty_wpisow_lub_planu=dostepne_daty_wpisow_lub_planu, min_data=min_data,
-        domyslna_partia=domyslna_partia, produkty_baza=produkty_baza,
-        posortowane_kody=posortowane_kody,
+        domyslna_partia=domyslna_partia, produkty_baza=produkty_baza, posortowane_kody=posortowane_kody,
         produkty_json=json.dumps(produkty_baza), plan_json=json.dumps(plan_produkcyjny),
         plan_produkcyjny=plan_produkcyjny, plan_wybrany_podglad=plan_wybrany_podglad,
         plan_meta_wybrany=plan_meta_wybrany, plan_mhd_daty=plan_mhd_daty,
         wykonane_dla_wybranej_daty_planu=wykonane_dla_wybranej_daty_planu,
         wykonane_plan_z1=wykonane_plan_z1, wykonane_plan_z2=wykonane_plan_z2,
         filtr_linia_plan=filtr_linia_plan, linia_plan_aktywny=linia_plan_aktywny,
-        linie_plan_all=linie_plan_info,
-        zrealizowane_json=json.dumps(zrealizowane_z_datami),
-        zapotrzebowanie_opakowan=zapotrzebowanie_opakowan,
-        partie_opakowan_json=json.dumps(partie_opakowan_dict),
+        linie_plan_all=linie_plan_info, zrealizowane_json=json.dumps(zrealizowane_z_datami),
+        zapotrzebowanie_opakowan=zapotrzebowanie_opakowan, partie_opakowan_json=json.dumps(partie_opakowan_dict),
         lista_luzow=lista_luzow, stany_luzow_rows=stany_luzow_rows,
         plan_wybrany_prog=plan_wybrany_prog, wykonane_dla_wybranej_daty_prog=wykonane_dla_wybranej_daty_prog,
         wykonane_prog_z1=wykonane_prog_z1, wykonane_prog_z2=wykonane_prog_z2,
@@ -4534,14 +4036,12 @@ def index():
         procent_calkowity_prog=procent_calkowity_prog, wpisy_dla_linii=wpisy_dla_linii,
         suma_sztuk=suma_sztuk, statystyki_wydajnosci_lista=statystyki_wydajnosci_lista,
         user=user, role=role, pelna_nazwa=pelna_nazwa, dostep=dostep,
-        can_access_produkcja=can_access_produkcja,
-        uzytkownicy_baza=uzytkownicy_baza_dict, error_msg=error_msg
+        can_access_produkcja=can_access_produkcja, uzytkownicy_baza=uzytkownicy_baza_dict, error_msg=error_msg
     )
 
 @app.route('/zapisz-partie-opakowania', methods=['POST'])
 def zapisz_partie_opakowania():
-    if 'user' not in session:
-        return redirect(url_for('login'))
+    if 'user' not in session: return redirect(url_for('login'))
     ind = (request.form.get('indeks') or '').strip()
     typ = (request.form.get('typ') or 'INNE').strip()
     nr_partii = (request.form.get('numer_partii') or '').strip()
@@ -4554,84 +4054,64 @@ def zapisz_partie_opakowania():
         rec.typ = typ or rec.typ
         rec.numer_partii = nr_partii
         rec.updated_by = session.get('user') or '-'
-        rec.updated_at = datetime.now().isoformat()
+        rec.updated_at = teraz_pl().isoformat()
         db.session.commit()
     return redirect(url_for('index', linia='magazyn_opak', wybrana_data_planu=dp))
 
 @app.route('/dodaj-stan-luzu', methods=['POST'])
 def dodaj_stan_luzu():
-    if 'user' not in session:
-        return redirect(url_for('login'))
+    if 'user' not in session: return redirect(url_for('login'))
     ind_l = (request.form.get('indeks_luzu') or '').strip()
     partia = (request.form.get('partia') or '').strip()
-    data_p = (request.form.get('data_przyjecia') or datetime.now().strftime('%Y-%m-%d')).strip()
+    data_p = (request.form.get('data_przyjecia') or teraz_pl().strftime('%Y-%m-%d')).strip()
     uwagi = (request.form.get('uwagi') or '').strip()
     dp = (request.form.get('data_planu') or '').strip()
-    try:
-        ilosc = int((request.form.get('ilosc') or '0').strip())
-    except ValueError:
-        ilosc = 0
-
+    try: ilosc = int((request.form.get('ilosc') or '0').strip())
+    except ValueError: ilosc = 0
     if ind_l and ilosc > 0:
         art = ArtykulModel.query.filter_by(indeks_luzu=ind_l).first()
-        nazwa_l = (art.nazwa if art else "") or ""
         db.session.add(LuzStanModel(
-            indeks_luzu=ind_l,
-            nazwa_luzu=nazwa_l,
-            ilosc=ilosc,
-            data_przyjecia=data_p,
-            partia=partia,
-            uwagi=uwagi,
-            updated_by=session.get('user') or '-',
-            updated_at=datetime.now().isoformat()
+            indeks_luzu=ind_l, nazwa_luzu=(art.nazwa if art else "") or "", ilosc=ilosc,
+            data_przyjecia=data_p, partia=partia, uwagi=uwagi,
+            updated_by=session.get('user') or '-', updated_at=teraz_pl().isoformat()
         ))
         db.session.commit()
     return redirect(url_for('index', linia='magazyn_luz', wybrana_data_planu=dp))
 
 @app.route('/usun-stan-luzu/<int:stan_id>')
 def usun_stan_luzu(stan_id):
-    if 'user' not in session:
-        return redirect(url_for('login'))
+    if 'user' not in session: return redirect(url_for('login'))
     rec = LuzStanModel.query.get(stan_id)
     if rec:
         db.session.delete(rec)
         db.session.commit()
-    dp = (request.args.get('wybrana_data_planu') or '').strip()
-    return redirect(url_for('index', linia='magazyn_luz', wybrana_data_planu=dp))
+    return redirect(url_for('index', linia='magazyn_luz', wybrana_data_planu=(request.args.get('wybrana_data_planu') or '').strip()))
 
 @app.route('/wybierz-zmiane', methods=['POST'])
 def wybierz_zmiane():
     session['wybrana_zmiana'] = request.form.get('zmiana')
-    if session.get('modul') == 'produkcja':
-        return redirect(url_for('produkcja_view'))
-    return redirect(url_for('index'))
+    return redirect(url_for('produkcja_view' if session.get('modul') == 'produkcja' else 'index'))
 
 @app.route('/reset-zmiana')
 def reset_zmiana():
     session.pop('wybrana_zmiana', None)
-    if session.get('modul') == 'produkcja':
-        return redirect(url_for('produkcja_view'))
-    return redirect(url_for('index'))
+    return redirect(url_for('produkcja_view' if session.get('modul') == 'produkcja' else 'index'))
 
 @app.route('/dodaj', methods=['POST'])
 def dodaj():
-    if 'user' not in session:
-        return redirect(url_for('login'))
-
-    dzis = datetime.now().strftime('%Y-%m-%d')
+    if 'user' not in session: return redirect(url_for('login'))
+    dzis = teraz_pl().strftime('%Y-%m-%d')
     role = session.get('rola')
     data_prod = request.form.get('data', dzis) if role == 'admin' else dzis
     linia = request.args.get('linia', '1')
-
     czas_start = request.form.get('czas_start')
     czas_koniec = request.form.get('czas_koniec')
     if czas_start and czas_koniec and czas_koniec <= czas_start:
         session['error_msg'] = "Czas zakończenia palety nie może być wcześniejszy lub równy czasowi rozpoczęcia!"
         return redirect(url_for('index', linia=linia, wybrana_data=data_prod))
-
     kod = request.form.get('kod')
     artykul = ArtykulModel.query.get(kod)
-    nowy_wpis = WpisProdukcyjnyModel(
+    db.session.add(WpisProdukcyjnyModel(
         data=data_prod, linia=linia, zmiana=session.get('wybrana_zmiana'),
         kod=kod, nazwa=artykul.nazwa if artykul else "", odbiorca=artykul.odbiorca if artykul else "",
         ilosc=int(request.form.get('ilosc')), data_przyd=request.form.get('data_przyd'),
@@ -4640,20 +4120,17 @@ def dodaj():
         potwierdzenie_kontroli=request.form.get('potwierdzenie_kontroli'),
         potwierdzenie_oczyszczenia=request.form.get('potwierdzenie_oczyszczenia'),
         operator=session.get('pelna_nazwa')
-    )
-    db.session.add(nowy_wpis)
+    ))
     db.session.commit()
     return redirect(url_for('index', linia=linia, wybrana_data=data_prod))
 
 @app.route('/usun/<int:wpis_id>')
 def usun(wpis_id):
-    if 'user' not in session:
-        return redirect(url_for('login'))
-    dzis = datetime.now().strftime('%Y-%m-%d')
+    if 'user' not in session: return redirect(url_for('login'))
+    dzis = teraz_pl().strftime('%Y-%m-%d')
     role = session.get('rola')
     data_p = request.args.get('data', dzis)
-    if role != 'admin' and data_p != dzis:
-        return "Brak uprawnień!"
+    if role != 'admin' and data_p != dzis: return "Brak uprawnień!"
     wpis = WpisProdukcyjnyModel.query.get(wpis_id)
     if wpis:
         db.session.delete(wpis)
@@ -4662,16 +4139,14 @@ def usun(wpis_id):
 
 @app.route('/import-artykuly-excel', methods=['POST'])
 def import_artykuly_excel():
-    if session.get('rola') != 'admin':
-        return "Brak uprawnień!"
+    if session.get('rola') != 'admin': return "Brak uprawnień!"
     _, msg = importuj_baze_z_excela("zestawienie do planu.xlsx")
     session['error_msg'] = msg
     return redirect(url_for('index', linia='db_art'))
 
 @app.route('/dodaj-artykul', methods=['POST'])
 def dodaj_artykul():
-    if session.get('rola') != 'admin':
-        return "Brak uprawnień!"
+    if session.get('rola') != 'admin': return "Brak uprawnień!"
     kod = request.form.get('kod', '').strip()
     nazwa = request.form.get('nazwa', '').strip()
     odbiorca = request.form.get('odbiorca', '').strip()
@@ -4686,43 +4161,29 @@ def dodaj_artykul():
     ofol_2 = (request.form.get('ofol_2') or '').strip()
     partia_gora_zrodlo = (request.form.get('partia_gora_zrodlo') or 'oety_1').strip()
     partia_dol_zrodlo = (request.form.get('partia_dol_zrodlo') or 'oety_2').strip()
-    try:
-        mhd_val = int((request.form.get('mhd_max') or '0').strip())
-    except ValueError:
-        mhd_val = 0
-
+    try: mhd_val = int((request.form.get('mhd_max') or '0').strip())
+    except ValueError: mhd_val = 0
     if kod and nazwa:
         istniejacy = ArtykulModel.query.get(kod)
         if istniejacy:
-            istniejacy.nazwa = nazwa
-            istniejacy.odbiorca = odbiorca
-            istniejacy.indeks_luzu = indeks_luzu
-            istniejacy.indeks_wg = indeks_wg
-            istniejacy.nazwa_wg = nazwa_wg
-            istniejacy.oety_1 = oety_1
-            istniejacy.oety_2 = oety_2
-            istniejacy.okub = okub
-            istniejacy.oban_okan = oban_okan
-            istniejacy.ofol_1 = ofol_1
-            istniejacy.ofol_2 = ofol_2
-            istniejacy.mhd_max = mhd_val
-            istniejacy.partia_gora_zrodlo = partia_gora_zrodlo
-            istniejacy.partia_dol_zrodlo = partia_dol_zrodlo
+            istniejacy.nazwa, istniejacy.odbiorca = nazwa, odbiorca
+            istniejacy.indeks_luzu, istniejacy.indeks_wg, istniejacy.nazwa_wg = indeks_luzu, indeks_wg, nazwa_wg
+            istniejacy.oety_1, istniejacy.oety_2, istniejacy.okub = oety_1, oety_2, okub
+            istniejacy.oban_okan, istniejacy.ofol_1, istniejacy.ofol_2 = oban_okan, ofol_1, ofol_2
+            istniejacy.mhd_max, istniejacy.partia_gora_zrodlo, istniejacy.partia_dol_zrodlo = mhd_val, partia_gora_zrodlo, partia_dol_zrodlo
         else:
             db.session.add(ArtykulModel(
-                kod=kod, nazwa=nazwa, odbiorca=odbiorca,
-                indeks_luzu=indeks_luzu, indeks_wg=indeks_wg, nazwa_wg=nazwa_wg,
-                oety_1=oety_1, oety_2=oety_2, okub=okub, oban_okan=oban_okan,
-                ofol_1=ofol_1, ofol_2=ofol_2, mhd_max=mhd_val,
-                partia_gora_zrodlo=partia_gora_zrodlo, partia_dol_zrodlo=partia_dol_zrodlo
+                kod=kod, nazwa=nazwa, odbiorca=odbiorca, indeks_luzu=indeks_luzu,
+                indeks_wg=indeks_wg, nazwa_wg=nazwa_wg, oety_1=oety_1, oety_2=oety_2,
+                okub=okub, oban_okan=oban_okan, ofol_1=ofol_1, ofol_2=ofol_2,
+                mhd_max=mhd_val, partia_gora_zrodlo=partia_gora_zrodlo, partia_dol_zrodlo=partia_dol_zrodlo
             ))
         db.session.commit()
     return redirect(url_for('index', linia='db_art'))
 
 @app.route('/usun-artykul/<kod>')
 def usun_artykul(kod):
-    if session.get('rola') != 'admin':
-        return "Brak uprawnień!"
+    if session.get('rola') != 'admin': return "Brak uprawnień!"
     art = ArtykulModel.query.get(kod)
     if art:
         db.session.delete(art)
@@ -4731,8 +4192,7 @@ def usun_artykul(kod):
 
 @app.route('/zapisz-plan', methods=['POST'])
 def zapisz_plan():
-    if session.get('rola') != 'admin':
-        return "Brak uprawnień!"
+    if session.get('rola') != 'admin': return "Brak uprawnień!"
     data_planu = request.form.get('data_planu')
     linia_planu = (request.form.get('linia_planu') or '').strip()
     zmiana_planu = (request.form.get('zmiana_planu') or '').strip()
@@ -4748,106 +4208,72 @@ def zapisz_plan():
                     istniejacy = PlanModel.query.filter_by(data=data_planu, kod=kod).first()
                     if istniejacy:
                         istniejacy.ilosc = ilosc
-                        if linia_planu:
-                            istniejacy.linia = linia_planu
-                        if zmiana_planu:
-                            istniejacy.zmiana = zmiana_planu
-                        if uwagi_planu:
-                            istniejacy.uwagi = uwagi_planu
+                        if linia_planu: istniejacy.linia = linia_planu
+                        if zmiana_planu: istniejacy.zmiana = zmiana_planu
+                        if uwagi_planu: istniejacy.uwagi = uwagi_planu
                     else:
-                        db.session.add(PlanModel(
-                            data=data_planu, kod=kod, ilosc=ilosc,
-                            linia=linia_planu, zmiana=zmiana_planu, uwagi=uwagi_planu
-                        ))
-                except ValueError:
-                    pass
+                        db.session.add(PlanModel(data=data_planu, kod=kod, ilosc=ilosc, linia=linia_planu, zmiana=zmiana_planu, uwagi=uwagi_planu))
+                except ValueError: pass
         db.session.commit()
     return redirect(url_for('index', linia='plan', wybrana_data_planu=data_planu))
 
 @app.route('/edytuj-plan', methods=['POST'])
 def edytuj_plan():
-    if session.get('rola') != 'admin':
-        return "Brak uprawnień!"
+    if session.get('rola') != 'admin': return "Brak uprawnień!"
     data_p = (request.form.get('data_planu') or '').strip()
     kod = (request.form.get('kod') or '').strip()
     linia_p = (request.form.get('linia') or '').strip()
     zmiana_p = (request.form.get('zmiana') or '').strip()
     przyczyna_p = (request.form.get('przyczyna_rozbieznosci') or '').strip()
     uwagi_p = (request.form.get('uwagi') or '').strip()
-    try:
-        nowa_ilosc = int((request.form.get('ilosc') or '0').strip())
-    except ValueError:
-        nowa_ilosc = 0
-
+    try: nowa_ilosc = int((request.form.get('ilosc') or '0').strip())
+    except ValueError: nowa_ilosc = 0
     if data_p and kod and nowa_ilosc >= 0:
         poz = PlanModel.query.filter_by(data=data_p, kod=kod).first()
         if poz:
-            poz.ilosc = nowa_ilosc
-            poz.linia = linia_p
-            poz.zmiana = zmiana_p
-            poz.przyczyna_rozbieznosci = przyczyna_p
-            poz.uwagi = uwagi_p
+            poz.ilosc, poz.linia, poz.zmiana = nowa_ilosc, linia_p, zmiana_p
+            poz.przyczyna_rozbieznosci, poz.uwagi = przyczyna_p, uwagi_p
             db.session.commit()
-
     return redirect(url_for('index', linia='plan', wybrana_data_planu=data_p))
 
 @app.route('/usun-z-planu')
 def usun_z_planu():
-    if session.get('rola') != 'admin':
-        return "Brak uprawnień!"
-    data_p = request.args.get('data')
-    kod = request.args.get('kod')
-    poz = PlanModel.query.filter_by(data=data_p, kod=kod).first()
+    if session.get('rola') != 'admin': return "Brak uprawnień!"
+    poz = PlanModel.query.filter_by(data=request.args.get('data'), kod=request.args.get('kod')).first()
     if poz:
         db.session.delete(poz)
         db.session.commit()
-    return redirect(url_for('index', linia='plan', wybrana_data_planu=data_p))
+    return redirect(url_for('index', linia='plan', wybrana_data_planu=request.args.get('data')))
 
 @app.route('/admin/dodaj-uzytkownika', methods=['POST'])
 def admin_dodaj_uzytkownika():
-    if session.get('rola') != 'admin':
-        return "Brak uprawnień!"
+    if session.get('rola') != 'admin': return "Brak uprawnień!"
     username = request.form.get('username', '').strip()
     password = request.form.get('password', '').strip()
     pelna_nazwa = request.form.get('pelna_nazwa', '').strip()
     rola = request.form.get('rola')
     dostep = request.form.getlist('dostep')
     powrot_modul = request.form.get('powrot_modul')
-
     if username and pelna_nazwa:
         usr = UzytkownikModel.query.get(username)
         if usr:
-            if password:
-                usr.haslo = password
-            usr.pelna_nazwa = pelna_nazwa
-            usr.rola = rola
-            usr.dostep = json.dumps(dostep)
+            if password: usr.haslo = password
+            usr.pelna_nazwa, usr.rola, usr.dostep = pelna_nazwa, rola, json.dumps(dostep)
         else:
-            db.session.add(UzytkownikModel(
-                username=username, haslo=password or "operator123", rola=rola,
-                pelna_nazwa=pelna_nazwa, dostep=json.dumps(dostep)
-            ))
+            db.session.add(UzytkownikModel(username=username, haslo=password or "operator123", rola=rola, pelna_nazwa=pelna_nazwa, dostep=json.dumps(dostep)))
         db.session.commit()
-
-    if powrot_modul == 'produkcja':
-        return redirect(url_for('produkcja_view'))
-    return redirect(url_for('index', linia='admin'))
+    return redirect(url_for('produkcja_view') if powrot_modul == 'produkcja' else url_for('index', linia='admin'))
 
 @app.route('/admin/usun-uzytkownika/<username>')
 def admin_usun_uzytkownika(username):
-    if session.get('rola') != 'admin':
-        return "Brak uprawnień!"
+    if session.get('rola') != 'admin': return "Brak uprawnień!"
     powrot_modul = request.args.get('powrot_modul')
     if username != 'admin':
         usr = UzytkownikModel.query.get(username)
         if usr:
             db.session.delete(usr)
             db.session.commit()
-    if powrot_modul == 'produkcja':
-        return redirect(url_for('produkcja_view'))
-    return redirect(url_for('index', linia='admin'))
-
-# --- EKSPORT RAPORTÓW W CENTRUM RAPORTÓW ---
+    return redirect(url_for('produkcja_view') if powrot_modul == 'produkcja' else url_for('index', linia='admin'))
 
 def stworz_arkusz_linii(wb, sheet_title, wpisy_linii, wybrana_data, zmiana_label, l_nr, first_sheet_ref):
     if first_sheet_ref[0]:
@@ -4856,37 +4282,25 @@ def stworz_arkusz_linii(wb, sheet_title, wpisy_linii, wybrana_data, zmiana_label
         first_sheet_ref[0] = False
     else:
         ws_linia = wb.create_sheet(title=sheet_title)
-
     ws_linia.views.sheetView[0].showGridLines = True
     font_bold = Font(name="Calibri", size=10, bold=True)
     font_normal = Font(name="Calibri", size=10)
     fill_header = PatternFill(start_color="1F497D", end_color="1F497D", fill_type="solid")
-
     logo_path = 'logo.png'
     if os.path.exists(logo_path):
         try:
             img = Image(logo_path)
-            img.width = 110
-            img.height = 40
+            img.width, img.height = 110, 40
             ws_linia.add_image(img, 'A1')
-        except Exception:
-            pass
-
+        except Exception: pass
     ws_linia.cell(row=1, column=6, value="Nr dok: CP4/F01").font = Font(name="Calibri", size=9, bold=True)
     ws_linia.cell(row=1, column=8, value="Nr wydania: 3").font = Font(name="Calibri", size=9, bold=True)
     ws_linia.cell(row=1, column=10, value="Data wydania: 18.11.2026").font = Font(name="Calibri", size=9, bold=True)
     ws_linia.cell(row=1, column=12, value="Sporządził: Barbara Łogin").font = Font(name="Calibri", size=9, bold=True)
-
     thick_black = Side(style='medium', color='000000')
     thin_black = Side(style='thin', color='000000')
-
     for c_idx in range(6, 13):
-        ws_linia.cell(row=1, column=c_idx).border = Border(
-            top=thick_black, bottom=thick_black,
-            left=thick_black if c_idx == 6 else None,
-            right=thick_black if c_idx == 12 else None
-        )
-
+        ws_linia.cell(row=1, column=c_idx).border = Border(top=thick_black, bottom=thick_black, left=thick_black if c_idx == 6 else None, right=thick_black if c_idx == 12 else None)
     d_z = datetime.strptime(wybrana_data, '%Y-%m-%d')
     ws_linia.cell(row=5, column=1, value="Data produkcji:").font = font_bold
     ws_linia.cell(row=5, column=2, value=wybrana_data).font = font_normal
@@ -4896,124 +4310,69 @@ def stworz_arkusz_linii(wb, sheet_title, wpisy_linii, wybrana_data, zmiana_label
     ws_linia.cell(row=5, column=7, value=zmiana_label).font = font_normal
     ws_linia.cell(row=5, column=8, value="Nr linii:").font = font_bold
     ws_linia.cell(row=5, column=9, value=l_nr).font = font_normal
-
     for c_idx in range(1, 10):
-        ws_linia.cell(row=5, column=c_idx).border = Border(
-            top=thick_black, bottom=thick_black,
-            left=thick_black if c_idx == 1 else thin_black,
-            right=thick_black if c_idx == 9 else thin_black
-        )
-
+        ws_linia.cell(row=5, column=c_idx).border = Border(top=thick_black, bottom=thick_black, left=thick_black if c_idx == 1 else thin_black, right=thick_black if c_idx == 9 else thin_black)
     ws_linia.cell(row=7, column=1, value="Kontrola pracowników przed przystąpieniem do pracy (jeśli N - powód):").font = Font(name="Calibri", size=9)
     ws_linia.cell(row=7, column=12, value="+").font = font_bold
     ws_linia.cell(row=8, column=1, value="Sprawdzenie sprawności/czystości urządzeń przed rozpoczęciem pracy:").font = Font(name="Calibri", size=9)
     ws_linia.cell(row=8, column=12, value="+").font = font_bold
-
     for r_idx in [7, 8]:
         for c_idx in range(1, 13):
-            ws_linia.cell(row=r_idx, column=c_idx).border = Border(
-                top=thick_black if r_idx == 7 else None,
-                bottom=thick_black if r_idx == 8 else None,
-                left=thick_black if c_idx == 1 else None,
-                right=thick_black if c_idx == 12 else None
-            )
-
+            ws_linia.cell(row=r_idx, column=c_idx).border = Border(top=thick_black if r_idx == 7 else None, bottom=thick_black if r_idx == 8 else None, left=thick_black if c_idx == 1 else None, right=thick_black if c_idx == 12 else None)
     ws_linia['A3'] = f"ROZCHÓD WEWNĘTRZNY - OCENA PRODUKTU - WYRÓB GOTOWY (ZMIANA {zmiana_label})"
     ws_linia['A3'].font = Font(name="Calibri", size=13, bold=True, color="1F497D")
     ws_linia.merge_cells('F10:H10')
     ws_linia.cell(row=10, column=6, value="Ocena i zwolnienie partii produktu*\nCP4 Wygląd produktu, prawidłowa, czytelna etykieta***")
-
     for r in range(10, 12):
         for c in range(1, 15):
             cell_curr = ws_linia.cell(row=r, column=c)
             cell_curr.fill = fill_header
-            cell_curr.border = Border(
-                top=thick_black if r == 10 else thin_black,
-                bottom=thick_black if r == 11 else thin_black,
-                left=thick_black if c == 1 else thin_black,
-                right=thick_black if c == 14 else thin_black
-            )
+            cell_curr.border = Border(top=thick_black if r == 10 else thin_black, bottom=thick_black if r == 11 else thin_black, left=thick_black if c == 1 else thin_black, right=thick_black if c == 14 else thin_black)
             cell_curr.font = Font(name="Calibri", size=9, bold=True, color="FFFFFF")
             cell_curr.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-
-    ws_linia.cell(row=10, column=1, value="Kod")
-    ws_linia.cell(row=10, column=2, value="Nazwa produktu")
-    ws_linia.cell(row=10, column=3, value="Odbiorca")
-    ws_linia.cell(row=10, column=4, value="Data przydatności / Nr partii")
-    ws_linia.cell(row=10, column=5, value="Ilość")
-    ws_linia.cell(row=11, column=6, value="P")
-    ws_linia.cell(row=11, column=7, value="S")
-    ws_linia.cell(row=11, column=8, value="K")
-    ws_linia.cell(row=10, column=9, value="Nr partii etykiety GÓRNEJ/OKUB")
-    ws_linia.cell(row=10, column=10, value="Nr partii etykiety DOLNEJ")
-    ws_linia.cell(row=10, column=11, value="Godz. rozpoczęcia")
-    ws_linia.cell(row=10, column=12, value="Godz. zakończenia")
-    ws_linia.cell(row=10, column=13, value="Prawidłowe oczyszczenie linii z pozostałych etykiet, banderol, kartonów przed rozpoczęciem produkcji kolejnego produktu*")
-    ws_linia.cell(row=10, column=14, value="Operator")
-
-    ws_linia.row_dimensions[10].height = 45
-    ws_linia.row_dimensions[11].height = 20
-
+    for c_i, h_t in enumerate(["Kod", "Nazwa produktu", "Odbiorca", "Data przydatności / Nr partii", "Ilość"], start=1):
+        ws_linia.cell(row=10, column=c_i, value=h_t)
+    for c_i, s_t in enumerate(["P", "S", "K"], start=6):
+        ws_linia.cell(row=11, column=c_i, value=s_t)
+    for c_i, h_t in [(9, "Nr partii etykiety GÓRNEJ/OKUB"), (10, "Nr partii etykiety DOLNEJ"), (11, "Godz. rozpoczęcia"), (12, "Godz. zakończenia"), (13, "Prawidłowe oczyszczenie linii z pozostałych etykiet, banderol, kartonów przed rozpoczęciem produkcji kolejnego produktu*"), (14, "Operator")]:
+        ws_linia.cell(row=10, column=c_i, value=h_t)
+    ws_linia.row_dimensions[10].height, ws_linia.row_dimensions[11].height = 45, 20
     curr_r = 12
     for item in wpisy_linii:
-        w_dane = [
-            str(item['kod']), item['nazwa'], item['odbiorca'],
-            f"{item['data_przyd']} / {item['partia_prod']}", int(item['ilosc']),
-            "+", "+", "+", item['etykieta_gora'], item['etykieta_dol'],
-            item['czas_start'], item['czas_koniec'], " + ", item['operator']
-        ]
+        w_dane = [str(item['kod']), item['nazwa'], item['odbiorca'], f"{item['data_przyd']} / {item['partia_prod']}", int(item['ilosc']), "+", "+", "+", item['etykieta_gora'], item['etykieta_dol'], item['czas_start'], item['czas_koniec'], " + ", item['operator']]
         for col_idx, val in enumerate(w_dane, start=1):
             cell = ws_linia.cell(row=curr_r, column=col_idx, value=val)
             cell.font = font_normal
-            cell.border = Border(
-                top=thin_black,
-                bottom=thick_black if len(wpisy_linii) == (curr_r - 11) else thin_black,
-                left=thick_black if col_idx == 1 else thin_black,
-                right=thick_black if col_idx == 14 else thin_black
-            )
+            cell.border = Border(top=thin_black, bottom=thick_black if len(wpisy_linii) == (curr_r - 11) else thin_black, left=thick_black if col_idx == 1 else thin_black, right=thick_black if col_idx == 14 else thin_black)
             cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         ws_linia.row_dimensions[curr_r].height = 24
         curr_r += 1
-
     foot_r = curr_r + 2
     ws_linia.cell(row=foot_r, column=1, value="***kontrola na początku P, w środku S i na końcu K produkcji danego produktu").font = Font(name="Calibri", size=8, italic=True)
     ws_linia.cell(row=foot_r+1, column=1, value="dodatkowo (3 pomiary) przy zmianie rolki etykiet/kartonu, po awarii sprzętu").font = Font(name="Calibri", size=8, italic=True)
     ws_linia.cell(row=foot_r+3, column=1, value="Weryfikacja brygadzisty / kierownika (podpis): ........................................................................").font = font_bold
-
-    kolumny_szerokosci = {
-        'A': 12, 'B': 26, 'C': 16, 'D': 24, 'E': 10,
-        'F': 6, 'G': 6, 'H': 6, 'I': 18, 'J': 18, 'K': 14, 'L': 14, 'M': 24, 'N': 20
-    }
-    for let, szer in kolumny_szerokosci.items():
+    for let, szer in {'A': 12, 'B': 26, 'C': 16, 'D': 24, 'E': 10, 'F': 6, 'G': 6, 'H': 6, 'I': 18, 'J': 18, 'K': 14, 'L': 14, 'M': 24, 'N': 20}.items():
         ws_linia.column_dimensions[let].width = szer
 
 @app.route('/generate', methods=['GET', 'POST'])
 def generate():
-    if 'user' not in session:
-        return redirect(url_for('login'))
-
-    dzis = datetime.now().strftime('%Y-%m-%d')
+    if 'user' not in session: return redirect(url_for('login'))
+    dzis = teraz_pl().strftime('%Y-%m-%d')
     wybrana_data = request.args.get('data', dzis)
     typ_raportu = request.args.get('typ_raportu', 'rozchod_osobne_arkusze')
-
     wpisy_dla_dnia = [{
-        "linia": w.linia, "zmiana": w.zmiana, "kod": w.kod,
-        "nazwa": w.nazwa, "odbiorca": w.odbiorca, "ilosc": w.ilosc,
-        "data_przyd": w.data_przyd, "partia_prod": w.partia_prod,
+        "linia": w.linia, "zmiana": w.zmiana, "kod": w.kod, "nazwa": w.nazwa, "odbiorca": w.odbiorca,
+        "ilosc": w.ilosc, "data_przyd": w.data_przyd, "partia_prod": w.partia_prod,
         "etykieta_gora": w.etykieta_gora, "etykieta_dol": w.etykieta_dol,
         "czas_start": w.czas_start, "czas_koniec": w.czas_koniec, "operator": w.operator
     } for w in WpisProdukcyjnyModel.query.filter_by(data=wybrana_data).all()]
-
     wb = openpyxl.Workbook()
     font_title = Font(name="Calibri", size=14, bold=True, color="1F497D")
     font_header = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
     font_bold = Font(name="Calibri", size=10, bold=True)
     font_normal = Font(name="Calibri", size=10)
     fill_header = PatternFill(start_color="1F497D", end_color="1F497D", fill_type="solid")
-    thin_border = Border(
-        left=Side(style='thin', color='D9D9D9'), right=Side(style='thin', color='D9D9D9'),
-        top=Side(style='thin', color='D9D9D9'), bottom=Side(style='thin', color='D9D9D9')
-    )
+    thin_border = Border(left=Side(style='thin', color='D9D9D9'), right=Side(style='thin', color='D9D9D9'), top=Side(style='thin', color='D9D9D9'), bottom=Side(style='thin', color='D9D9D9'))
 
     if typ_raportu == 'postep_realizacja':
         ws_p = wb.active
@@ -5021,49 +4380,31 @@ def generate():
         ws_p.views.sheetView[0].showGridLines = True
         ws_p['A1'] = f"RAPORT POSTĘPU I REALIZACJI PLANU - {wybrana_data}"
         ws_p['A1'].font = font_title
-
         plan_map = {p.kod: int(p.ilosc) for p in PlanModel.query.filter_by(data=wybrana_data).all()}
-        wykonane_map = {}
-        wykonane_z1_map = {}
-        wykonane_z2_map = {}
+        wykonane_map, wykonane_z1_map, wykonane_z2_map = {}, {}, {}
         for item in wpisy_dla_dnia:
             il = int(item['ilosc'])
             wykonane_map[item['kod']] = wykonane_map.get(item['kod'], 0) + il
-            if str(item['zmiana']) == '1':
-                wykonane_z1_map[item['kod']] = wykonane_z1_map.get(item['kod'], 0) + il
-            elif str(item['zmiana']) == '2':
-                wykonane_z2_map[item['kod']] = wykonane_z2_map.get(item['kod'], 0) + il
-
-        headers_p = ["Kod artykułu", "Nazwa produktu", "Odbiorca", "Plan", "Zmiana 1", "Zmiana 2", "Wykonano", "Pozostało", "Nadwyżka", "% Realizacji"]
+            if str(item['zmiana']) == '1': wykonane_z1_map[item['kod']] = wykonane_z1_map.get(item['kod'], 0) + il
+            elif str(item['zmiana']) == '2': wykonane_z2_map[item['kod']] = wykonane_z2_map.get(item['kod'], 0) + il
         ws_p.row_dimensions[3].height = 25
-        for c_idx, h_text in enumerate(headers_p, start=1):
+        for c_idx, h_text in enumerate(["Kod artykułu", "Nazwa produktu", "Odbiorca", "Plan", "Zmiana 1", "Zmiana 2", "Wykonano", "Pozostało", "Nadwyżka", "% Realizacji"], start=1):
             c = ws_p.cell(row=3, column=c_idx, value=h_text)
-            c.font = font_header
-            c.fill = fill_header
-            c.alignment = Alignment(horizontal="center", vertical="center")
-            c.border = thin_border
-
+            c.font, c.fill, c.alignment, c.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
         produkty_all = {p.kod: {"nazwa": p.nazwa, "odbiorca": p.odbiorca} for p in ArtykulModel.query.all()}
         r_p = 4
         for kod, plan_val in plan_map.items():
             wyk = wykonane_map.get(kod, 0)
-            wyk1 = wykonane_z1_map.get(kod, 0)
-            wyk2 = wykonane_z2_map.get(kod, 0)
-            poz = max(plan_val - wyk, 0)
-            nad = max(wyk - plan_val, 0)
+            wyk1, wyk2 = wykonane_z1_map.get(kod, 0), wykonane_z2_map.get(kod, 0)
+            poz, nad = max(plan_val - wyk, 0), max(wyk - plan_val, 0)
             proc = round(wyk / plan_val * 100) if plan_val > 0 else 0
             p_info = produkty_all.get(kod, {})
-            vals = [str(kod), p_info.get("nazwa", "Nieznany"), p_info.get("odbiorca", "-"), int(plan_val), int(wyk1), int(wyk2), int(wyk), int(poz), int(nad), f"{proc}%"]
-            for c_idx, val in enumerate(vals, start=1):
+            for c_idx, val in enumerate([str(kod), p_info.get("nazwa", "Nieznany"), p_info.get("odbiorca", "-"), int(plan_val), int(wyk1), int(wyk2), int(wyk), int(poz), int(nad), f"{proc}%"], start=1):
                 cell = ws_p.cell(row=r_p, column=c_idx, value=val)
-                cell.font = font_normal
-                cell.border = thin_border
-                cell.alignment = Alignment(horizontal="center" if c_idx not in [2, 3] else "left", vertical="center")
+                cell.font, cell.border, cell.alignment = font_normal, thin_border, Alignment(horizontal="center" if c_idx not in [2, 3] else "left", vertical="center")
             r_p += 1
-
         for col in ws_p.columns:
-            max_l = max(len(str(cell.value or '')) for cell in col)
-            ws_p.column_dimensions[openpyxl.utils.get_column_letter(col[0].column)].width = max(max_l + 4, 15)
+            ws_p.column_dimensions[openpyxl.utils.get_column_letter(col[0].column)].width = max(max(len(str(cell.value or '')) for cell in col) + 4, 15)
         download_name = f"Raport_Postepu_{wybrana_data}.xlsx"
 
     elif typ_raportu == 'wydajnosc':
@@ -5072,50 +4413,32 @@ def generate():
         ws_wyd.views.sheetView[0].showGridLines = True
         ws_wyd['A1'] = f"RAPORT WYDAJNOŚCI (SZT/H) - {wybrana_data}"
         ws_wyd['A1'].font = font_title
-
         stats = {}
         for item in wpisy_dla_dnia:
             key = f"L{item['linia']}_Z{item['zmiana']}"
-            if key not in stats:
-                stats[key] = {"sztuki": 0, "przedzialy": []}
+            if key not in stats: stats[key] = {"sztuki": 0, "przedzialy": []}
             stats[key]["sztuki"] += int(item['ilosc'])
             try:
-                t1 = datetime.strptime(item['czas_start'], '%H:%M')
-                t2 = datetime.strptime(item['czas_koniec'], '%H:%M')
-                m1 = t1.hour * 60 + t1.minute
-                m2 = t2.hour * 60 + t2.minute
-                if m2 > m1:
-                    stats[key]["przedzialy"].append((m1, m2))
-            except Exception:
-                pass
-
-        headers_w = ["Linia", "Zmiana", "Wyprodukowano sztuk", "Czas pracy (godziny)", "Wydajność (szt/h)"]
+                t1, t2 = datetime.strptime(item['czas_start'], '%H:%M'), datetime.strptime(item['czas_koniec'], '%H:%M')
+                m1, m2 = t1.hour * 60 + t1.minute, t2.hour * 60 + t2.minute
+                if m2 > m1: stats[key]["przedzialy"].append((m1, m2))
+            except Exception: pass
         ws_wyd.row_dimensions[3].height = 25
-        for c_idx, h_text in enumerate(headers_w, start=1):
+        for c_idx, h_text in enumerate(["Linia", "Zmiana", "Wyprodukowano sztuk", "Czas pracy (godziny)", "Wydajność (szt/h)"], start=1):
             c = ws_wyd.cell(row=3, column=c_idx, value=h_text)
-            c.font = font_header
-            c.fill = fill_header
-            c.alignment = Alignment(horizontal="center", vertical="center")
-            c.border = thin_border
-
+            c.font, c.fill, c.alignment, c.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
         r_w = 4
         for l_nr in ['1', '2', '3', '4']:
             for z_nr in ['1', '2']:
                 s = stats.get(f"L{l_nr}_Z{z_nr}", {"sztuki": 0, "przedzialy": []})
-                czas_minut = oblicz_czas_bez_nakladania(s["przedzialy"])
-                godz = round(czas_minut / 60.0, 2)
+                godz = round(oblicz_czas_bez_nakladania(s["przedzialy"]) / 60.0, 2)
                 wyd = round(s["sztuki"] / godz, 1) if godz > 0 else 0
-                vals_w = [f"Linia {l_nr}", f"Zmiana {z_nr}", int(s["sztuki"]), godz, f"{wyd} szt/h"]
-                for c_idx, val in enumerate(vals_w, start=1):
+                for c_idx, val in enumerate([f"Linia {l_nr}", f"Zmiana {z_nr}", int(s["sztuki"]), godz, f"{wyd} szt/h"], start=1):
                     cell = ws_wyd.cell(row=r_w, column=c_idx, value=val)
-                    cell.font = font_bold if c_idx in [3, 5] else font_normal
-                    cell.border = thin_border
-                    cell.alignment = Alignment(horizontal="center", vertical="center")
+                    cell.font, cell.border, cell.alignment = font_bold if c_idx in [3, 5] else font_normal, thin_border, Alignment(horizontal="center", vertical="center")
                 r_w += 1
-
         for col in ws_wyd.columns:
-            max_l = max(len(str(cell.value or '')) for cell in col)
-            ws_wyd.column_dimensions[openpyxl.utils.get_column_letter(col[0].column)].width = max(max_l + 4, 18)
+            ws_wyd.column_dimensions[openpyxl.utils.get_column_letter(col[0].column)].width = max(max(len(str(cell.value or '')) for cell in col) + 4, 18)
         download_name = f"Raport_Wydajnosci_{wybrana_data}.xlsx"
 
     elif typ_raportu == 'wydajnosc_rbh':
@@ -5124,46 +4447,26 @@ def generate():
         ws_rbh.views.sheetView[0].showGridLines = True
         ws_rbh['A1'] = f"RAPORT WYDAJNOŚCI NA ROBOCZOGODZINĘ (SZT./RBH) - {wybrana_data}"
         ws_rbh['A1'].font = font_title
-
         sztuki_per_line_shift = {(str(i), z): 0 for i in [1, 2, 3, 4, 5, 6] for z in ['1', '2']}
         for item in wpisy_dla_dnia:
-            l_key = str(item['linia'])
-            z_key = str(item['zmiana'])
-            if (l_key, z_key) in sztuki_per_line_shift:
-                sztuki_per_line_shift[(l_key, z_key)] += int(item['ilosc'] or 0)
-
-        now_dt = datetime.now()
+            if (str(item['linia']), str(item['zmiana'])) in sztuki_per_line_shift:
+                sztuki_per_line_shift[(str(item['linia']), str(item['zmiana']))] += int(item['ilosc'] or 0)
+        now_dt = teraz_pl()
         emp_sec_per_line_shift = {(i, z): 0 for i in [1, 2, 3, 4, 5, 6] for z in ['1', '2']}
         next_day_iso = (datetime.strptime(wybrana_data, '%Y-%m-%d') + timedelta(days=1)).strftime('%Y-%m-%d')
-
         for eh in PracownikSesjaHistoriaModel.query.filter(PracownikSesjaHistoriaModel.iso_date.in_([wybrana_data, next_day_iso])).all():
             dzien_roboczy, zm = okresl_dzien_roboczy_i_zmiane(eh.start_time_iso)
             if dzien_roboczy == wybrana_data and (eh.line_id, zm) in emp_sec_per_line_shift:
                 emp_sec_per_line_shift[(eh.line_id, zm)] += int(eh.duration_sec or 0)
-
         for act in PracownikSesjaAktywnaModel.query.filter(PracownikSesjaAktywnaModel.iso_date.in_([wybrana_data, next_day_iso])).all():
             dzien_roboczy, zm = okresl_dzien_roboczy_i_zmiane(act.start_time_iso)
             if dzien_roboczy == wybrana_data and (act.line_id, zm) in emp_sec_per_line_shift:
                 dt_s = parse_iso_dt(act.start_time_iso)
-                if dt_s:
-                    emp_sec_per_line_shift[(act.line_id, zm)] += max(0, int((now_dt - dt_s).total_seconds()))
-
-        headers_r = [
-            "Linia",
-            "Zmiana",
-            "Wyprodukowano sztuk",
-            "Suma czasów pracowników (HH:MM:SS)",
-            "Suma czasów pracowników (rbh)",
-            "Wydajność (szt. / rbh)"
-        ]
+                if dt_s: emp_sec_per_line_shift[(act.line_id, zm)] += max(0, int((now_dt - dt_s).total_seconds()))
         ws_rbh.row_dimensions[3].height = 25
-        for c_idx, h_text in enumerate(headers_r, start=1):
+        for c_idx, h_text in enumerate(["Linia", "Zmiana", "Wyprodukowano sztuk", "Suma czasów pracowników (HH:MM:SS)", "Suma czasów pracowników (rbh)", "Wydajność (szt. / rbh)"], start=1):
             c = ws_rbh.cell(row=3, column=c_idx, value=h_text)
-            c.font = font_header
-            c.fill = fill_header
-            c.alignment = Alignment(horizontal="center", vertical="center")
-            c.border = thin_border
-
+            c.font, c.fill, c.alignment, c.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
         r_idx = 4
         for lid in [1, 2, 3, 4, 5, 6]:
             for zm in ['1', '2']:
@@ -5171,25 +4474,12 @@ def generate():
                 sec_total = emp_sec_per_line_shift[(lid, zm)]
                 rbh = round(sec_total / 3600.0, 2)
                 wyd_rbh = round(szt / (sec_total / 3600.0), 1) if sec_total > 0 else 0.0
-
-                row_vals = [
-                    f"Linia {lid}",
-                    f"Zmiana {zm}",
-                    szt,
-                    format_sec_hhmmss(sec_total),
-                    rbh,
-                    f"{wyd_rbh} szt./rbh"
-                ]
-                for c_idx, val in enumerate(row_vals, start=1):
+                for c_idx, val in enumerate([f"Linia {lid}", f"Zmiana {zm}", szt, format_sec_hhmmss(sec_total), rbh, f"{wyd_rbh} szt./rbh"], start=1):
                     cell = ws_rbh.cell(row=r_idx, column=c_idx, value=val)
-                    cell.font = font_bold if c_idx in [3, 6] else font_normal
-                    cell.border = thin_border
-                    cell.alignment = Alignment(horizontal="center", vertical="center")
+                    cell.font, cell.border, cell.alignment = font_bold if c_idx in [3, 6] else font_normal, thin_border, Alignment(horizontal="center", vertical="center")
                 r_idx += 1
-
         for col in ws_rbh.columns:
-            max_l = max(len(str(cell.value or '')) for cell in col)
-            ws_rbh.column_dimensions[openpyxl.utils.get_column_letter(col[0].column)].width = max(max_l + 4, 20)
+            ws_rbh.column_dimensions[openpyxl.utils.get_column_letter(col[0].column)].width = max(max(len(str(cell.value or '')) for cell in col) + 4, 20)
         download_name = f"Raport_Wydajnosci_RBH_{wybrana_data}.xlsx"
 
     elif typ_raportu == 'monitoring_linie_pracownicy':
@@ -5198,155 +4488,93 @@ def generate():
         ws_m.views.sheetView[0].showGridLines = True
         ws_m['A1'] = f"RAPORT MONITORINGU LINII 1–6 I CZASU PRACOWNIKÓW - {wybrana_data}"
         ws_m['A1'].font = font_title
-
         next_day_iso = (datetime.strptime(wybrana_data, '%Y-%m-%d') + timedelta(days=1)).strftime('%Y-%m-%d')
-        zdarzenia_all = LiniaMonitorZdarzenieModel.query.filter(
-            LiniaMonitorZdarzenieModel.iso_date.in_([wybrana_data, next_day_iso])
-        ).order_by(LiniaMonitorZdarzenieModel.start_iso.desc()).all()
-        zdarzenia = [z for z in zdarzenia_all if okresl_dzien_roboczy_i_zmiane(z.start_iso)[0] == wybrana_data]
-
-        sesje_hist_all = PracownikSesjaHistoriaModel.query.filter(
-            PracownikSesjaHistoriaModel.iso_date.in_([wybrana_data, next_day_iso])
-        ).order_by(PracownikSesjaHistoriaModel.start_time_iso.desc()).all()
-        sesje_hist = [s for s in sesje_hist_all if okresl_dzien_roboczy_i_zmiane(s.start_time_iso)[0] == wybrana_data]
-
+        zdarzenia = [z for z in LiniaMonitorZdarzenieModel.query.filter(LiniaMonitorZdarzenieModel.iso_date.in_([wybrana_data, next_day_iso])).order_by(LiniaMonitorZdarzenieModel.start_iso.desc()).all() if okresl_dzien_roboczy_i_zmiane(z.start_iso)[0] == wybrana_data]
+        sesje_hist = [s for s in PracownikSesjaHistoriaModel.query.filter(PracownikSesjaHistoriaModel.iso_date.in_([wybrana_data, next_day_iso])).order_by(PracownikSesjaHistoriaModel.start_time_iso.desc()).all() if okresl_dzien_roboczy_i_zmiane(s.start_time_iso)[0] == wybrana_data]
         prac_meta = {p.emp_id: p.stanowisko for p in PracownikQrModel.query.all()}
-
         line_shift_times = {(lid, zm): {"work_sec": 0, "stop_sec": 0} for lid in [1, 2, 3, 4, 5, 6] for zm in ['1', '2']}
         for z in zdarzenia:
             _, zm_z = okresl_dzien_roboczy_i_zmiane(z.start_iso)
-            key = (z.linia_id, zm_z)
-            if key in line_shift_times:
-                if z.event_type == 'PRACA':
-                    line_shift_times[key]["work_sec"] += int(z.duration_sec or 0)
-                elif z.event_type == 'POSTÓJ':
-                    line_shift_times[key]["stop_sec"] += int(z.duration_sec or 0)
-
-        now_dt = datetime.now()
+            if (z.linia_id, zm_z) in line_shift_times:
+                if z.event_type == 'PRACA': line_shift_times[(z.linia_id, zm_z)]["work_sec"] += int(z.duration_sec or 0)
+                elif z.event_type == 'POSTÓJ': line_shift_times[(z.linia_id, zm_z)]["stop_sec"] += int(z.duration_sec or 0)
+        now_dt = teraz_pl()
         for stan_l in LiniaMonitorStanModel.query.all():
             if stan_l.status in ['RUNNING', 'STOPPED'] and stan_l.start_time_iso:
                 dz_s, zm_s = okresl_dzien_roboczy_i_zmiane(stan_l.start_time_iso)
                 dt_s = parse_iso_dt(stan_l.start_time_iso)
                 if dz_s == wybrana_data and dt_s and (stan_l.linia_id, zm_s) in line_shift_times:
                     elapsed_s = max(0, int((now_dt - dt_s).total_seconds()))
-                    if stan_l.status == 'RUNNING':
-                        line_shift_times[(stan_l.linia_id, zm_s)]["work_sec"] += elapsed_s
-                    else:
-                        line_shift_times[(stan_l.linia_id, zm_s)]["stop_sec"] += elapsed_s
-
-        headers_m = ["Linia", "Typ zdarzenia", "Rozpoczęcie", "Zakończenie", "Czas trwania", "Przyczyna postoju", "Rozpoczął (login)", "Zakończył (login)"]
+                    if stan_l.status == 'RUNNING': line_shift_times[(stan_l.linia_id, zm_s)]["work_sec"] += elapsed_s
+                    else: line_shift_times[(stan_l.linia_id, zm_s)]["stop_sec"] += elapsed_s
         ws_m.row_dimensions[3].height = 24
-        for c_idx, h_text in enumerate(headers_m, start=1):
+        for c_idx, h_text in enumerate(["Linia", "Typ zdarzenia", "Rozpoczęcie", "Zakończenie", "Czas trwania", "Przyczyna postoju", "Rozpoczął (login)", "Zakończył (login)"], start=1):
             c = ws_m.cell(row=3, column=c_idx, value=h_text)
-            c.font = font_header
-            c.fill = fill_header
-            c.alignment = Alignment(horizontal="center", vertical="center")
-            c.border = thin_border
-
-        headers_sum = ["Linia", "Zmiana", "Łączny czas pracy (HH:MM:SS)", "Łączny czas postojów (HH:MM:SS)", "Praca / Postój (godz.)"]
-        for idx_s, h_s_text in enumerate(headers_sum, start=10):
+            c.font, c.fill, c.alignment, c.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
+        for idx_s, h_s_text in enumerate(["Linia", "Zmiana", "Łączny czas pracy (HH:MM:SS)", "Łączny czas postojów (HH:MM:SS)", "Praca / Postój (godz.)"], start=10):
             cs = ws_m.cell(row=3, column=idx_s, value=h_s_text)
-            cs.font = font_header
-            cs.fill = fill_header
-            cs.alignment = Alignment(horizontal="center", vertical="center")
-            cs.border = thin_border
-
+            cs.font, cs.fill, cs.alignment, cs.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
         row_sum_idx = 4
         for lid in [1, 2, 3, 4, 5, 6]:
             for zm in ['1', '2']:
-                w_sec = line_shift_times[(lid, zm)]["work_sec"]
-                s_sec = line_shift_times[(lid, zm)]["stop_sec"]
-                vals_sum = [f"Linia {lid}", f"Zmiana {zm}", format_sec_hhmmss(w_sec), format_sec_hhmmss(s_sec), f"{round(w_sec / 3600.0, 2)}h / {round(s_sec / 3600.0, 2)}h"]
-                for offset_c, val_s in enumerate(vals_sum):
+                w_sec, s_sec = line_shift_times[(lid, zm)]["work_sec"], line_shift_times[(lid, zm)]["stop_sec"]
+                for offset_c, val_s in enumerate([f"Linia {lid}", f"Zmiana {zm}", format_sec_hhmmss(w_sec), format_sec_hhmmss(s_sec), f"{round(w_sec / 3600.0, 2)}h / {round(s_sec / 3600.0, 2)}h"]):
                     cell_s = ws_m.cell(row=row_sum_idx, column=10 + offset_c, value=val_s)
-                    cell_s.font = font_bold if offset_c in [0, 2, 3] else font_normal
-                    cell_s.border = thin_border
-                    cell_s.alignment = Alignment(horizontal="center", vertical="center")
+                    cell_s.font, cell_s.border, cell_s.alignment = font_bold if offset_c in [0, 2, 3] else font_normal, thin_border, Alignment(horizontal="center", vertical="center")
                 row_sum_idx += 1
-
         rm = 4
         for z in zdarzenia:
-            vals_m = [f"Linia {z.linia_id}", z.event_type, z.start_iso, z.end_iso, format_sec_hhmmss(z.duration_sec), z.reason or '-', z.started_by_login or '-', z.ended_by_login or '-']
-            for c_idx, val in enumerate(vals_m, start=1):
+            for c_idx, val in enumerate([f"Linia {z.linia_id}", z.event_type, z.start_iso, z.end_iso, format_sec_hhmmss(z.duration_sec), z.reason or '-', z.started_by_login or '-', z.ended_by_login or '-'], start=1):
                 cell = ws_m.cell(row=rm, column=c_idx, value=val)
-                cell.font = font_normal
-                cell.border = thin_border
-                cell.alignment = Alignment(horizontal="center", vertical="center")
+                cell.font, cell.border, cell.alignment = font_normal, thin_border, Alignment(horizontal="center", vertical="center")
             rm += 1
-
         ws_emp = wb.create_sheet(title="Czasy Pracowników")
         ws_emp.views.sheetView[0].showGridLines = True
         ws_emp['A1'] = f"CZASY PRACY PRACOWNIKÓW NA LINIACH - {wybrana_data}"
         ws_emp['A1'].font = font_title
-
-        headers_e = ["ID Pracownika", "Pracownik", "Stanowisko", "Linia", "Rozpoczęcie", "Zakończenie", "Czas (HH:MM:SS)", "Czas (rbh)"]
         ws_emp.row_dimensions[3].height = 24
-        for c_idx, h_text in enumerate(headers_e, start=1):
+        for c_idx, h_text in enumerate(["ID Pracownika", "Pracownik", "Stanowisko", "Linia", "Rozpoczęcie", "Zakończenie", "Czas (HH:MM:SS)", "Czas (rbh)"], start=1):
             c = ws_emp.cell(row=3, column=c_idx, value=h_text)
-            c.font = font_header
-            c.fill = fill_header
-            c.alignment = Alignment(horizontal="center", vertical="center")
-            c.border = thin_border
-
+            c.font, c.fill, c.alignment, c.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
         re_row = 4
         for s in sesje_hist:
             dur_s = int(s.duration_sec or 0)
-            vals_e = [s.emp_id, s.emp_name, prac_meta.get(s.emp_id) or "-", f"Linia {s.line_id}", s.start_time_iso, s.end_time_iso, format_sec_hhmmss(dur_s), round(dur_s / 3600.0, 2)]
-            for c_idx, val in enumerate(vals_e, start=1):
+            for c_idx, val in enumerate([s.emp_id, s.emp_name, prac_meta.get(s.emp_id) or "-", f"Linia {s.line_id}", s.start_time_iso, s.end_time_iso, format_sec_hhmmss(dur_s), round(dur_s / 3600.0, 2)], start=1):
                 cell = ws_emp.cell(row=re_row, column=c_idx, value=val)
-                cell.font = font_normal
-                cell.border = thin_border
-                cell.alignment = Alignment(horizontal="center", vertical="center")
+                cell.font, cell.border, cell.alignment = font_normal, thin_border, Alignment(horizontal="center", vertical="center")
             re_row += 1
-
         for sheet_curr in [ws_m, ws_emp]:
             for col in sheet_curr.columns:
-                max_l = max(len(str(cell.value or '')) for cell in col)
-                sheet_curr.column_dimensions[openpyxl.utils.get_column_letter(col[0].column)].width = max(max_l + 4, 18)
-
+                sheet_curr.column_dimensions[openpyxl.utils.get_column_letter(col[0].column)].width = max(max(len(str(cell.value or '')) for cell in col) + 4, 18)
         download_name = f"Raport_Monitoring_Pracownicy_{wybrana_data}.xlsx"
 
     else:
         if not wpisy_dla_dnia:
             return f"Brak wpisów do wygenerowania dla daty {wybrana_data}!"
-
-        linie_numery = ['1', '2', '3', '4']
-        first_sheet_ref = [True]
-
+        linie_numery, first_sheet_ref = ['1', '2', '3', '4'], [True]
         if typ_raportu == 'rozchod_zmiana_1':
             for l_nr in linie_numery:
                 wpisy_z1 = [w for w in wpisy_dla_dnia if str(w['linia']) == l_nr and str(w['zmiana']) == '1']
-                if wpisy_z1:
-                    stworz_arkusz_linii(wb, f"Linia {l_nr} - Z1", wpisy_z1, wybrana_data, "1", l_nr, first_sheet_ref)
+                if wpisy_z1: stworz_arkusz_linii(wb, f"Linia {l_nr} - Z1", wpisy_z1, wybrana_data, "1", l_nr, first_sheet_ref)
             download_name = f"Raport_Rozchod_Z1_{wybrana_data}.xlsx"
-
         elif typ_raportu == 'rozchod_zmiana_2':
             for l_nr in linie_numery:
                 wpisy_z2 = [w for w in wpisy_dla_dnia if str(w['linia']) == l_nr and str(w['zmiana']) == '2']
-                if wpisy_z2:
-                    stworz_arkusz_linii(wb, f"Linia {l_nr} - Z2", wpisy_z2, wybrana_data, "2", l_nr, first_sheet_ref)
+                if wpisy_z2: stworz_arkusz_linii(wb, f"Linia {l_nr} - Z2", wpisy_z2, wybrana_data, "2", l_nr, first_sheet_ref)
             download_name = f"Raport_Rozchod_Z2_{wybrana_data}.xlsx"
-
         else:
             for zm_nr in ['1', '2']:
                 for l_nr in linie_numery:
                     wpisy_z = [w for w in wpisy_dla_dnia if str(w['linia']) == l_nr and str(w['zmiana']) == zm_nr]
-                    if wpisy_z:
-                        stworz_arkusz_linii(wb, f"Linia {l_nr} - Z{zm_nr}", wpisy_z, wybrana_data, zm_nr, l_nr, first_sheet_ref)
+                    if wpisy_z: stworz_arkusz_linii(wb, f"Linia {l_nr} - Z{zm_nr}", wpisy_z, wybrana_data, zm_nr, l_nr, first_sheet_ref)
             download_name = f"Raport_Rozchod_Z1_Z2_{wybrana_data}.xlsx"
-
         if first_sheet_ref[0]:
             return f"Brak wpisów dla wybranego kryterium zmiany w dniu {wybrana_data}!"
 
     bio = io.BytesIO()
     wb.save(bio)
     bio.seek(0)
-    return send_file(
-        bio,
-        as_attachment=True,
-        download_name=download_name,
-        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    )
+    return send_file(bio, as_attachment=True, download_name=download_name, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 if __name__ == '__main__':
     app.run(port=5000, debug=True)
