@@ -123,6 +123,7 @@ class LiniaMonitorStanModel(db.Model):
     start_time_iso = db.Column(db.String(50), nullable=True)
     reason = db.Column(db.String(250), nullable=False, default='')
     started_by_login = db.Column(db.String(80), nullable=True)
+    zmiana = db.Column(db.String(10), nullable=False, default='1')
 
 class LiniaMonitorZdarzenieModel(db.Model):
     __tablename__ = 'linie_monitor_zdarzenia'
@@ -134,6 +135,7 @@ class LiniaMonitorZdarzenieModel(db.Model):
     duration_sec = db.Column(db.Integer, nullable=False, default=0)
     reason = db.Column(db.String(250), nullable=False, default='-')
     iso_date = db.Column(db.String(20), nullable=False)
+    zmiana = db.Column(db.String(10), nullable=False, default='1')
     started_by_login = db.Column(db.String(80), nullable=True)
     ended_by_login = db.Column(db.String(80), nullable=True)
 
@@ -143,6 +145,7 @@ class PracownikSesjaAktywnaModel(db.Model):
     emp_id = db.Column(db.String(50), nullable=False)
     emp_name = db.Column(db.String(150), nullable=False)
     line_id = db.Column(db.Integer, nullable=False)
+    zmiana = db.Column(db.String(10), nullable=False, default='1')
     start_time_iso = db.Column(db.String(50), nullable=False)
     iso_date = db.Column(db.String(20), nullable=False)
 
@@ -152,6 +155,7 @@ class PracownikSesjaHistoriaModel(db.Model):
     emp_id = db.Column(db.String(50), nullable=False)
     emp_name = db.Column(db.String(150), nullable=False)
     line_id = db.Column(db.Integer, nullable=False)
+    zmiana = db.Column(db.String(10), nullable=False, default='1')
     start_time_iso = db.Column(db.String(50), nullable=False)
     end_time_iso = db.Column(db.String(50), nullable=False)
     duration_sec = db.Column(db.Integer, nullable=False, default=0)
@@ -421,8 +425,12 @@ with app.app_context():
         with db.engine.begin() as conn:
             for col_sql in [
                 "ALTER TABLE linie_monitor_stan ADD COLUMN IF NOT EXISTS started_by_login VARCHAR(80)",
+                "ALTER TABLE linie_monitor_stan ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT '1'",
                 "ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS started_by_login VARCHAR(80)",
                 "ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS ended_by_login VARCHAR(80)",
+                "ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT '1'",
+                "ALTER TABLE pracownicy_sesje_aktywne ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT '1'",
+                "ALTER TABLE pracownicy_sesje_historia ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT '1'",
                 "ALTER TABLE linie_plan_stan ADD COLUMN IF NOT EXISTS wezwanie_opakowan_aktywne BOOLEAN DEFAULT FALSE",
                 "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS indeks_luzu VARCHAR(80) DEFAULT ''",
                 "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS indeks_wg VARCHAR(80) DEFAULT ''",
@@ -490,7 +498,7 @@ with app.app_context():
 
     for lid in [1, 2, 3, 4, 5, 6]:
         if not LiniaMonitorStanModel.query.get(lid):
-            db.session.add(LiniaMonitorStanModel(linia_id=lid, status='IDLE', start_time_iso=None, reason='', started_by_login=None))
+            db.session.add(LiniaMonitorStanModel(linia_id=lid, status='IDLE', start_time_iso=None, reason='', started_by_login=None, zmiana='1'))
         if not LiniaPlanStanModel.query.get(lid):
             db.session.add(LiniaPlanStanModel(
                 linia_id=lid, data_planu="", aktualny_kod="", nastepny_kod="",
@@ -718,21 +726,55 @@ def parse_iso_dt(iso_str):
     except Exception:
         return None
 
-def okresl_dzien_roboczy_i_zmiane(iso_str):
-    dt = parse_iso_dt(iso_str)
-    if not dt:
-        return None, '1'
-    if 4 <= dt.hour < 14:
-        return dt.strftime('%Y-%m-%d'), '1'
-    if dt.hour >= 14:
-        return dt.strftime('%Y-%m-%d'), '2'
-    return (dt - timedelta(days=1)).strftime('%Y-%m-%d'), '2'
-
 def format_sec_hhmmss(seconds):
     seconds = max(0, int(seconds or 0))
     return f"{seconds // 3600:02d}:{(seconds % 3600) // 60:02d}:{seconds % 60:02d}"
 
-def build_monitor_snapshot(target_date=None):
+def zakoncz_wszystkie_linie_i_pracownikow(now_dt=None, login_uzytkownika='system'):
+    now_dt = now_dt or teraz_pl()
+    now_iso = now_dt.isoformat()
+    today_iso = now_dt.strftime('%Y-%m-%d')
+
+    for stan in LiniaMonitorStanModel.query.all():
+        if stan.status != 'IDLE' and stan.start_time_iso:
+            prev_dt = parse_iso_dt(stan.start_time_iso)
+            dur = max(0, int((now_dt - prev_dt).total_seconds())) if prev_dt else 0
+            ev_date = prev_dt.strftime('%Y-%m-%d') if prev_dt else (str(stan.start_time_iso)[:10] or today_iso)
+            db.session.add(LiniaMonitorZdarzenieModel(
+                linia_id=stan.linia_id,
+                event_type='PRACA' if stan.status == 'RUNNING' else 'POSTÓJ',
+                start_iso=str(stan.start_time_iso),
+                end_iso=now_iso,
+                duration_sec=dur,
+                reason=stan.reason or '-',
+                iso_date=ev_date,
+                zmiana=stan.zmiana or '1',
+                started_by_login=stan.started_by_login or login_uzytkownika,
+                ended_by_login=login_uzytkownika
+            ))
+        stan.status = 'IDLE'
+        stan.start_time_iso = None
+        stan.reason = ''
+        stan.started_by_login = None
+
+    for act in PracownikSesjaAktywnaModel.query.all():
+        act_dt = parse_iso_dt(act.start_time_iso)
+        dur_emp = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
+        db.session.add(PracownikSesjaHistoriaModel(
+            emp_id=act.emp_id,
+            emp_name=act.emp_name,
+            line_id=act.line_id,
+            zmiana=act.zmiana or '1',
+            start_time_iso=str(act.start_time_iso),
+            end_time_iso=now_iso,
+            duration_sec=dur_emp,
+            iso_date=act.iso_date or today_iso
+        ))
+        db.session.delete(act)
+
+    db.session.commit()
+
+def build_monitor_snapshot(target_date=None, active_shift=None):
     now_dt = teraz_pl()
     today_iso = target_date or now_dt.strftime('%Y-%m-%d')
     stany_db = {s.linia_id: s for s in LiniaMonitorStanModel.query.all()}
@@ -748,38 +790,59 @@ def build_monitor_snapshot(target_date=None):
         start_iso = s.start_time_iso if s else None
         start_dt = parse_iso_dt(start_iso)
         current_elapsed = max(0, int((now_dt - start_dt).total_seconds())) if (status != 'IDLE' and start_dt) else 0
-        daily_work_sec = sum(int(h.duration_sec or 0) for h in zdarzenia_db if h.linia_id == lid and h.iso_date == today_iso and h.event_type == 'PRACA')
-        daily_stop_sec = sum(int(h.duration_sec or 0) for h in zdarzenia_db if h.linia_id == lid and h.iso_date == today_iso and h.event_type == 'POSTÓJ')
-        if status == 'RUNNING':
-            daily_work_sec += current_elapsed
-        elif status == 'STOPPED':
-            daily_stop_sec += current_elapsed
+        line_zm = s.zmiana if (s and s.zmiana) else (active_shift or '1')
 
-        total_emp_sec = sum(int(eh.duration_sec or 0) for eh in historia_emp_db if eh.line_id == lid and eh.iso_date == today_iso)
+        daily_work_sec = sum(
+            int(h.duration_sec or 0) for h in zdarzenia_db
+            if h.linia_id == lid and h.iso_date == today_iso and h.event_type == 'PRACA'
+            and (not active_shift or (h.zmiana or '1') == active_shift)
+        )
+        daily_stop_sec = sum(
+            int(h.duration_sec or 0) for h in zdarzenia_db
+            if h.linia_id == lid and h.iso_date == today_iso and h.event_type == 'POSTÓJ'
+            and (not active_shift or (h.zmiana or '1') == active_shift)
+        )
+        if not active_shift or line_zm == active_shift:
+            if status == 'RUNNING':
+                daily_work_sec += current_elapsed
+            elif status == 'STOPPED':
+                daily_stop_sec += current_elapsed
+
+        total_emp_sec = sum(
+            int(eh.duration_sec or 0) for eh in historia_emp_db
+            if eh.line_id == lid and eh.iso_date == today_iso
+            and (not active_shift or (eh.zmiana or '1') == active_shift)
+        )
         line_active_emps = []
         for act in aktywne_db:
             if act.line_id == lid:
+                act_zm = act.zmiana or '1'
                 act_dt = parse_iso_dt(act.start_time_iso)
-                if act_dt:
+                if act_dt and (not active_shift or act_zm == active_shift):
                     total_emp_sec += max(0, int((now_dt - act_dt).total_seconds()))
-                line_active_emps.append({"id": act.id, "empId": act.emp_id, "empName": act.emp_name, "startTimeIso": act.start_time_iso})
+                line_active_emps.append({
+                    "id": act.id, "empId": act.emp_id, "empName": act.emp_name,
+                    "zmiana": act_zm, "startTimeIso": act.start_time_iso
+                })
 
         line_events = [{
-            "id": h.id, "lineId": h.linia_id, "type": h.event_type, "startIso": h.start_iso,
-            "endIso": h.end_iso, "durationSec": h.duration_sec, "reason": h.reason, "isoDate": h.iso_date,
+            "id": h.id, "lineId": h.linia_id, "type": h.event_type, "zmiana": h.zmiana or '1',
+            "startIso": h.start_iso, "endIso": h.end_iso, "durationSec": h.duration_sec,
+            "reason": h.reason, "isoDate": h.iso_date,
             "startedByLogin": h.started_by_login, "endedByLogin": h.ended_by_login
-        } for h in zdarzenia_db if h.linia_id == lid]
+        } for h in zdarzenia_db if h.linia_id == lid and h.iso_date == today_iso and (not active_shift or (h.zmiana or '1') == active_shift)]
         line_events.sort(key=lambda x: x["startIso"], reverse=True)
 
         lines_payload[str(lid)] = {
-            "lineId": lid, "status": status, "startTimeIso": start_iso,
-            "reason": s.reason if s else '', "startedByLogin": s.started_by_login if s else None,
+            "lineId": lid, "status": status, "zmiana": line_zm,
+            "startTimeIso": start_iso, "reason": s.reason if s else '',
+            "startedByLogin": s.started_by_login if s else None,
             "currentElapsedSec": current_elapsed, "dailyWorkSec": daily_work_sec,
             "dailyStopSec": daily_stop_sec, "totalEmpSec": total_emp_sec,
             "activeEmployees": line_active_emps, "recentEvents": line_events[:3],
             "planState": line_plans.get(str(lid), {})
         }
-    return {"serverNowIso": now_dt.isoformat(), "todayIso": today_iso, "lines": lines_payload}
+    return {"serverNowIso": now_dt.isoformat(), "todayIso": today_iso, "activeShift": active_shift, "lines": lines_payload}
 
 # --- WIELOJĘZYCZNY SŁOWNIK (PL / EN / UK / ES) ---
 
@@ -789,7 +852,7 @@ T = {
         "wybierz_zm": "Wybierz zmianę roboczą:",
         "rozpocznij": "Rozpocznij pracę",
         "zmiana": "Aktualna zmiana",
-        "zmien_zm": "Zmień zmianę",
+        "zmien_zm": "Zakończ / zmień zmianę",
         "zalog_op": "Zalogowany operator",
         "linia_1": "Linia 1", "linia_2": "Linia 2", "linia_3": "Linia 3", "linia_4": "Linia 4",
         "plan_tab": "Plan Produkcyjny", "prog_tab": "Postęp / Realizacja", "wydajnosc_tab": "Wydajność (Szt/h)",
@@ -864,7 +927,7 @@ T = {
         "wybierz_zm": "Select work shift:",
         "rozpocznij": "Start shift",
         "zmiana": "Current shift",
-        "zmien_zm": "Change shift",
+        "zmien_zm": "End / change shift",
         "zalog_op": "Logged-in operator",
         "linia_1": "Line 1", "linia_2": "Line 2", "linia_3": "Line 3", "linia_4": "Line 4",
         "plan_tab": "Production Plan", "prog_tab": "Progress / Execution", "wydajnosc_tab": "Efficiency (Pcs/h)",
@@ -939,7 +1002,7 @@ T = {
         "wybierz_zm": "Оберіть робочу зміну:",
         "rozpocznij": "Розпочати зміну",
         "zmiana": "Поточна зміна",
-        "zmien_zm": "Змінити зміну",
+        "zmien_zm": "Завершити / змінити зміну",
         "zalog_op": "Авторизований оператор",
         "linia_1": "Лінія 1", "linia_2": "Лінія 2", "linia_3": "Лінія 3", "linia_4": "Лінія 4",
         "plan_tab": "План Виробництва", "prog_tab": "Прогрес / Виконання", "wydajnosc_tab": "Продуктивність (Шт/год)",
@@ -1014,7 +1077,7 @@ T = {
         "wybierz_zm": "Selecciona el turno de trabajo:",
         "rozpocznij": "Iniciar turno",
         "zmiana": "Turno actual",
-        "zmien_zm": "Cambiar turno",
+        "zmien_zm": "Finalizar / cambiar turno",
         "zalog_op": "Operador conectado",
         "linia_1": "Línea 1", "linia_2": "Línea 2", "linia_3": "Línea 3", "linia_4": "Línea 4",
         "plan_tab": "Plan de Producción", "prog_tab": "Progreso / Ejecución", "wydajnosc_tab": "Rendimiento (Uds/h)",
@@ -1091,8 +1154,7 @@ def get_lang_dict():
     if lang not in T:
         lang = 'pl'
     return T[lang], lang
-
-LOGIN_TEMPLATE = """
+    LOGIN_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="{{ lang }}">
 <head>
@@ -1173,15 +1235,24 @@ PRODUKCJA_MODULE_TEMPLATE = """
     body { background-color: #f1f5f9; margin: 0; padding: 20px; color: #1e293b; }
     .container { max-width: 1320px; margin: auto; }
 
+    .shift-gate-box { background: white; padding: 36px 28px; border-radius: 14px; box-shadow: 0 8px 24px rgba(15,23,42,0.08); max-width: 520px; margin: 40px auto; text-align: center; border: 1px solid #cbd5e1; }
+    .shift-gate-box h2 { margin-top: 0; color: #0f172a; }
+    .shift-gate-box select { margin: 14px 0 18px 0; padding: 11px 12px; font-size: 0.95rem; }
+    .btn-shift-start { background: #0284c7; color: white; border: none; padding: 12px 18px; border-radius: 8px; font-weight: bold; font-size: 0.95rem; cursor: pointer; width: 100%; }
+    .btn-shift-start:hover { background: #0369a1; }
+
     .header-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; background: white; padding: 14px 22px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); flex-wrap: wrap; gap: 10px; }
     .header-meta { font-size: 0.9rem; color: #334155; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .mod-badge { background: #0284c7; color: white; padding: 3px 9px; border-radius: 6px; font-size: 0.78rem; font-weight: bold; }
+    .shift-badge { background: #0f172a; color: #f8fafc; padding: 3px 10px; border-radius: 6px; font-size: 0.8rem; font-weight: bold; }
     .header-buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
     .lang-box { display: inline-flex; gap: 4px; background: #f1f5f9; padding: 4px; border-radius: 8px; border: 1px solid #cbd5e1; }
     .lang-btn { padding: 5px 8px; border-radius: 6px; font-size: 0.78rem; font-weight: bold; text-decoration: none; color: #334155; }
     .lang-btn.active { background: #0f172a; color: white; }
 
+    .btn-end-shift { background-color: #7c3aed; color: white; padding: 9px 14px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 0.88rem; text-decoration: none; display: inline-block; }
+    .btn-end-shift:hover { background-color: #6d28d9; }
     .btn-switch { background-color: #16a34a; color: white; padding: 9px 14px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 0.88rem; text-decoration: none; display: inline-block; }
     .btn-switch:hover { background-color: #15803d; }
     .btn-report { background-color: #ea580c; color: white; padding: 9px 14px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 0.88rem; text-decoration: none; display: inline-block; }
@@ -1304,216 +1375,251 @@ PRODUKCJA_MODULE_TEMPLATE = """
 </head>
 <body>
 <div class="container">
-  <div class="header-bar">
-    <div class="header-meta">
-      <span class="mod-badge">{{ t.mod_produkcja_nazwa }}</span>
-      <span><b>{{ t.zalog_op }}:</b> {{ pelna_nazwa }} ({{ role }})</span>
-      <span>| <b>Plan ({{ plan_data_dzis }}):</b> <b>{{ plan_dzis_lista|length }}</b> poz.</span>
-      <span>| <b>Auto-refresh:</b> <span style="color:#059669; font-weight:bold;">4s</span></span>
-    </div>
-    <div class="header-buttons">
-      <div class="lang-box">
-        <a href="/set-lang/pl" class="lang-btn {{ 'active' if lang == 'pl' else '' }}">PL</a>
-        <a href="/set-lang/en" class="lang-btn {{ 'active' if lang == 'en' else '' }}">EN</a>
-        <a href="/set-lang/uk" class="lang-btn {{ 'active' if lang == 'uk' else '' }}">UK</a>
-        <a href="/set-lang/es" class="lang-btn {{ 'active' if lang == 'es' else '' }}">ES</a>
+  {% if not wypr_zmiana_prod %}
+    <div class="header-bar">
+      <div class="header-meta">
+        <span class="mod-badge">{{ t.mod_produkcja_nazwa }}</span>
+        <span><b>{{ t.zalog_op }}:</b> {{ pelna_nazwa }} ({{ role }})</span>
       </div>
-      {% if role == 'admin' or can_access_koncowki %}
-        <a href="/przelacz-modul/koncowki" class="btn-switch">🔀 {{ t.mod_koncowki_nazwa.split('(')[0] }}</a>
-      {% endif %}
-      {% if role == 'admin' or 'raporty' in dostep %}
-        <a href="/przelacz-modul/koncowki?linia=raporty" class="btn-report">📈 {{ t.raporty_tab }}</a>
-      {% endif %}
-      <a href="/logout" class="btn-logout">🔒 {{ t.wyloguj }}</a>
-    </div>
-  </div>
-
-  <div class="subtabs">
-    <button type="button" class="subtab-btn active" id="tabBtnLines" onclick="switchSubtab('lines')">🏭 {{ t.mod_produkcja_nazwa.split('(')[0] }}</button>
-    <button type="button" class="subtab-btn" id="tabBtnEmployees" onclick="switchSubtab('employees')">👤 {{ t.zarejestrowani_uzyt.split()[0] }} & QR</button>
-    {% if role == 'admin' %}
-      <button type="button" class="subtab-btn admin-sub" id="tabBtnAdmin" onclick="switchSubtab('admin')">🔐 {{ t.admin_tab }}</button>
-    {% endif %}
-  </div>
-
-  <div id="subtabLines">
-    <div class="grid" id="linesContainer"></div>
-  </div>
-
-  <div id="subtabEmployees" style="display:none;">
-    <div class="panel-card">
-      <h3 style="margin-top:0;">👤 Baza Pracowników & Generator Kodów QR (54 mm × 85 mm)</h3>
-      <p style="font-size:0.85rem; color:#475569; margin-top:0;">Kody QR są generowane z ID pracownika — istniejące wydrukowane plakietki pozostają w pełni kompatybilne. Stanowisko możesz dodać lub zmienić przez przycisk <b>Edytuj</b>.</p>
-
-      <div class="row-flex" style="margin-bottom: 18px;">
-        <div>
-          <label style="font-size:0.78rem; font-weight:bold; color:#334155;">ID Pracownika</label>
-          <input type="text" id="newEmpId" placeholder="np. EMPO070">
+      <div class="header-buttons">
+        <div class="lang-box">
+          <a href="/set-lang/pl" class="lang-btn {{ 'active' if lang == 'pl' else '' }}">PL</a>
+          <a href="/set-lang/en" class="lang-btn {{ 'active' if lang == 'en' else '' }}">EN</a>
+          <a href="/set-lang/uk" class="lang-btn {{ 'active' if lang == 'uk' else '' }}">UK</a>
+          <a href="/set-lang/es" class="lang-btn {{ 'active' if lang == 'es' else '' }}">ES</a>
         </div>
-        <div>
-          <label style="font-size:0.78rem; font-weight:bold; color:#334155;">{{ t.imie_nazwisko }}</label>
-          <input type="text" id="newEmpName" placeholder="{{ t.imie_nazwisko }}">
-        </div>
-        <div>
-          <label style="font-size:0.78rem; font-weight:bold; color:#334155;">Stanowisko</label>
-          <input type="text" id="newEmpRole" placeholder="np. Operator linii, Pakowacz...">
-        </div>
-        <div style="flex: 0 0 auto; display: flex; gap: 8px;">
-          <button type="button" id="btnSaveEmp" onclick="registerEmployee()" style="background: #0284c7; color: white; border: none; padding: 9px 15px; border-radius: 6px; font-weight: bold; cursor: pointer;">Zapisz i QR</button>
-          <button type="button" id="btnCancelEdit" onclick="cancelEdit()" style="background: #64748b; color: white; border: none; padding: 9px 12px; border-radius: 6px; font-weight: bold; cursor: pointer; display: none;">Anuluj</button>
-          <button type="button" onclick="generateAllQRs()" style="background: #0f766e; color: white; border: none; padding: 9px 15px; border-radius: 6px; font-weight: bold; cursor: pointer;">🏷️ Wszystkie QR</button>
-        </div>
+        {% if role == 'admin' or can_access_koncowki %}
+          <a href="/przelacz-modul/koncowki" class="btn-switch">🔀 {{ t.mod_koncowki_nazwa.split('(')[0] }}</a>
+        {% endif %}
+        <a href="/logout" class="btn-logout">🔒 {{ t.wyloguj }}</a>
       </div>
+    </div>
 
-      <div id="qrResultContainer" class="qr-result" style="display: none;">
-        <div id="printableSingleBadge">
-          <div class="badge-54x85" id="singleBadgeCard">
-            <div class="badge-header">Identyfikator</div>
-            <div class="badge-qr-box" id="qrcode"></div>
-            <div>
-              <div class="badge-id" id="qrEmpId"></div>
-              <div class="badge-name" id="qrEmpName"></div>
+    <div class="shift-gate-box">
+      <h2>⚙️ {{ t.mod_produkcja_nazwa.split('(')[0] }}</h2>
+      <p style="font-size:0.9rem; color:#475569; margin-top:4px;">{{ t.wybierz_zm }} Po zakończeniu zmiany wszystkie zdarzenia linii zostaną zamknięte, a pracownicy wymeldowani.</p>
+      <form method="POST" action="/wybierz-zmiane">
+        <select name="zmiana" required>
+          <option value="1">Zmiana 1</option>
+          <option value="2">Zmiana 2</option>
+        </select>
+        <button type="submit" class="btn-shift-start">▶ {{ t.rozpocznij }}</button>
+      </form>
+    </div>
+  {% else %}
+    <div class="header-bar">
+      <div class="header-meta">
+        <span class="mod-badge">{{ t.mod_produkcja_nazwa }}</span>
+        <span class="shift-badge">{{ t.zmiana }}: Zmiana {{ wypr_zmiana_prod }}</span>
+        <span><b>{{ t.zalog_op }}:</b> {{ pelna_nazwa }} ({{ role }})</span>
+        <span>| <b>Plan ({{ plan_data_dzis }}):</b> <b>{{ plan_dzis_lista|length }}</b> poz.</span>
+        <span>| <b>Auto-refresh:</b> <span style="color:#059669; font-weight:bold;">4s</span></span>
+      </div>
+      <div class="header-buttons">
+        <div class="lang-box">
+          <a href="/set-lang/pl" class="lang-btn {{ 'active' if lang == 'pl' else '' }}">PL</a>
+          <a href="/set-lang/en" class="lang-btn {{ 'active' if lang == 'en' else '' }}">EN</a>
+          <a href="/set-lang/uk" class="lang-btn {{ 'active' if lang == 'uk' else '' }}">UK</a>
+          <a href="/set-lang/es" class="lang-btn {{ 'active' if lang == 'es' else '' }}">ES</a>
+        </div>
+        <a href="/reset-zmiana" class="btn-end-shift">⏹ {{ t.zmien_zm }}</a>
+        {% if role == 'admin' or can_access_koncowki %}
+          <a href="/przelacz-modul/koncowki" class="btn-switch">🔀 {{ t.mod_koncowki_nazwa.split('(')[0] }}</a>
+        {% endif %}
+        {% if role == 'admin' or 'raporty' in dostep %}
+          <a href="/przelacz-modul/koncowki?linia=raporty" class="btn-report">📈 {{ t.raporty_tab }}</a>
+        {% endif %}
+        <a href="/logout" class="btn-logout">🔒 {{ t.wyloguj }}</a>
+      </div>
+    </div>
+
+    <div class="subtabs">
+      <button type="button" class="subtab-btn active" id="tabBtnLines" onclick="switchSubtab('lines')">🏭 {{ t.mod_produkcja_nazwa.split('(')[0] }}</button>
+      <button type="button" class="subtab-btn" id="tabBtnEmployees" onclick="switchSubtab('employees')">👤 {{ t.zarejestrowani_uzyt.split()[0] }} & QR</button>
+      {% if role == 'admin' %}
+        <button type="button" class="subtab-btn admin-sub" id="tabBtnAdmin" onclick="switchSubtab('admin')">🔐 {{ t.admin_tab }}</button>
+      {% endif %}
+    </div>
+
+    <div id="subtabLines">
+      <div class="grid" id="linesContainer"></div>
+    </div>
+
+    <div id="subtabEmployees" style="display:none;">
+      <div class="panel-card">
+        <h3 style="margin-top:0;">👤 Baza Pracowników & Generator Kodów QR (54 mm × 85 mm)</h3>
+        <p style="font-size:0.85rem; color:#475569; margin-top:0;">Kody QR są generowane z ID pracownika — istniejące wydrukowane plakietki pozostają w pełni kompatybilne. Stanowisko możesz dodać lub zmienić przez przycisk <b>Edytuj</b>.</p>
+
+        <div class="row-flex" style="margin-bottom: 18px;">
+          <div>
+            <label style="font-size:0.78rem; font-weight:bold; color:#334155;">ID Pracownika</label>
+            <input type="text" id="newEmpId" placeholder="np. EMPO070">
+          </div>
+          <div>
+            <label style="font-size:0.78rem; font-weight:bold; color:#334155;">{{ t.imie_nazwisko }}</label>
+            <input type="text" id="newEmpName" placeholder="{{ t.imie_nazwisko }}">
+          </div>
+          <div>
+            <label style="font-size:0.78rem; font-weight:bold; color:#334155;">Stanowisko</label>
+            <input type="text" id="newEmpRole" placeholder="np. Operator linii, Pakowacz...">
+          </div>
+          <div style="flex: 0 0 auto; display: flex; gap: 8px;">
+            <button type="button" id="btnSaveEmp" onclick="registerEmployee()" style="background: #0284c7; color: white; border: none; padding: 9px 15px; border-radius: 6px; font-weight: bold; cursor: pointer;">Zapisz i QR</button>
+            <button type="button" id="btnCancelEdit" onclick="cancelEdit()" style="background: #64748b; color: white; border: none; padding: 9px 12px; border-radius: 6px; font-weight: bold; cursor: pointer; display: none;">Anuluj</button>
+            <button type="button" onclick="generateAllQRs()" style="background: #0f766e; color: white; border: none; padding: 9px 15px; border-radius: 6px; font-weight: bold; cursor: pointer;">🏷️ Wszystkie QR</button>
+          </div>
+        </div>
+
+        <div id="qrResultContainer" class="qr-result" style="display: none;">
+          <div id="printableSingleBadge">
+            <div class="badge-54x85" id="singleBadgeCard">
+              <div class="badge-header">Identyfikator</div>
+              <div class="badge-qr-box" id="qrcode"></div>
+              <div>
+                <div class="badge-id" id="qrEmpId"></div>
+                <div class="badge-name" id="qrEmpName"></div>
+              </div>
             </div>
           </div>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 8px;">
-          <button type="button" onclick="printSingleBadge()" style="background: #475569; color: white; border: none; padding: 10px 16px; border-radius: 6px; cursor: pointer; font-weight: bold;">🖨️ Drukuj Plakietkę (54×85 mm)</button>
-          <button type="button" onclick="document.getElementById('qrResultContainer').style.display='none'" style="background: #e2e8f0; color: #334155; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 0.85rem;">Ukryj podgląd</button>
-        </div>
-      </div>
-
-      <div id="printableAllBadges" class="all-badges-container" style="display: none;">
-        <div class="all-badges-toolbar">
-          <div>
-            <strong>🏷️ Wszystkie Plakietki QR (54 mm × 85 mm)</strong>
-            <span id="allBadgesCount" style="margin-left: 8px; color: #475569; font-size: 0.85rem;"></span>
-          </div>
-          <div style="display: flex; gap: 8px;">
-            <button type="button" onclick="printAllBadges()" style="background: #0284c7; color: white; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: bold;">🖨️ Drukuj Wszystkie Plakietki</button>
-            <button type="button" onclick="closeAllQRs()" style="background: #64748b; color: white; border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 0.85rem;">Zamknij</button>
-          </div>
-        </div>
-        <div id="allBadgesGrid" class="badges-grid"></div>
-      </div>
-
-      <div style="margin-top: 20px; border-top: 2px solid #f1f5f9; padding-top: 15px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
-          <h4 style="margin: 0; color: #334155;">📋 Lista Pracowników (<span id="empCountLabel">0</span>)</h4>
-
-          <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-            <input type="text" id="filterPositionInput" placeholder="Filtruj po stanowisku..." oninput="renderRegisteredEmployeesTable()" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem; width: 190px;">
-
-            <select id="filterSessionSelect" onchange="renderRegisteredEmployeesTable()" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem; width: auto;">
-              <option value="all">Wszyscy pracownicy</option>
-              <option value="active">Obecnie na linii</option>
-              <option value="inactive">Poza linią</option>
-            </select>
-
-            <select id="sortSelect" onchange="changeSortMode(this.value)" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem; width: auto;">
-              <option value="name-asc">Imię i Nazwisko (A-Z)</option>
-              <option value="name-desc">Imię i Nazwisko (Z-A)</option>
-              <option value="id-asc">ID Pracownika (Rosnąco)</option>
-              <option value="id-desc">ID Pracownika (Malejąco)</option>
-              <option value="pos-asc">Stanowisko (A-Z)</option>
-              <option value="default">Kolejność domyślna</option>
-            </select>
-
-            <input type="text" id="searchEmpInput" placeholder="Szukaj ID lub nazwiska..." oninput="renderRegisteredEmployeesTable()" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem; width: 210px;">
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            <button type="button" onclick="printSingleBadge()" style="background: #475569; color: white; border: none; padding: 10px 16px; border-radius: 6px; cursor: pointer; font-weight: bold;">🖨️ Drukuj Plakietkę (54×85 mm)</button>
+            <button type="button" onclick="document.getElementById('qrResultContainer').style.display='none'" style="background: #e2e8f0; color: #334155; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 0.85rem;">Ukryj podgląd</button>
           </div>
         </div>
 
-        <table>
-          <thead>
-            <tr>
-              <th class="sortable-th" onclick="toggleSort('id')">ID Pracownika <span id="sort-icon-id">↕️</span></th>
-              <th class="sortable-th" onclick="toggleSort('name')">{{ t.imie_nazwisko }} <span id="sort-icon-name">↕</span></th>
-              <th class="sortable-th" onclick="toggleSort('pos')">Stanowisko <span id="sort-icon-pos">↕</span></th>
-              <th>Status na linii</th>
-              <th style="text-align: right; padding-right: 15px;">{{ t.kol_akcja }}</th>
-            </tr>
-          </thead>
-          <tbody id="registeredEmpTableBody"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  {% if role == 'admin' %}
-  <div id="subtabAdmin" style="display:none;">
-    <div class="panel-card" style="background: #fef2f2; border: 1px solid #fecaca;">
-      <h3 style="margin-top:0; color: #991b1b;">🔐 {{ t.zarzadzanie_uzyt }}</h3>
-      <form id="prodUsrForm" method="POST" action="/admin/dodaj-uzytkownika" style="background: white; padding: 16px; border-radius: 8px; margin-bottom: 20px;">
-        <input type="hidden" name="powrot_modul" value="produkcja">
-        <div class="row-flex">
-          <div>
-            <label style="font-size:0.8rem; font-weight:bold;">{{ t.login }}</label>
-            <input type="text" name="username" placeholder="np. jan_kowalski" required>
+        <div id="printableAllBadges" class="all-badges-container" style="display: none;">
+          <div class="all-badges-toolbar">
+            <div>
+              <strong>🏷️ Wszystkie Plakietki QR (54 mm × 85 mm)</strong>
+              <span id="allBadgesCount" style="margin-left: 8px; color: #475569; font-size: 0.85rem;"></span>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <button type="button" onclick="printAllBadges()" style="background: #0284c7; color: white; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: bold;">🖨️ Drukuj Wszystkie Plakietki</button>
+              <button type="button" onclick="closeAllQRs()" style="background: #64748b; color: white; border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 0.85rem;">Zamknij</button>
+            </div>
           </div>
-          <div>
-            <label style="font-size:0.8rem; font-weight:bold;">{{ t.haslo }}</label>
-            <input type="password" name="password" placeholder="Nowe hasło (zostaw puste przy edycji)" required>
-          </div>
-          <div>
-            <label style="font-size:0.8rem; font-weight:bold;">{{ t.imie_nazwisko }}</label>
-            <input type="text" name="pelna_nazwa" placeholder="np. Jan Kowalski" required>
-          </div>
-          <div>
-            <label style="font-size:0.8rem; font-weight:bold;">{{ t.rola }}</label>
-            <select name="rola">
-              <option value="operator">operator</option>
-              <option value="admin">admin</option>
-            </select>
-          </div>
+          <div id="allBadgesGrid" class="badges-grid"></div>
         </div>
 
-        <div style="margin-top: 12px; display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.85rem;">
-          <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_produkcja" checked style="width:auto;"> Moduł Produkcyjny</label>
-          <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_koncowki" checked style="width:auto;"> Moduł Końcówki Linii</label>
-          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="1" checked style="width:auto;"> {{ t.linia_1 }}</label>
-          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="2" checked style="width:auto;"> {{ t.linia_2 }}</label>
-          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="3" checked style="width:auto;"> {{ t.linia_3 }}</label>
-          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="4" checked style="width:auto;"> {{ t.linia_4 }}</label>
-          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="plan" style="width:auto;"> {{ t.plan_tab }}</label>
-          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="progress" checked style="width:auto;"> {{ t.prog_tab }}</label>
-          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="wydajnosc" checked style="width:auto;"> {{ t.wydajnosc_tab }}</label>
-          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="raporty" checked style="width:auto;"> {{ t.raporty_tab }}</label>
-          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="db_art" style="width:auto;"> {{ t.db_art_tab }}</label>
-          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="magazyn_opak" checked style="width:auto;"> {{ t.magazyn_tab }}</label>
-          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="magazyn_luz" checked style="width:auto;"> {{ t.magazyn_luz_tab }}</label>
-          <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="admin" style="width:auto;"> {{ t.admin_tab }}</label>
+        <div style="margin-top: 20px; border-top: 2px solid #f1f5f9; padding-top: 15px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
+            <h4 style="margin: 0; color: #334155;">📋 Lista Pracowników (<span id="empCountLabel">0</span>)</h4>
+
+            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+              <input type="text" id="filterPositionInput" placeholder="Filtruj po stanowisku..." oninput="renderRegisteredEmployeesTable()" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem; width: 190px;">
+
+              <select id="filterSessionSelect" onchange="renderRegisteredEmployeesTable()" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem; width: auto;">
+                <option value="all">Wszyscy pracownicy</option>
+                <option value="active">Obecnie na linii</option>
+                <option value="inactive">Poza linią</option>
+              </select>
+
+              <select id="sortSelect" onchange="changeSortMode(this.value)" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem; width: auto;">
+                <option value="name-asc">Imię i Nazwisko (A-Z)</option>
+                <option value="name-desc">Imię i Nazwisko (Z-A)</option>
+                <option value="id-asc">ID Pracownika (Rosnąco)</option>
+                <option value="id-desc">ID Pracownika (Malejąco)</option>
+                <option value="pos-asc">Stanowisko (A-Z)</option>
+                <option value="default">Kolejność domyślna</option>
+              </select>
+
+              <input type="text" id="searchEmpInput" placeholder="Szukaj ID lub nazwiska..." oninput="renderRegisteredEmployeesTable()" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem; width: 210px;">
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th class="sortable-th" onclick="toggleSort('id')">ID Pracownika <span id="sort-icon-id">↕️</span></th>
+                <th class="sortable-th" onclick="toggleSort('name')">{{ t.imie_nazwisko }} <span id="sort-icon-name">↕</span></th>
+                <th class="sortable-th" onclick="toggleSort('pos')">Stanowisko <span id="sort-icon-pos">↕</span></th>
+                <th>Status na linii</th>
+                <th style="text-align: right; padding-right: 15px;">{{ t.kol_akcja }}</th>
+              </tr>
+            </thead>
+            <tbody id="registeredEmpTableBody"></tbody>
+          </table>
         </div>
-
-        <button type="submit" style="background: #dc2626; color: white; border: none; padding: 10px 18px; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 14px;">💾 {{ t.zapisz_uzyt_btn }}</button>
-      </form>
-
-      <div style="background: white; padding: 14px; border-radius: 8px;">
-        <h4 style="margin-top:0;">{{ t.zarejestrowani_uzyt }}:</h4>
-        <table>
-          <thead>
-            <tr><th>{{ t.login }}</th><th>{{ t.imie_nazwisko }}</th><th>{{ t.rola }}</th><th>{{ t.uprawnienia_lbl.split()[0] }}</th><th>{{ t.kol_akcja }}</th></tr>
-          </thead>
-          <tbody>
-            {% for usr, info in uzytkownicy_baza.items() %}
-            <tr>
-              <td><b>{{ usr }}</b></td>
-              <td>{{ info.pelna_nazwa }}</td>
-              <td>{{ info.rola }}</td>
-              <td>{{ info.dostep | join(', ') }}</td>
-              <td>
-                <a href="javascript:void(0)" onclick='wypelnijProdUzytkownika({{ usr|tojson }}, {{ info.pelna_nazwa|tojson }}, {{ info.rola|tojson }}, {{ info.dostep|tojson }})' style="color:#0284c7;font-weight:bold;margin-right:8px;">{{ t.edytuj }}</a>
-                {% if usr != 'admin' %}
-                  <a href="/admin/usun-uzytkownika/{{ usr }}?powrot_modul=produkcja" style="color: #dc2626; text-decoration: none; font-weight: bold;">{{ t.usun }}</a>
-                {% else %}
-                  <i>{{ t.systemowy }}</i>
-                {% endif %}
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
       </div>
     </div>
-  </div>
+
+    {% if role == 'admin' %}
+    <div id="subtabAdmin" style="display:none;">
+      <div class="panel-card" style="background: #fef2f2; border: 1px solid #fecaca;">
+        <h3 style="margin-top:0; color: #991b1b;">🔐 {{ t.zarzadzanie_uzyt }}</h3>
+        <form id="prodUsrForm" method="POST" action="/admin/dodaj-uzytkownika" style="background: white; padding: 16px; border-radius: 8px; margin-bottom: 20px;">
+          <input type="hidden" name="powrot_modul" value="produkcja">
+          <div class="row-flex">
+            <div>
+              <label style="font-size:0.8rem; font-weight:bold;">{{ t.login }}</label>
+              <input type="text" name="username" placeholder="np. jan_kowalski" required>
+            </div>
+            <div>
+              <label style="font-size:0.8rem; font-weight:bold;">{{ t.haslo }}</label>
+              <input type="password" name="password" placeholder="Nowe hasło (zostaw puste przy edycji)" required>
+            </div>
+            <div>
+              <label style="font-size:0.8rem; font-weight:bold;">{{ t.imie_nazwisko }}</label>
+              <input type="text" name="pelna_nazwa" placeholder="np. Jan Kowalski" required>
+            </div>
+            <div>
+              <label style="font-size:0.8rem; font-weight:bold;">{{ t.rola }}</label>
+              <select name="rola">
+                <option value="operator">operator</option>
+                <option value="admin">admin</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="margin-top: 12px; display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.85rem;">
+            <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_produkcja" checked style="width:auto;"> Moduł Produkcyjny</label>
+            <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_koncowki" checked style="width:auto;"> Moduł Końcówki Linii</label>
+            <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="1" checked style="width:auto;"> {{ t.linia_1 }}</label>
+            <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="2" checked style="width:auto;"> {{ t.linia_2 }}</label>
+            <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="3" checked style="width:auto;"> {{ t.linia_3 }}</label>
+            <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="4" checked style="width:auto;"> {{ t.linia_4 }}</label>
+            <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="plan" style="width:auto;"> {{ t.plan_tab }}</label>
+            <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="progress" checked style="width:auto;"> {{ t.prog_tab }}</label>
+            <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="wydajnosc" checked style="width:auto;"> {{ t.wydajnosc_tab }}</label>
+            <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="raporty" checked style="width:auto;"> {{ t.raporty_tab }}</label>
+            <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="db_art" style="width:auto;"> {{ t.db_art_tab }}</label>
+            <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="magazyn_opak" checked style="width:auto;"> {{ t.magazyn_tab }}</label>
+            <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="magazyn_luz" checked style="width:auto;"> {{ t.magazyn_luz_tab }}</label>
+            <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="admin" style="width:auto;"> {{ t.admin_tab }}</label>
+          </div>
+
+          <button type="submit" style="background: #dc2626; color: white; border: none; padding: 10px 18px; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 14px;">💾 {{ t.zapisz_uzyt_btn }}</button>
+        </form>
+
+        <div style="background: white; padding: 14px; border-radius: 8px;">
+          <h4 style="margin-top:0;">{{ t.zarejestrowani_uzyt }}:</h4>
+          <table>
+            <thead>
+              <tr><th>{{ t.login }}</th><th>{{ t.imie_nazwisko }}</th><th>{{ t.rola }}</th><th>{{ t.uprawnienia_lbl.split()[0] }}</th><th>{{ t.kol_akcja }}</th></tr>
+            </thead>
+            <tbody>
+              {% for usr, info in uzytkownicy_baza.items() %}
+              <tr>
+                <td><b>{{ usr }}</b></td>
+                <td>{{ info.pelna_nazwa }}</td>
+                <td>{{ info.rola }}</td>
+                <td>{{ info.dostep | join(', ') }}</td>
+                <td>
+                  <a href="javascript:void(0)" onclick='wypelnijProdUzytkownika({{ usr|tojson }}, {{ info.pelna_nazwa|tojson }}, {{ info.rola|tojson }}, {{ info.dostep|tojson }})' style="color:#0284c7;font-weight:bold;margin-right:8px;">{{ t.edytuj }}</a>
+                  {% if usr != 'admin' %}
+                    <a href="/admin/usun-uzytkownika/{{ usr }}?powrot_modul=produkcja" style="color: #dc2626; text-decoration: none; font-weight: bold;">{{ t.usun }}</a>
+                  {% else %}
+                    <i>{{ t.systemowy }}</i>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    {% endif %}
   {% endif %}
 </div>
 
@@ -1678,6 +1784,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
 
   function renderLinesSkeleton() {
     const container = document.getElementById('linesContainer');
+    if (!container) return;
     container.innerHTML = '';
     lines.forEach(function(id) {
       const card = document.createElement('div');
@@ -1832,7 +1939,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
             const row = document.createElement('div');
             row.className = 'emp-item';
             const labelSpan = document.createElement('span');
-            labelSpan.innerHTML = '<strong>' + escapeHtml(s.empId) + '</strong>: ' + escapeHtml(s.empName);
+            labelSpan.innerHTML = '<strong>' + escapeHtml(s.empId) + '</strong>: ' + escapeHtml(s.empName) + ' <span style="color:#64748b;font-size:0.72rem;">(Z' + escapeHtml(s.zmiana || '1') + ')</span>';
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
             delBtn.className = 'btn-remove-emp';
@@ -1854,7 +1961,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
           histEl.innerHTML = events.map(function(h) {
             const tStr = new Date(h.startIso).toLocaleTimeString();
             const who = (h.startedByLogin || h.endedByLogin) ? ' [' + escapeHtml(h.startedByLogin || '-') + ' → ' + escapeHtml(h.endedByLogin || '-') + ']' : '';
-            return '<div class="history-item">[' + tStr + '] <strong>' + escapeHtml(translateEventType(h.type)) + '</strong> (' + formatTime(h.durationSec) + ')' + who + (h.reason && h.reason !== '-' ? ' - ' + escapeHtml(h.reason) : '') + '</div>';
+            return '<div class="history-item">[' + tStr + '] <strong>' + escapeHtml(translateEventType(h.type)) + '</strong> (Z' + escapeHtml(h.zmiana || '1') + ', ' + formatTime(h.durationSec) + ')' + who + (h.reason && h.reason !== '-' ? ' - ' + escapeHtml(h.reason) : '') + '</div>';
           }).join('');
         }
       }
@@ -2303,15 +2410,18 @@ PRODUKCJA_MODULE_TEMPLATE = """
   }
 
   window.addEventListener('DOMContentLoaded', function() {
-    renderLinesSkeleton();
-    applySnapshotToUI(snapshotData);
-    setInterval(tickLiveTimers, 1000);
-    setInterval(refreshFromServer, 4000);
+    if (document.getElementById('linesContainer')) {
+      renderLinesSkeleton();
+      applySnapshotToUI(snapshotData);
+      setInterval(tickLiveTimers, 1000);
+      setInterval(refreshFromServer, 4000);
+    }
   });
 </script>
 </body>
 </html>
 """
+
 KONCOWKI_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="{{ lang }}">
@@ -2378,7 +2488,6 @@ KONCOWKI_TEMPLATE = """
         .wyd-side-summary { flex: 1; min-width: 240px; background: white; border: 2px solid #6f42c1; border-radius: 8px; padding: 16px; box-shadow: 0 2px 6px rgba(0,0,0,0.05); }
         .wyd-stat-row { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #eee; }
         .wyd-stat-row:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
-        .plan-meta-badge { display: inline-block; background: #e0f2fe; color: #0369a1; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: bold; margin-left: 5px; }
         .plan-subdetails { font-size: 11.5px; color: #475569; margin-top: 2px; }
         tr.plan-row-done td { background-color: #dcfce7 !important; color: #15803d !important; }
         tr.plan-row-done .plan-subdetails { color: #166534 !important; }
@@ -2563,11 +2672,15 @@ KONCOWKI_TEMPLATE = """
             const zD = prod.partia_dol_zrodlo || 'oety_2';
             const idxG = (prod[zG] || '').trim();
             const idxD = (prod[zD] || '').trim();
+            const rawG = idxG ? (partieOpakowan[idxG] || '').trim() : '';
+            const rawD = idxD ? (partieOpakowan[idxD] || '').trim() : '';
             return {
                 idxG: idxG,
                 idxD: idxD,
-                partiaG: idxG ? (partieOpakowan[idxG] || '') : '',
-                partiaD: idxD ? (partieOpakowan[idxD] || '') : ''
+                partiaG: idxG ? (rawG || '-') : '',
+                partiaD: idxD ? (rawD || '-') : '',
+                uzupelnioneG: Boolean(idxG && rawG),
+                uzupelnioneD: Boolean(idxD && rawD)
             };
         }
 
@@ -2587,8 +2700,12 @@ KONCOWKI_TEMPLATE = """
                 const par = _pobierzPartieDlaArtykulu(prod);
                 const eg = document.querySelector('input[name="etykieta_gora"]');
                 const ed = document.querySelector('input[name="etykieta_dol"]');
-                if (eg && (overwriteLabels || !eg.value) && par.partiaG) eg.value = par.partiaG;
-                if (ed && (overwriteLabels || !ed.value) && par.partiaD) ed.value = par.partiaD;
+                if (eg && (overwriteLabels || !eg.value)) {
+                    eg.value = par.partiaG || '';
+                }
+                if (ed && (overwriteLabels || !ed.value)) {
+                    ed.value = par.partiaD || '';
+                }
 
                 let planHtml = '';
                 const planNaDzien = calyPlan[dataProd] || {};
@@ -2608,8 +2725,8 @@ KONCOWKI_TEMPLATE = """
                 if (prod.oety_1 || prod.oety_2) extraParts.push('<b>OETY:</b> ' + [prod.oety_1, prod.oety_2].filter(Boolean).join(' / '));
                 if (prod.okub || prod.oban_okan) extraParts.push('<b>OKUB/OBAN:</b> ' + [prod.okub, prod.oban_okan].filter(Boolean).join(' / '));
                 if (prod.ofol_1 || prod.ofol_2) extraParts.push('<b>OFOL:</b> ' + [prod.ofol_1, prod.ofol_2].filter(Boolean).join(' / '));
-                if (par.partiaG || par.partiaD) {
-                    extraParts.push('<b>Partie z mag.:</b> GÓRA=' + (par.partiaG || '-') + ' (' + (par.idxG || '-') + ') | DOLNA=' + (par.partiaD || '-') + ' (' + (par.idxD || '-') + ')');
+                if (par.idxG || par.idxD) {
+                    extraParts.push('<b>Partie z mag.:</b> GÓRA=' + (par.idxG ? (par.partiaG || '-') + ' (' + par.idxG + ')' : '-') + ' | DOLNA=' + (par.idxD ? (par.partiaD || '-') + ' (' + par.idxD + ')' : '-'));
                 }
 
                 infoBox.style.display = 'block';
@@ -3298,7 +3415,7 @@ KONCOWKI_TEMPLATE = """
                             </optgroup>
                             <optgroup label="{{ t.mod_produkcja_nazwa }}">
                                 <option value="wydajnosc_rbh">⚡ {{ t.wydajnosc_tab }} (rbh — {{ t.th_linia }} 1–6 / {{ t.th_zmiana }} 1–2)</option>
-                                <option value="monitoring_linie_pracownicy">👥 {{ t.mod_produkcja_nazwa }}</option>
+                                <option value="monitoring_linie_pracownicy">👥 {{ t.mod_produkcja_nazwa }} (Zdarzenia + Sumy pracowników + Zmiany)</option>
                             </optgroup>
                         </select>
                         <button type="submit" style="background: #fd7e14; color: white;">📥 XLSX</button>
@@ -3589,6 +3706,7 @@ def produkcja_view():
         return "Brak uprawnień do Modułu Produkcyjnego!", 403
     t, lang = get_lang_dict()
     session['modul'] = 'produkcja'
+    wypr_zmiana_prod = session.get('wybrana_zmiana_prod')
     dzis = teraz_pl().strftime('%Y-%m-%d')
     wybrana_data = request.args.get('wybrana_data', dzis) if rola == 'admin' else dzis
     pracownicy_rows = PracownikQrModel.query.order_by(PracownikQrModel.kolejnosc.asc(), PracownikQrModel.emp_id.asc()).all()
@@ -3608,7 +3726,7 @@ def produkcja_view():
         "oety": " / ".join([x for x in [produkty_baza.get(pl.kod, {}).get("oety_1"), produkty_baza.get(pl.kod, {}).get("oety_2")] if x]),
         "mhd_max": int(produkty_baza.get(pl.kod, {}).get("mhd_max") or 0)
     } for pl in plan_dzis_rows]
-    snapshot = build_monitor_snapshot(wybrana_data)
+    snapshot = build_monitor_snapshot(wybrana_data, active_shift=wypr_zmiana_prod)
     uzytkownicy_baza_dict = {
         u.username: {"pelna_nazwa": u.pelna_nazwa, "rola": u.rola, "dostep": json.loads(u.dostep)}
         for u in UzytkownikModel.query.all()
@@ -3616,9 +3734,10 @@ def produkcja_view():
     return render_template_string(
         PRODUKCJA_MODULE_TEMPLATE, t=t, lang=lang, pelna_nazwa=session.get('pelna_nazwa'),
         role=rola, dostep=dostep_lista, can_access_koncowki=czy_ma_dostep_do_modulu(dostep_lista, rola, 'koncowki'),
-        employees_json=json.dumps(employees_dict), initial_snapshot_json=json.dumps(snapshot),
-        plan_dzis_lista=plan_dzis_lista, plan_dzis_lista_json=json.dumps(plan_dzis_lista),
-        plan_data_dzis=dzis, uzytkownicy_baza=uzytkownicy_baza_dict
+        wypr_zmiana_prod=wypr_zmiana_prod, employees_json=json.dumps(employees_dict),
+        initial_snapshot_json=json.dumps(snapshot), plan_dzis_lista=plan_dzis_lista,
+        plan_dzis_lista_json=json.dumps(plan_dzis_lista), plan_data_dzis=dzis,
+        uzytkownicy_baza=uzytkownicy_baza_dict
     )
 
 @app.route('/api/produkcja/linia-plan', methods=['POST'])
@@ -3669,7 +3788,8 @@ def api_produkcja_snapshot():
         return jsonify({"error": "Brak sesji"}), 401
     dzis = teraz_pl().strftime('%Y-%m-%d')
     wybrana_data = request.args.get('data', dzis) if session.get('rola') == 'admin' else dzis
-    return jsonify(build_monitor_snapshot(wybrana_data))
+    active_shift = session.get('wybrana_zmiana_prod')
+    return jsonify(build_monitor_snapshot(wybrana_data, active_shift=active_shift))
 
 @app.route('/api/produkcja/linia-akcja', methods=['POST'])
 def api_produkcja_linia_akcja():
@@ -3677,6 +3797,7 @@ def api_produkcja_linia_akcja():
         return jsonify({"error": "Brak sesji"}), 401
     try:
         login_uzytkownika = session.get('user') or '-'
+        aktywna_zmiana = session.get('wybrana_zmiana_prod') or '1'
         payload = request.get_json(silent=True) or {}
         line_id = int(payload.get('lineId', 0))
         action = payload.get('action')
@@ -3685,7 +3806,7 @@ def api_produkcja_linia_akcja():
             return jsonify({"error": "Nieprawidłowy numer linii"}), 400
         stan = LiniaMonitorStanModel.query.get(line_id)
         if not stan:
-            stan = LiniaMonitorStanModel(linia_id=line_id, status='IDLE', start_time_iso=None, reason='', started_by_login=None)
+            stan = LiniaMonitorStanModel(linia_id=line_id, status='IDLE', start_time_iso=None, reason='', started_by_login=None, zmiana=aktywna_zmiana)
             db.session.add(stan)
         now_dt = teraz_pl()
         now_iso = now_dt.isoformat()
@@ -3700,6 +3821,7 @@ def api_produkcja_linia_akcja():
                     linia_id=line_id, event_type='PRACA' if stan.status == 'RUNNING' else 'POSTÓJ',
                     start_iso=str(stan.start_time_iso), end_iso=now_iso, duration_sec=dur,
                     reason=stan.reason or '-', iso_date=ev_date,
+                    zmiana=stan.zmiana or aktywna_zmiana,
                     started_by_login=stan.started_by_login or login_uzytkownika, ended_by_login=login_uzytkownika
                 ))
 
@@ -3708,6 +3830,7 @@ def api_produkcja_linia_akcja():
             stan.status = 'RUNNING'
             stan.start_time_iso = now_iso
             stan.reason = ''
+            stan.zmiana = aktywna_zmiana
             stan.started_by_login = login_uzytkownika
         elif action == 'stop':
             if not reason:
@@ -3716,6 +3839,7 @@ def api_produkcja_linia_akcja():
             stan.status = 'STOPPED'
             stan.start_time_iso = now_iso
             stan.reason = reason
+            stan.zmiana = aktywna_zmiana
             stan.started_by_login = login_uzytkownika
         elif action == 'end':
             zamknij_poprzedni_okres()
@@ -3724,6 +3848,7 @@ def api_produkcja_linia_akcja():
                 dur_emp = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
                 db.session.add(PracownikSesjaHistoriaModel(
                     emp_id=act.emp_id, emp_name=act.emp_name, line_id=act.line_id,
+                    zmiana=act.zmiana or aktywna_zmiana,
                     start_time_iso=str(act.start_time_iso), end_time_iso=now_iso,
                     duration_sec=dur_emp, iso_date=act.iso_date or today_iso
                 ))
@@ -3735,7 +3860,7 @@ def api_produkcja_linia_akcja():
         else:
             return jsonify({"error": "Nieznana akcja"}), 400
         db.session.commit()
-        return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso)})
+        return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso, active_shift=aktywna_zmiana)})
     except Exception as e:
         db.session.rollback()
         return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
@@ -3745,6 +3870,7 @@ def api_produkcja_skan_pracownika():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
     try:
+        aktywna_zmiana = session.get('wybrana_zmiana_prod') or '1'
         payload = request.get_json(silent=True) or {}
         line_id = int(payload.get('lineId', 0))
         emp_id = (payload.get('empId') or '').strip()
@@ -3768,6 +3894,7 @@ def api_produkcja_skan_pracownika():
             dur = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
             db.session.add(PracownikSesjaHistoriaModel(
                 emp_id=same_line_act.emp_id, emp_name=same_line_act.emp_name, line_id=same_line_act.line_id,
+                zmiana=same_line_act.zmiana or aktywna_zmiana,
                 start_time_iso=str(same_line_act.start_time_iso), end_time_iso=now_iso,
                 duration_sec=dur, iso_date=same_line_act.iso_date or today_iso
             ))
@@ -3778,13 +3905,14 @@ def api_produkcja_skan_pracownika():
                 dur = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
                 db.session.add(PracownikSesjaHistoriaModel(
                     emp_id=act.emp_id, emp_name=act.emp_name, line_id=act.line_id,
+                    zmiana=act.zmiana or aktywna_zmiana,
                     start_time_iso=str(act.start_time_iso), end_time_iso=now_iso,
                     duration_sec=dur, iso_date=act.iso_date or today_iso
                 ))
                 db.session.delete(act)
             db.session.add(PracownikSesjaAktywnaModel(
                 emp_id=prac.emp_id, emp_name=prac.imie_nazwisko, line_id=line_id,
-                start_time_iso=now_iso, iso_date=today_iso
+                zmiana=aktywna_zmiana, start_time_iso=now_iso, iso_date=today_iso
             ))
         db.session.commit()
         pracownicy_rows = PracownikQrModel.query.order_by(PracownikQrModel.kolejnosc.asc(), PracownikQrModel.emp_id.asc()).all()
@@ -3792,7 +3920,7 @@ def api_produkcja_skan_pracownika():
             p.emp_id: {"emp_id": p.emp_id, "imie_nazwisko": p.imie_nazwisko, "stanowisko": p.stanowisko or "", "kolejnosc": p.kolejnosc}
             for p in pracownicy_rows
         }
-        return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso), "employees": employees_dict})
+        return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso, active_shift=aktywna_zmiana), "employees": employees_dict})
     except Exception as e:
         db.session.rollback()
         return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
@@ -3802,6 +3930,7 @@ def api_produkcja_wymelduj_pracownika():
     if 'user' not in session:
         return jsonify({"error": "Brak sesji"}), 401
     try:
+        aktywna_zmiana = session.get('wybrana_zmiana_prod') or '1'
         payload = request.get_json(silent=True) or {}
         line_id = int(payload.get('lineId', 0))
         emp_id = (payload.get('empId') or '').strip()
@@ -3814,12 +3943,13 @@ def api_produkcja_wymelduj_pracownika():
             dur = max(0, int((now_dt - act_dt).total_seconds())) if act_dt else 0
             db.session.add(PracownikSesjaHistoriaModel(
                 emp_id=act.emp_id, emp_name=act.emp_name, line_id=act.line_id,
+                zmiana=act.zmiana or aktywna_zmiana,
                 start_time_iso=str(act.start_time_iso), end_time_iso=now_iso,
                 duration_sec=dur, iso_date=act.iso_date or today_iso
             ))
             db.session.delete(act)
             db.session.commit()
-        return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso)})
+        return jsonify({"ok": True, "snapshot": build_monitor_snapshot(today_iso, active_shift=aktywna_zmiana)})
     except Exception as e:
         db.session.rollback()
         return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
@@ -4089,13 +4219,23 @@ def usun_stan_luzu(stan_id):
 
 @app.route('/wybierz-zmiane', methods=['POST'])
 def wybierz_zmiane():
-    session['wybrana_zmiana'] = request.form.get('zmiana')
-    return redirect(url_for('produkcja_view' if session.get('modul') == 'produkcja' else 'index'))
+    zm = (request.form.get('zmiana') or '1').strip()
+    if zm not in ['1', '2']:
+        zm = '1'
+    if session.get('modul') == 'produkcja':
+        session['wybrana_zmiana_prod'] = zm
+        return redirect(url_for('produkcja_view'))
+    session['wybrana_zmiana'] = zm
+    return redirect(url_for('index'))
 
 @app.route('/reset-zmiana')
 def reset_zmiana():
+    if session.get('modul') == 'produkcja':
+        zakoncz_wszystkie_linie_i_pracownikow(now_dt=teraz_pl(), login_uzytkownika=session.get('user') or '-')
+        session.pop('wybrana_zmiana_prod', None)
+        return redirect(url_for('produkcja_view'))
     session.pop('wybrana_zmiana', None)
-    return redirect(url_for('produkcja_view' if session.get('modul') == 'produkcja' else 'index'))
+    return redirect(url_for('index'))
 
 @app.route('/dodaj', methods=['POST'])
 def dodaj():
@@ -4453,14 +4593,13 @@ def generate():
                 sztuki_per_line_shift[(str(item['linia']), str(item['zmiana']))] += int(item['ilosc'] or 0)
         now_dt = teraz_pl()
         emp_sec_per_line_shift = {(i, z): 0 for i in [1, 2, 3, 4, 5, 6] for z in ['1', '2']}
-        next_day_iso = (datetime.strptime(wybrana_data, '%Y-%m-%d') + timedelta(days=1)).strftime('%Y-%m-%d')
-        for eh in PracownikSesjaHistoriaModel.query.filter(PracownikSesjaHistoriaModel.iso_date.in_([wybrana_data, next_day_iso])).all():
-            dzien_roboczy, zm = okresl_dzien_roboczy_i_zmiane(eh.start_time_iso)
-            if dzien_roboczy == wybrana_data and (eh.line_id, zm) in emp_sec_per_line_shift:
+        for eh in PracownikSesjaHistoriaModel.query.filter_by(iso_date=wybrana_data).all():
+            zm = eh.zmiana or '1'
+            if (eh.line_id, zm) in emp_sec_per_line_shift:
                 emp_sec_per_line_shift[(eh.line_id, zm)] += int(eh.duration_sec or 0)
-        for act in PracownikSesjaAktywnaModel.query.filter(PracownikSesjaAktywnaModel.iso_date.in_([wybrana_data, next_day_iso])).all():
-            dzien_roboczy, zm = okresl_dzien_roboczy_i_zmiane(act.start_time_iso)
-            if dzien_roboczy == wybrana_data and (act.line_id, zm) in emp_sec_per_line_shift:
+        for act in PracownikSesjaAktywnaModel.query.filter_by(iso_date=wybrana_data).all():
+            zm = act.zmiana or '1'
+            if (act.line_id, zm) in emp_sec_per_line_shift:
                 dt_s = parse_iso_dt(act.start_time_iso)
                 if dt_s: emp_sec_per_line_shift[(act.line_id, zm)] += max(0, int((now_dt - dt_s).total_seconds()))
         ws_rbh.row_dimensions[3].height = 25
@@ -4488,27 +4627,26 @@ def generate():
         ws_m.views.sheetView[0].showGridLines = True
         ws_m['A1'] = f"RAPORT MONITORINGU LINII 1–6 I CZASU PRACOWNIKÓW - {wybrana_data}"
         ws_m['A1'].font = font_title
-        next_day_iso = (datetime.strptime(wybrana_data, '%Y-%m-%d') + timedelta(days=1)).strftime('%Y-%m-%d')
-        zdarzenia = [z for z in LiniaMonitorZdarzenieModel.query.filter(LiniaMonitorZdarzenieModel.iso_date.in_([wybrana_data, next_day_iso])).order_by(LiniaMonitorZdarzenieModel.start_iso.desc()).all() if okresl_dzien_roboczy_i_zmiane(z.start_iso)[0] == wybrana_data]
-        sesje_hist = [s for s in PracownikSesjaHistoriaModel.query.filter(PracownikSesjaHistoriaModel.iso_date.in_([wybrana_data, next_day_iso])).order_by(PracownikSesjaHistoriaModel.start_time_iso.desc()).all() if okresl_dzien_roboczy_i_zmiane(s.start_time_iso)[0] == wybrana_data]
+        zdarzenia = LiniaMonitorZdarzenieModel.query.filter_by(iso_date=wybrana_data).order_by(LiniaMonitorZdarzenieModel.start_iso.desc()).all()
+        sesje_hist = PracownikSesjaHistoriaModel.query.filter_by(iso_date=wybrana_data).order_by(PracownikSesjaHistoriaModel.start_time_iso.desc()).all()
         prac_meta = {p.emp_id: p.stanowisko for p in PracownikQrModel.query.all()}
         line_shift_times = {(lid, zm): {"work_sec": 0, "stop_sec": 0} for lid in [1, 2, 3, 4, 5, 6] for zm in ['1', '2']}
         for z in zdarzenia:
-            _, zm_z = okresl_dzien_roboczy_i_zmiane(z.start_iso)
+            zm_z = z.zmiana or '1'
             if (z.linia_id, zm_z) in line_shift_times:
                 if z.event_type == 'PRACA': line_shift_times[(z.linia_id, zm_z)]["work_sec"] += int(z.duration_sec or 0)
                 elif z.event_type == 'POSTÓJ': line_shift_times[(z.linia_id, zm_z)]["stop_sec"] += int(z.duration_sec or 0)
         now_dt = teraz_pl()
         for stan_l in LiniaMonitorStanModel.query.all():
             if stan_l.status in ['RUNNING', 'STOPPED'] and stan_l.start_time_iso:
-                dz_s, zm_s = okresl_dzien_roboczy_i_zmiane(stan_l.start_time_iso)
                 dt_s = parse_iso_dt(stan_l.start_time_iso)
-                if dz_s == wybrana_data and dt_s and (stan_l.linia_id, zm_s) in line_shift_times:
+                zm_s = stan_l.zmiana or '1'
+                if dt_s and dt_s.strftime('%Y-%m-%d') == wybrana_data and (stan_l.linia_id, zm_s) in line_shift_times:
                     elapsed_s = max(0, int((now_dt - dt_s).total_seconds()))
                     if stan_l.status == 'RUNNING': line_shift_times[(stan_l.linia_id, zm_s)]["work_sec"] += elapsed_s
                     else: line_shift_times[(stan_l.linia_id, zm_s)]["stop_sec"] += elapsed_s
         ws_m.row_dimensions[3].height = 24
-        for c_idx, h_text in enumerate(["Linia", "Typ zdarzenia", "Rozpoczęcie", "Zakończenie", "Czas trwania", "Przyczyna postoju", "Rozpoczął (login)", "Zakończył (login)"], start=1):
+        for c_idx, h_text in enumerate(["Linia", "Zmiana", "Typ zdarzenia", "Rozpoczęcie", "Zakończenie", "Czas trwania", "Przyczyna postoju", "Rozpoczął / Zakończył"], start=1):
             c = ws_m.cell(row=3, column=c_idx, value=h_text)
             c.font, c.fill, c.alignment, c.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
         for idx_s, h_s_text in enumerate(["Linia", "Zmiana", "Łączny czas pracy (HH:MM:SS)", "Łączny czas postojów (HH:MM:SS)", "Praca / Postój (godz.)"], start=10):
@@ -4524,25 +4662,103 @@ def generate():
                 row_sum_idx += 1
         rm = 4
         for z in zdarzenia:
-            for c_idx, val in enumerate([f"Linia {z.linia_id}", z.event_type, z.start_iso, z.end_iso, format_sec_hhmmss(z.duration_sec), z.reason or '-', z.started_by_login or '-', z.ended_by_login or '-'], start=1):
+            who_txt = f"{z.started_by_login or '-'} → {z.ended_by_login or '-'}"
+            for c_idx, val in enumerate([f"Linia {z.linia_id}", f"Zmiana {z.zmiana or '1'}", z.event_type, z.start_iso, z.end_iso, format_sec_hhmmss(z.duration_sec), z.reason or '-', who_txt], start=1):
                 cell = ws_m.cell(row=rm, column=c_idx, value=val)
                 cell.font, cell.border, cell.alignment = font_normal, thin_border, Alignment(horizontal="center", vertical="center")
             rm += 1
+
+        # --- ARKUSZ 2: CZASY PRACOWNIKÓW (ZDARZENIA + SUMA NA PRACOWNIKA + ŁĄCZNA SUMA NA ZMIANY Z BOKU) ---
         ws_emp = wb.create_sheet(title="Czasy Pracowników")
         ws_emp.views.sheetView[0].showGridLines = True
         ws_emp['A1'] = f"CZASY PRACY PRACOWNIKÓW NA LINIACH - {wybrana_data}"
         ws_emp['A1'].font = font_title
+
+        # Nagłówki tabeli zdarzeń (kolumny A..I)
         ws_emp.row_dimensions[3].height = 24
-        for c_idx, h_text in enumerate(["ID Pracownika", "Pracownik", "Stanowisko", "Linia", "Rozpoczęcie", "Zakończenie", "Czas (HH:MM:SS)", "Czas (rbh)"], start=1):
+        for c_idx, h_text in enumerate(["ID Pracownika", "Pracownik", "Stanowisko", "Linia", "Zmiana", "Rozpoczęcie", "Zakończenie", "Czas (HH:MM:SS)", "Czas (rbh)"], start=1):
             c = ws_emp.cell(row=3, column=c_idx, value=h_text)
             c.font, c.fill, c.alignment, c.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
+
+        # Zbiorcze podsumowanie czasu na każdego pracownika (kolumny K..P)
+        ws_emp['K2'] = "SUMA CZASU PRACY KAŻDEGO PRACOWNIKA"
+        ws_emp['K2'].font = Font(name="Calibri", size=11, bold=True, color="1F497D")
+        for idx_p, h_p_text in enumerate(["ID Pracownika", "Pracownik", "Stanowisko", "Zmiana 1 (HH:MM:SS)", "Zmiana 2 (HH:MM:SS)", "Łącznie (HH:MM:SS) / rbh"], start=11):
+            cp = ws_emp.cell(row=3, column=idx_p, value=h_p_text)
+            cp.font, cp.fill, cp.alignment, cp.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
+
+        # Łączna suma czasu pracy pracowników z boku w podziale na zmiany (kolumny R..T)
+        ws_emp['R2'] = "ŁĄCZNA SUMA CZASU PRACOWNIKÓW WG ZMIAN"
+        ws_emp['R2'].font = Font(name="Calibri", size=11, bold=True, color="1F497D")
+        for idx_z, h_z_text in enumerate(["Zmiana", "Łączny czas (HH:MM:SS)", "Łączny czas (rbh)"], start=18):
+            cz = ws_emp.cell(row=3, column=idx_z, value=h_z_text)
+            cz.font, cz.fill, cz.alignment, cz.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
+
+        emp_totals = {}
+        shift_totals_sec = {"1": 0, "2": 0}
+
         re_row = 4
         for s in sesje_hist:
             dur_s = int(s.duration_sec or 0)
-            for c_idx, val in enumerate([s.emp_id, s.emp_name, prac_meta.get(s.emp_id) or "-", f"Linia {s.line_id}", s.start_time_iso, s.end_time_iso, format_sec_hhmmss(dur_s), round(dur_s / 3600.0, 2)], start=1):
+            zm_s = s.zmiana or '1'
+            if zm_s not in shift_totals_sec:
+                shift_totals_sec[zm_s] = 0
+            shift_totals_sec[zm_s] += dur_s
+
+            if s.emp_id not in emp_totals:
+                emp_totals[s.emp_id] = {
+                    "emp_id": s.emp_id,
+                    "emp_name": s.emp_name,
+                    "stanowisko": prac_meta.get(s.emp_id) or "-",
+                    "z1_sec": 0,
+                    "z2_sec": 0,
+                    "total_sec": 0
+                }
+            if zm_s == '1':
+                emp_totals[s.emp_id]["z1_sec"] += dur_s
+            elif zm_s == '2':
+                emp_totals[s.emp_id]["z2_sec"] += dur_s
+            emp_totals[s.emp_id]["total_sec"] += dur_s
+
+            for c_idx, val in enumerate([s.emp_id, s.emp_name, prac_meta.get(s.emp_id) or "-", f"Linia {s.line_id}", f"Zmiana {zm_s}", s.start_time_iso, s.end_time_iso, format_sec_hhmmss(dur_s), round(dur_s / 3600.0, 2)], start=1):
                 cell = ws_emp.cell(row=re_row, column=c_idx, value=val)
                 cell.font, cell.border, cell.alignment = font_normal, thin_border, Alignment(horizontal="center", vertical="center")
             re_row += 1
+
+        # Wpisanie podsumowania na pracownika (od wiersza 4 w kolumnach K..P)
+        rp_row = 4
+        for emp_k in sorted(emp_totals.keys()):
+            et = emp_totals[emp_k]
+            tot_rbh = round(et["total_sec"] / 3600.0, 2)
+            row_vals = [
+                et["emp_id"],
+                et["emp_name"],
+                et["stanowisko"],
+                format_sec_hhmmss(et["z1_sec"]),
+                format_sec_hhmmss(et["z2_sec"]),
+                f"{format_sec_hhmmss(et['total_sec'])} ({tot_rbh} rbh)"
+            ]
+            for offset_p, val_p in enumerate(row_vals):
+                cell_p = ws_emp.cell(row=rp_row, column=11 + offset_p, value=val_p)
+                cell_p.font, cell_p.border, cell_p.alignment = font_bold if offset_p in [0, 5] else font_normal, thin_border, Alignment(horizontal="center", vertical="center")
+            rp_row += 1
+
+        # Wpisanie łącznej sumy czasu pracowników w podziale na zmiany z boku (od wiersza 4 w kolumnach R..T)
+        rz_row = 4
+        for zm_key in ["1", "2"]:
+            sec_z = shift_totals_sec.get(zm_key, 0)
+            rbh_z = round(sec_z / 3600.0, 2)
+            for offset_z, val_z in enumerate([f"Zmiana {zm_key}", format_sec_hhmmss(sec_z), rbh_z]):
+                cell_z = ws_emp.cell(row=rz_row, column=18 + offset_z, value=val_z)
+                cell_z.font, cell_z.border, cell_z.alignment = font_bold, thin_border, Alignment(horizontal="center", vertical="center")
+            rz_row += 1
+
+        razem_sec = sum(shift_totals_sec.values())
+        razem_rbh = round(razem_sec / 3600.0, 2)
+        for offset_z, val_z in enumerate(["RAZEM ZMIANA 1 + 2", format_sec_hhmmss(razem_sec), razem_rbh]):
+            cell_z = ws_emp.cell(row=rz_row, column=18 + offset_z, value=val_z)
+            cell_z.font, cell_z.border, cell_z.alignment = font_bold, thin_border, Alignment(horizontal="center", vertical="center")
+
         for sheet_curr in [ws_m, ws_emp]:
             for col in sheet_curr.columns:
                 sheet_curr.column_dimensions[openpyxl.utils.get_column_letter(col[0].column)].width = max(max(len(str(cell.value or '')) for cell in col) + 4, 18)
