@@ -4674,20 +4674,17 @@ def generate():
         ws_emp['A1'] = f"CZASY PRACY PRACOWNIKÓW NA LINIACH - {wybrana_data}"
         ws_emp['A1'].font = font_title
 
-        # Nagłówki tabeli zdarzeń (kolumny A..I)
         ws_emp.row_dimensions[3].height = 24
         for c_idx, h_text in enumerate(["ID Pracownika", "Pracownik", "Stanowisko", "Linia", "Zmiana", "Rozpoczęcie", "Zakończenie", "Czas (HH:MM:SS)", "Czas (rbh)"], start=1):
             c = ws_emp.cell(row=3, column=c_idx, value=h_text)
             c.font, c.fill, c.alignment, c.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
 
-        # Zbiorcze podsumowanie czasu na każdego pracownika (kolumny K..P)
         ws_emp['K2'] = "SUMA CZASU PRACY KAŻDEGO PRACOWNIKA"
         ws_emp['K2'].font = Font(name="Calibri", size=11, bold=True, color="1F497D")
         for idx_p, h_p_text in enumerate(["ID Pracownika", "Pracownik", "Stanowisko", "Zmiana 1 (HH:MM:SS)", "Zmiana 2 (HH:MM:SS)", "Łącznie (HH:MM:SS) / rbh"], start=11):
             cp = ws_emp.cell(row=3, column=idx_p, value=h_p_text)
             cp.font, cp.fill, cp.alignment, cp.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
 
-        # Łączna suma czasu pracy pracowników z boku w podziale na zmiany (kolumny R..T)
         ws_emp['R2'] = "ŁĄCZNA SUMA CZASU PRACOWNIKÓW WG ZMIAN"
         ws_emp['R2'].font = Font(name="Calibri", size=11, bold=True, color="1F497D")
         for idx_z, h_z_text in enumerate(["Zmiana", "Łączny czas (HH:MM:SS)", "Łączny czas (rbh)"], start=18):
@@ -4725,7 +4722,6 @@ def generate():
                 cell.font, cell.border, cell.alignment = font_normal, thin_border, Alignment(horizontal="center", vertical="center")
             re_row += 1
 
-        # Wpisanie podsumowania na pracownika (od wiersza 4 w kolumnach K..P)
         rp_row = 4
         for emp_k in sorted(emp_totals.keys()):
             et = emp_totals[emp_k]
@@ -4743,7 +4739,6 @@ def generate():
                 cell_p.font, cell_p.border, cell_p.alignment = font_bold if offset_p in [0, 5] else font_normal, thin_border, Alignment(horizontal="center", vertical="center")
             rp_row += 1
 
-        # Wpisanie łącznej sumy czasu pracowników w podziale na zmiany z boku (od wiersza 4 w kolumnach R..T)
         rz_row = 4
         for zm_key in ["1", "2"]:
             sec_z = shift_totals_sec.get(zm_key, 0)
