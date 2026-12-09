@@ -1154,7 +1154,8 @@ def get_lang_dict():
     if lang not in T:
         lang = 'pl'
     return T[lang], lang
-    LOGIN_TEMPLATE = """
+
+LOGIN_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="{{ lang }}">
 <head>
