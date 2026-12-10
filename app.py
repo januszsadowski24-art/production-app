@@ -107,6 +107,57 @@ class WpisProdukcyjnyModel(db.Model):
     potwierdzenie_oczyszczenia = db.Column(db.String(10), nullable=True)
     operator = db.Column(db.String(100), nullable=False)
 
+# --- MODELE MODUŁU KOMPLETACJI (ZAMÓWIENIA, STOŁY 1-3, HISTORIA) ---
+
+class KompletacjaKatalogWModel(db.Model):
+    __tablename__ = 'kompletacja_katalog_w'
+    indeks_w = db.Column(db.String(80), primary_key=True)
+    nazwa_w = db.Column(db.String(250), nullable=False, default="")
+    jm = db.Column(db.String(20), nullable=False, default="szt.")
+    indeks_luzu = db.Column(db.String(80), nullable=True, default="")
+    updated_at = db.Column(db.String(50), nullable=True)
+
+class KompletacjaZamowienieModel(db.Model):
+    __tablename__ = 'kompletacja_zamowienia'
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    data_zlecenia = db.Column(db.String(20), nullable=False)
+    nr_zlecenia = db.Column(db.String(80), nullable=False, default="")
+    klient = db.Column(db.String(150), nullable=False, default="")
+    oddzial_klienta = db.Column(db.String(150), nullable=False, default="")
+    indeks_w = db.Column(db.String(80), nullable=False)
+    nazwa_w = db.Column(db.String(250), nullable=False, default="")
+    ilosc_w = db.Column(db.Integer, nullable=False, default=0)
+    jm = db.Column(db.String(20), nullable=False, default="szt.")
+    data_minimalna = db.Column(db.String(20), nullable=False, default="")
+    stol_nr = db.Column(db.String(10), nullable=False, default="")  # "", "1", "2", "3"
+    ilosc_spakowana = db.Column(db.Integer, nullable=False, default=0)
+    status = db.Column(db.String(30), nullable=False, default="NOWE")  # NOWE / PRZYPISANE / ZAKONCZONE
+    created_by = db.Column(db.String(80), nullable=True)
+    created_at = db.Column(db.String(50), nullable=True)
+
+class KompletacjaHistoriaModel(db.Model):
+    __tablename__ = 'kompletacja_historia'
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    zamowienie_id = db.Column(db.Integer, nullable=True)
+    data_kompletacji = db.Column(db.String(20), nullable=False)
+    godzina = db.Column(db.String(10), nullable=False, default="")
+    zmiana = db.Column(db.String(10), nullable=False, default="1")
+    stol_nr = db.Column(db.String(10), nullable=False, default="1")
+    nr_zlecenia = db.Column(db.String(80), nullable=False, default="")
+    klient = db.Column(db.String(150), nullable=False, default="")
+    oddzial_klienta = db.Column(db.String(150), nullable=False, default="")
+    indeks_w = db.Column(db.String(80), nullable=False)
+    nazwa_w = db.Column(db.String(250), nullable=False, default="")
+    ilosc_zamowiona = db.Column(db.Integer, nullable=False, default=0)
+    ilosc_spakowana = db.Column(db.Integer, nullable=False, default=0)
+    jm = db.Column(db.String(20), nullable=False, default="szt.")
+    data_minimalna = db.Column(db.String(20), nullable=False, default="")
+    data_przydatnosci_spakowana = db.Column(db.String(20), nullable=False, default="")
+    numer_partii = db.Column(db.String(100), nullable=False, default="")
+    paleta_mix = db.Column(db.String(80), nullable=False, default="")
+    operator = db.Column(db.String(100), nullable=False, default="")
+    uwagi = db.Column(db.String(250), nullable=False, default="")
+
 # --- WSPÓLNA BAZA PRACOWNIKÓW I MODELE MODUŁU PRODUKCYJNEGO ---
 
 class PracownikQrModel(db.Model):
@@ -361,6 +412,22 @@ def _czysc_kod_ean(val):
     s = str(val).replace("\xa0", " ")
     return re.sub(r"\s+", " ", s).strip()
 
+def _normalizuj_date_str(val):
+    if val is None:
+        return ""
+    if isinstance(val, datetime):
+        return val.strftime('%Y-%m-%d')
+    s = str(val).strip()
+    if not s:
+        return ""
+    m_iso = re.match(r'^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$', s)
+    if m_iso:
+        return f"{int(m_iso.group(1)):04d}-{int(m_iso.group(2)):02d}-{int(m_iso.group(3)):02d}"
+    m_pl = re.match(r'^(\d{1,2})[-./](\d{1,2})[-./](\d{4})$', s)
+    if m_pl:
+        return f"{int(m_pl.group(3)):04d}-{int(m_pl.group(2)):02d}-{int(m_pl.group(1)):02d}"
+    return s
+
 def importuj_baze_z_excela(sciezka="zestawienie do planu.xlsx"):
     if not os.path.exists(sciezka):
         return 0, f"Nie znaleziono pliku: {sciezka}"
@@ -413,10 +480,50 @@ def importuj_baze_z_excela(sciezka="zestawienie do planu.xlsx"):
                 oety_1=oety_1, oety_2=oety_2, okub=okub, oban_okan=oban_okan,
                 ofol_1=ofol_1, ofol_2=ofol_2, mhd_max=mhd_val
             ))
+        if indeks_wg:
+            kat_w = KompletacjaKatalogWModel.query.get(indeks_wg)
+            if not kat_w:
+                db.session.add(KompletacjaKatalogWModel(
+                    indeks_w=indeks_wg,
+                    nazwa_w=nazwa_wg or nazwa,
+                    jm="szt.",
+                    indeks_luzu=indeks_luzu,
+                    updated_at=teraz_pl().isoformat()
+                ))
+            else:
+                if nazwa_wg or nazwa:
+                    kat_w.nazwa_w = nazwa_wg or nazwa
+                if indeks_luzu:
+                    kat_w.indeks_luzu = indeks_luzu
         zaimportowano += 1
 
     db.session.commit()
     return zaimportowano, f"Zaimportowano/zaktualizowano {zaimportowano} artykułów z pliku {sciezka}."
+
+def synchronizuj_katalog_w_z_produktow():
+    now_iso = teraz_pl().isoformat()
+    dodano = 0
+    for art in ArtykulModel.query.all():
+        idx_w = (art.indeks_wg or "").strip()
+        if not idx_w:
+            continue
+        kat = KompletacjaKatalogWModel.query.get(idx_w)
+        if not kat:
+            db.session.add(KompletacjaKatalogWModel(
+                indeks_w=idx_w,
+                nazwa_w=(art.nazwa_wg or art.nazwa or "").strip(),
+                jm="szt.",
+                indeks_luzu=(art.indeks_luzu or "").strip(),
+                updated_at=now_iso
+            ))
+            dodano += 1
+        else:
+            if not kat.nazwa_w and (art.nazwa_wg or art.nazwa):
+                kat.nazwa_w = (art.nazwa_wg or art.nazwa).strip()
+            if not kat.indeks_luzu and art.indeks_luzu:
+                kat.indeks_luzu = art.indeks_luzu.strip()
+    if dodano:
+        db.session.commit()
 
 with app.app_context():
     db.create_all()
@@ -456,7 +563,7 @@ with app.app_context():
     admin_user = UzytkownikModel.query.filter_by(username="admin").first()
     if admin_user:
         dostepy = json.loads(admin_user.dostep)
-        for req_perm in ["raporty", "mod_koncowki", "mod_produkcja", "magazyn_opak", "magazyn_luz"]:
+        for req_perm in ["raporty", "mod_koncowki", "mod_produkcja", "mod_kompletacja", "magazyn_opak", "magazyn_luz"]:
             if req_perm not in dostepy:
                 dostepy.append(req_perm)
         admin_user.dostep = json.dumps(dostepy)
@@ -468,19 +575,19 @@ with app.app_context():
                 "haslo": "admin123",
                 "rola": "admin",
                 "pelna_nazwa": "Administrator Systemu",
-                "dostep": ["mod_koncowki", "mod_produkcja", "1", "2", "3", "4", "plan", "progress", "wydajnosc", "raporty", "db_art", "magazyn_opak", "magazyn_luz", "admin"]
+                "dostep": ["mod_koncowki", "mod_produkcja", "mod_kompletacja", "1", "2", "3", "4", "plan", "progress", "wydajnosc", "raporty", "db_art", "magazyn_opak", "magazyn_luz", "admin"]
             },
             "tetiana": {
                 "haslo": "operator123",
                 "rola": "operator",
                 "pelna_nazwa": "Tetiana Kantymyr",
-                "dostep": ["mod_koncowki", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak", "magazyn_luz"]
+                "dostep": ["mod_koncowki", "mod_kompletacja", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak", "magazyn_luz"]
             },
             "iryna": {
                 "haslo": "operator123",
                 "rola": "operator",
                 "pelna_nazwa": "Poberezhna Iryna",
-                "dostep": ["mod_koncowki", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak", "magazyn_luz"]
+                "dostep": ["mod_koncowki", "mod_kompletacja", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak", "magazyn_luz"]
             }
         }
         for usr, info in domyslni_uzyt.items():
@@ -506,6 +613,7 @@ with app.app_context():
                 updated_by=None, updated_at=None
             ))
     db.session.commit()
+    synchronizuj_katalog_w_z_produktow()
 
 def pobierz_posortowane_produkty():
     posortowane = sorted(ArtykulModel.query.all(), key=lambda p: klucz_sortowania_kodu(p.kod))
@@ -713,6 +821,8 @@ def czy_ma_dostep_do_modulu(dostep_lista, rola, modul):
         return 'mod_koncowki' in dostep_lista or any(k in dostep_lista for k in ['1', '2', '3', '4'])
     if modul == 'produkcja':
         return 'mod_produkcja' in dostep_lista
+    if modul == 'kompletacja':
+        return 'mod_kompletacja' in dostep_lista
     return False
 
 def parse_iso_dt(iso_str):
@@ -873,6 +983,7 @@ T = {
         "logowanie_tytul": "Logowanie do Systemu Produkcyjnego", "wybierz_modul_lbl": "Wybierz moduł systemu:",
         "mod_koncowki_nazwa": "📦 Końcówki Linii (Kompletacja / Palety / Raporty)",
         "mod_produkcja_nazwa": "⚙️ Moduł Produkcyjny (Linie 1–6 / Pracownicy / QR)",
+        "mod_kompletacja_nazwa": "🛒 Moduł Kompletacji (Zlecenia / Stoły 1–3 / MIX)",
         "login": "Login:", "haslo": "Hasło:", "zaloguj": "Zaloguj się",
         "brak_dostepu": "Brak uprawnień do tej sekcji lub modułu!", "wyloguj": "Wyloguj",
         "zarzadzanie_uzyt": "Zarządzanie Użytkownikami i Uprawnieniami",
@@ -948,6 +1059,7 @@ T = {
         "logowanie_tytul": "Production System Login", "wybierz_modul_lbl": "Select system module:",
         "mod_koncowki_nazwa": "📦 Line Ends (Packing / Pallets / Reports)",
         "mod_produkcja_nazwa": "⚙️ Production Module (Lines 1–6 / Workers / QR)",
+        "mod_kompletacja_nazwa": "🛒 Order Picking Module (Orders / Tables 1–3 / MIX)",
         "login": "Username:", "haslo": "Password:", "zaloguj": "Log in",
         "brak_dostepu": "No permissions for this section or module!", "wyloguj": "Log out",
         "zarzadzanie_uzyt": "Users & Permissions Management",
@@ -1023,6 +1135,7 @@ T = {
         "logowanie_tytul": "Вхід до Виробничої Системи", "wybierz_modul_lbl": "Оберіть модуль системи:",
         "mod_koncowki_nazwa": "📦 Кінці Ліній (Пакування / Палети / Звіти)",
         "mod_produkcja_nazwa": "⚙️ Виробничий Модуль (Лінії 1–6 / Працівники / QR)",
+        "mod_kompletacja_nazwa": "🛒 Модуль Комплектації (Замовлення / Столи 1–3 / MIX)",
         "login": "Логін:", "haslo": "Пароль:", "zaloguj": "Увійти",
         "brak_dostepu": "Немає прав доступу до цього розділу або модуля!", "wyloguj": "Вийти",
         "zarzadzanie_uzyt": "Керування Користувачами та Правами",
@@ -1098,6 +1211,7 @@ T = {
         "logowanie_tytul": "Inicio de Sesión del Sistema de Producción", "wybierz_modul_lbl": "Selecciona el módulo del sistema:",
         "mod_koncowki_nazwa": "📦 Finales de Línea (Empaque / Palés / Informes)",
         "mod_produkcja_nazwa": "⚙️ Módulo de Producción (Líneas 1–6 / Operarios / QR)",
+        "mod_kompletacja_nazwa": "🛒 Módulo de Preparación (Pedidos / Mesas 1–3 / MIX)",
         "login": "Usuario:", "haslo": "Contraseña:", "zaloguj": "Iniciar sesión",
         "brak_dostepu": "¡Sin permisos para esta sección o módulo!", "wyloguj": "Cerrar sesión",
         "zarzadzanie_uzyt": "Gestión de Usuarios y Permisos",
@@ -1163,7 +1277,7 @@ LOGIN_TEMPLATE = """
     <title>{{ t.logowanie_tytul }}</title>
     <style>
         body { font-family: Arial, sans-serif; background: #0f172a; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 15px; box-sizing: border-box; }
-        .login-box { background: white; padding: 30px 34px; border-radius: 12px; box-shadow: 0 12px 28px rgba(0,0,0,0.35); width: 460px; max-width: 100%; }
+        .login-box { background: white; padding: 30px 34px; border-radius: 12px; box-shadow: 0 12px 28px rgba(0,0,0,0.35); width: 480px; max-width: 100%; }
         .top-lang { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
         .lang-pill { padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: bold; text-decoration: none; border: 1px solid #cbd5e1; color: #334155; background: #f8fafc; }
         .lang-pill.active { background: #0284c7; color: white; border-color: #0284c7; }
@@ -1198,7 +1312,7 @@ LOGIN_TEMPLATE = """
         <label>{{ t.wybierz_modul_lbl }}</label>
         <div class="module-grid">
             <label class="module-card">
-                <input type="radio" name="modul" value="koncowki" {{ 'checked' if wybrany_modul != 'produkcja' else '' }}>
+                <input type="radio" name="modul" value="koncowki" {{ 'checked' if wybrany_modul not in ['produkcja', 'kompletacja'] else '' }}>
                 <div>
                     <div class="module-title">{{ t.mod_koncowki_nazwa }}</div>
                     <div class="module-desc">{{ t.prog_tab }} • {{ t.plan_tab }} • {{ t.raporty_tab }}</div>
@@ -1211,6 +1325,13 @@ LOGIN_TEMPLATE = """
                     <div class="module-desc">{{ t.t_curr_work }} • {{ t.t_curr_stop }} • {{ t.scan_title }}</div>
                 </div>
             </label>
+            <label class="module-card">
+                <input type="radio" name="modul" value="kompletacja" {{ 'checked' if wybrany_modul == 'kompletacja' else '' }}>
+                <div>
+                    <div class="module-title">{{ t.mod_kompletacja_nazwa }}</div>
+                    <div class="module-desc">Import zleceń • Stół 1 / Stół 2 / Stół 3 • Palety MIX • Historia Excel</div>
+                </div>
+            </label>
         </div>
 
         <label>{{ t.login }}</label>
@@ -1219,6 +1340,453 @@ LOGIN_TEMPLATE = """
         <input type="password" name="password" required>
         <button type="submit">{{ t.zaloguj }}</button>
     </form>
+</div>
+</body>
+</html>
+"""
+
+KOMPLETACJA_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ t.mod_kompletacja_nazwa }}</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background: #f1f5f9; margin: 0; padding: 20px; color: #1e293b; }
+        .container { max-width: 1420px; margin: auto; }
+        .header-bar { display: flex; justify-content: space-between; align-items: center; background: white; padding: 14px 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.06); margin-bottom: 18px; flex-wrap: wrap; gap: 10px; }
+        .mod-badge { background: #7c3aed; color: white; padding: 4px 10px; border-radius: 6px; font-weight: bold; font-size: 0.82rem; }
+        .shift-badge { background: #0f172a; color: white; padding: 4px 10px; border-radius: 6px; font-weight: bold; font-size: 0.82rem; }
+        .header-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        .lang-box { display: inline-flex; gap: 4px; background: #f1f5f9; padding: 4px; border-radius: 8px; border: 1px solid #cbd5e1; }
+        .lang-btn { padding: 4px 8px; border-radius: 5px; font-size: 12px; font-weight: bold; text-decoration: none; color: #334155; }
+        .lang-btn.active { background: #0f172a; color: white; }
+        .nav-btn { padding: 8px 13px; border-radius: 7px; text-decoration: none; color: white; font-weight: bold; font-size: 13px; display: inline-block; }
+        .tabs { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+        .tab-link { padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: bold; font-size: 13.5px; background: white; color: #334155; border: 1px solid #cbd5e1; }
+        .tab-link.active { background: #7c3aed; color: white; border-color: #7c3aed; }
+        .card { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 20px; border: 1px solid #e2e8f0; }
+        .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; }
+        .row > div { flex: 1; min-width: 170px; }
+        label { display: block; font-size: 12.5px; font-weight: bold; color: #334155; margin-bottom: 4px; }
+        input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13.5px; }
+        button.btn-primary { background: #7c3aed; color: white; border: none; padding: 10px 16px; border-radius: 7px; font-weight: bold; cursor: pointer; font-size: 13.5px; }
+        button.btn-primary:hover { background: #6d28d9; }
+        button.btn-green { background: #16a34a; color: white; border: none; padding: 8px 14px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 13px; }
+        button.btn-blue { background: #0284c7; color: white; border: none; padding: 8px 14px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 13px; }
+        button.btn-red { background: #dc2626; color: white; border: none; padding: 6px 10px; border-radius: 5px; font-weight: bold; cursor: pointer; font-size: 12px; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; background: white; }
+        th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+        th { background: #f8fafc; color: #334155; font-weight: bold; }
+        .tables-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 18px; margin-bottom: 22px; }
+        .desk-card { background: white; border-radius: 12px; padding: 16px; border: 2px solid #cbd5e1; box-shadow: 0 4px 10px rgba(0,0,0,0.04); }
+        .desk-card.desk-1 { border-color: #0284c7; }
+        .desk-card.desk-2 { border-color: #16a34a; }
+        .desk-card.desk-3 { border-color: #ea580c; }
+        .desk-header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 2px solid #f1f5f9; }
+        .order-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+        .order-box.done { background: #f0fdf4; border-color: #86efac; }
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 11.5px; font-weight: bold; }
+        .badge-new { background: #e0f2fe; color: #0369a1; }
+        .badge-desk { background: #fef3c7; color: #b45309; }
+        .badge-done { background: #dcfce7; color: #15803d; }
+        .alert-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-weight: bold; font-size: 13px; }
+        .alert-err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-weight: bold; font-size: 13px; }
+        .hint-pill { display: inline-block; background: #eff6ff; border: 1px solid #93c5fd; color: #1e40af; border-radius: 5px; padding: 2px 7px; font-size: 11.5px; margin: 2px 3px 0 0; cursor: pointer; }
+        .hint-pill:hover { background: #dbeafe; }
+        .progress-bar-wrap { background: #e2e8f0; height: 18px; border-radius: 8px; overflow: hidden; margin-top: 6px; }
+        .progress-bar-fill { background: #7c3aed; height: 100%; color: white; font-size: 11px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
+    </style>
+    <script>
+        function zaznaczWszystkieW(checked) {
+            document.querySelectorAll('.chk-zam-row').forEach(cb => {
+                if (cb.closest('tr').style.display !== 'none') cb.checked = checked;
+            });
+        }
+        function filtrujZamowienia() {
+            const q = (document.getElementById('filtrZamInput')?.value || '').toLowerCase();
+            const st = (document.getElementById('filtrStatusSel')?.value || '');
+            document.querySelectorAll('#zamowieniaTbody tr').forEach(tr => {
+                const txt = (tr.dataset.search || '').toLowerCase();
+                const rowSt = tr.dataset.status || '';
+                const okQ = !q || txt.includes(q);
+                const okS = !st || rowSt === st;
+                tr.style.display = (okQ && okS) ? '' : 'none';
+            });
+        }
+        function wybierzPodpowiedzPartii(zamId, partia, dataPrzyd) {
+            const pInp = document.getElementById('partia_inp_' + zamId);
+            const dInp = document.getElementById('dataprzyd_inp_' + zamId);
+            if (pInp && partia) pInp.value = partia;
+            if (dInp && dataPrzyd) dInp.value = dataPrzyd;
+        }
+        function walidujDateKompletacji(formEl, minDateStr) {
+            const dVal = formEl.querySelector('input[name="data_przydatnosci_spakowana"]')?.value || '';
+            if (minDateStr && dVal && dVal < minDateStr) {
+                return confirm('UWAGA! Wpisana data przydatności (' + dVal + ') jest wcześniejsza niż data minimalna klienta (' + minDateStr + '). Czy mimo to zapisać?');
+            }
+            return true;
+        }
+    </script>
+</head>
+<body>
+<div class="container">
+    <div class="header-bar">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span class="mod-badge">{{ t.mod_kompletacja_nazwa }}</span>
+            {% if wypr_zmiana %}
+                <span class="shift-badge">{{ t.zmiana }}: {{ wypr_zmiana }}</span>
+            {% endif %}
+            <span style="font-size:13px;"><b>{{ t.zalog_op }}:</b> {{ pelna_nazwa }} ({{ role }})</span>
+        </div>
+        <div class="header-actions">
+            <div class="lang-box">
+                <a href="/set-lang/pl" class="lang-btn {{ 'active' if lang == 'pl' else '' }}">PL</a>
+                <a href="/set-lang/en" class="lang-btn {{ 'active' if lang == 'en' else '' }}">EN</a>
+                <a href="/set-lang/uk" class="lang-btn {{ 'active' if lang == 'uk' else '' }}">UK</a>
+                <a href="/set-lang/es" class="lang-btn {{ 'active' if lang == 'es' else '' }}">ES</a>
+            </div>
+            {% if wypr_zmiana %}
+                <a href="/reset-zmiana" class="nav-btn" style="background:#6d28d9;">🔄 {{ t.zmien_zm }}</a>
+            {% endif %}
+            {% if role == 'admin' or can_access_koncowki %}
+                <a href="/przelacz-modul/koncowki" class="nav-btn" style="background:#16a34a;">🔀 {{ t.mod_koncowki_nazwa.split('(')[0] }}</a>
+            {% endif %}
+            {% if role == 'admin' or can_access_produkcja %}
+                <a href="/przelacz-modul/produkcja" class="nav-btn" style="background:#0284c7;">🔀 {{ t.mod_produkcja_nazwa.split('(')[0] }}</a>
+            {% endif %}
+            <a href="/logout" class="nav-btn" style="background:#dc2626;">🔒 {{ t.wyloguj }}</a>
+        </div>
+    </div>
+
+    {% if not wypr_zmiana %}
+        <div class="card" style="max-width:460px; margin:40px auto; text-align:center;">
+            <h2 style="margin-top:0;">🛒 {{ t.mod_kompletacja_nazwa.split('(')[0] }}</h2>
+            <p style="font-size:13px; color:#475569;">{{ t.wybierz_zm }}</p>
+            <form method="POST" action="/wybierz-zmiane">
+                <select name="zmiana" style="margin-bottom:15px;">
+                    <option value="1">Zmiana 1</option>
+                    <option value="2">Zmiana 2</option>
+                </select>
+                <button type="submit" class="btn-primary" style="width:100%;">▶ {{ t.rozpocznij }}</button>
+            </form>
+        </div>
+    {% else %}
+        {% if flash_ok %}<div class="alert-ok">✅ {{ flash_ok }}</div>{% endif %}
+        {% if flash_err %}<div class="alert-err">⚠️ {{ flash_err }}</div>{% endif %}
+
+        <div class="card" style="padding:14px 18px; margin-bottom:15px;">
+            <form method="GET" action="/kompletacja" class="row" style="align-items:center;">
+                <input type="hidden" name="zakladka" value="{{ zakladka }}">
+                <div style="max-width:240px;">
+                    <label>📅 Data zleceń / kompletacji:</label>
+                    <input type="date" name="data" value="{{ wybrana_data }}" onchange="this.form.submit()">
+                </div>
+                <div style="flex:2;">
+                    <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:bold;">
+                        <span>📊 Postęp kompletacji ({{ wybrana_data }}): {{ suma_spakowana }} / {{ suma_zamowiona }} szt.</span>
+                        <span>{{ procent_kompletacji }}%</span>
+                    </div>
+                    <div class="progress-bar-wrap">
+                        <div class="progress-bar-fill" style="width:{{ [procent_kompletacji, 100]|min }}%;">{{ procent_kompletacji }}%</div>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <div class="tabs">
+            <a href="/kompletacja?zakladka=stoly&data={{ wybrana_data }}" class="tab-link {{ 'active' if zakladka == 'stoly' else '' }}">🪑 Stoły kompletacyjne (1–3) i Historia ({{ historia_lista|length }})</a>
+            <a href="/kompletacja?zakladka=zamowienia&data={{ wybrana_data }}" class="tab-link {{ 'active' if zakladka == 'zamowienia' else '' }}">📋 Zlecenia klientów i Przypisywanie ({{ zamowienia_lista|length }})</a>
+            <a href="/kompletacja?zakladka=katalog&data={{ wybrana_data }}" class="tab-link {{ 'active' if zakladka == 'katalog' else '' }}">📚 Katalog wyrobów W ({{ katalog_w|length }})</a>
+        </div>
+
+        {% if zakladka == 'zamowienia' %}
+            <div class="card">
+                <h3 style="margin-top:0; color:#5b21b6;">📥 Import / Dodawanie zleceń kompletacyjnych ({{ wybrana_data }})</h3>
+                <p style="font-size:12.5px; color:#475569; margin-top:0;">
+                    Wklej wiersze z Excela (rozdzielone tabulatorem) w kolejności kolumn:<br>
+                    <code>Nr zlecenia [Tab] Klient [Tab] Oddział klienta [Tab] ID wyrobu (W) [Tab] Nazwa W [Tab] Ilość W [Tab] j.m. [Tab] Data minimalna</code><br>
+                    Powtórzone wiersze tego samego <b>ID wyrobu (W)</b> w obrębie jednego zlecenia i oddziału są automatycznie sumowane, a nowe indeksy <b>W</b> dopisywane do katalogu.
+                </p>
+                <form method="POST" action="/kompletacja/import-zamowien">
+                    <input type="hidden" name="data_zlecenia" value="{{ wybrana_data }}">
+                    <textarea name="surowe_zlecenia" rows="6" placeholder="ZL-101&#9;Biedronka&#9;Oddział Gdańsk&#9;WWRA-0400-0038&#9;Sałatka jarzynowa 400g&#9;120&#9;szt.&#9;2026-12-20" style="font-family:monospace; font-size:12.5px; margin-bottom:10px;" required></textarea>
+                    <button type="submit" class="btn-primary">➕ Zapisz / połącz zlecenia do kompletacji</button>
+                </form>
+            </div>
+
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                    <h3 style="margin:0;">📋 Lista zleceń na dzień {{ wybrana_data }}</h3>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <input type="text" id="filtrZamInput" onkeyup="filtrujZamowienia()" placeholder="Szukaj W, klienta, zlecenia..." style="width:220px;">
+                        <select id="filtrStatusSel" onchange="filtrujZamowienia()" style="width:170px;">
+                            <option value="">Wszystkie statusy</option>
+                            <option value="NOWE">Nieprzypisane (NOWE)</option>
+                            <option value="PRZYPISANE">Na stołach</option>
+                            <option value="ZAKONCZONE">Zakończone</option>
+                        </select>
+                    </div>
+                </div>
+
+                <form method="POST" action="/kompletacja/przypisz-grupowo" style="background:#f8fafc; border:1px solid #cbd5e1; padding:12px; border-radius:8px; margin-bottom:14px;">
+                    <input type="hidden" name="data_zlecenia" value="{{ wybrana_data }}">
+                    <div class="row">
+                        <div style="max-width:220px;">
+                            <label>Przypisz zaznaczone na stół:</label>
+                            <select name="stol_nr" required>
+                                <option value="1">🪑 Stół 1</option>
+                                <option value="2">🪑 Stół 2</option>
+                                <option value="3">🪑 Stół 3</option>
+                                <option value="">↩️ Cofnij ze stołu (Nieprzypisane)</option>
+                            </select>
+                        </div>
+                        <div style="max-width:240px;">
+                            <label>Lub przypisz wszystkie po indeksie W:</label>
+                            <input type="text" name="indeks_w_grupowy" placeholder="np. WWRA-0400-0038">
+                        </div>
+                        <div style="flex:0 0 auto;">
+                            <button type="submit" class="btn-primary">📌 Przypisz na wybrany stół</button>
+                        </div>
+                    </div>
+
+                    <div style="max-height:460px; overflow-y:auto; margin-top:12px;">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th style="width:34px;"><input type="checkbox" onclick="zaznaczWszystkieW(this.checked)" style="width:auto;"></th>
+                                    <th>Zlecenie</th>
+                                    <th>Klient / Oddział</th>
+                                    <th>ID wyrobu (W)</th>
+                                    <th>Nazwa W</th>
+                                    <th>Zamówiono</th>
+                                    <th>Spakowano</th>
+                                    <th>Data min.</th>
+                                    <th>Stół / Status</th>
+                                    <th>Akcja</th>
+                                </tr>
+                            </thead>
+                            <tbody id="zamowieniaTbody">
+                                {% for z in zamowienia_lista %}
+                                <tr data-search="{{ z.nr_zlecenia }} {{ z.klient }} {{ z.oddzial_klienta }} {{ z.indeks_w }} {{ z.nazwa_w }}" data-status="{{ z.status }}">
+                                    <td><input type="checkbox" class="chk-zam-row" name="zam_ids" value="{{ z.id }}" style="width:auto;"></td>
+                                    <td><b>{{ z.nr_zlecenia or '-' }}</b></td>
+                                    <td><b>{{ z.klient }}</b><br><span style="font-size:11.5px; color:#475569;">{{ z.oddzial_klienta }}</span></td>
+                                    <td><b>{{ z.indeks_w }}</b></td>
+                                    <td>{{ z.nazwa_w }}</td>
+                                    <td><b>{{ z.ilosc_w }}</b> {{ z.jm }}</td>
+                                    <td><b style="color:#16a34a;">{{ z.ilosc_spakowana }}</b> {{ z.jm }}</td>
+                                    <td>{{ z.data_minimalna or '-' }}</td>
+                                    <td>
+                                        {% if z.status == 'ZAKONCZONE' %}
+                                            <span class="badge badge-done">✅ Zakończone (Stół {{ z.stol_nr or '-' }})</span>
+                                        {% elif z.stol_nr %}
+                                            <span class="badge badge-desk">🪑 Stół {{ z.stol_nr }}</span>
+                                        {% else %}
+                                            <span class="badge badge-new">Oczekuje</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <a href="/kompletacja/usun-zamowienie/{{ z.id }}?data={{ wybrana_data }}" style="color:#dc2626; font-weight:bold; text-decoration:none;" onclick="return confirm('Usunąć pozycję ze zlecenia?')">[Usuń]</a>
+                                    </td>
+                                </tr>
+                                {% else %}
+                                <tr><td colspan="10" style="text-align:center; color:#64748b; padding:18px;">Brak zleceń kompletacyjnych na wybraną datę.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </form>
+            </div>
+
+        {% elif zakladka == 'katalog' %}
+            <div class="card">
+                <h3 style="margin-top:0;">📚 Katalog wyrobów gotowych (W)</h3>
+                <form method="POST" action="/kompletacja/zapisz-katalog-w" class="row" style="margin-bottom:16px;">
+                    <div><label>ID wyrobu (W):</label><input type="text" name="indeks_w" placeholder="np. WWRA-0400-0038" required></div>
+                    <div style="flex:2;"><label>Nazwa wyrobu W:</label><input type="text" name="nazwa_w" placeholder="Pełna nazwa wyrobu" required></div>
+                    <div style="max-width:110px;"><label>j.m.:</label><input type="text" name="jm" value="szt." required></div>
+                    <div><label>Powiązany indeks luzu:</label><input type="text" name="indeks_luzu" placeholder="np. LWRA-0400-0064"></div>
+                    <div style="flex:0 0 auto;"><button type="submit" class="btn-primary">💾 Zapisz w katalogu</button></div>
+                </form>
+                <table>
+                    <thead><tr><th>ID wyrobu (W)</th><th>Nazwa wyrobu</th><th>j.m.</th><th>Indeks luzu</th></tr></thead>
+                    <tbody>
+                        {% for kw in katalog_w %}
+                        <tr><td><b>{{ kw.indeks_w }}</b></td><td>{{ kw.nazwa_w }}</td><td>{{ kw.jm }}</td><td>{{ kw.indeks_luzu or '-' }}</td></tr>
+                        {% else %}
+                        <tr><td colspan="4" style="text-align:center; color:#64748b;">Katalog wyrobów W jest pusty.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+        {% else %}
+            <!-- ZAKŁADKA: 3 STOŁY KOMPLETACYJNE + POSTĘP I HISTORIA -->
+            <div class="card" style="padding:14px 18px;">
+                <form method="POST" action="/kompletacja/przypisz-grupowo" class="row">
+                    <input type="hidden" name="data_zlecenia" value="{{ wybrana_data }}">
+                    <input type="hidden" name="powrot_zakladka" value="stoly">
+                    <div>
+                        <label>Szybkie przypisanie grupowe po ID wyrobu (W):</label>
+                        <select name="indeks_w_grupowy" required>
+                            <option value="">-- Wybierz indeks W z dzisiejszych zleceń --</option>
+                            {% for w_opt in unikalne_w_dzis %}
+                                <option value="{{ w_opt.indeks_w }}">{{ w_opt.indeks_w }} — {{ w_opt.nazwa_w }} (nieprzypisane: {{ w_opt.nieprzypisane_szt }} szt.)</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div style="max-width:200px;">
+                        <label>Docelowy stół:</label>
+                        <select name="stol_nr" required>
+                            <option value="1">🪑 Stół 1</option>
+                            <option value="2">🪑 Stół 2</option>
+                            <option value="3">🪑 Stół 3</option>
+                        </select>
+                    </div>
+                    <div style="flex:0 0 auto;">
+                        <button type="submit" class="btn-primary">📌 Przypisz wszystkie pozycje W na stół</button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="tables-grid">
+                {% for s_nr in ['1', '2', '3'] %}
+                {% set lista_stolu = zlecenia_na_stolach.get(s_nr, []) %}
+                <div class="desk-card desk-{{ s_nr }}">
+                    <div class="desk-header">
+                        <h3 style="margin:0;">🪑 Stół {{ s_nr }}</h3>
+                        <span class="badge badge-desk">Pozycji: {{ lista_stolu|length }}</span>
+                    </div>
+
+                    {% for z in lista_stolu %}
+                    {% set pozostalo = [z.ilosc_w - z.ilosc_spakowana, 0]|max %}
+                    {% set podpowiedzi = podpowiedzi_partii_w.get(z.indeks_w, []) %}
+                    <div class="order-box {{ 'done' if z.status == 'ZAKONCZONE' else '' }}">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                            <div>
+                                <div style="font-size:13.5px; font-weight:bold; color:#0f172a;">{{ z.indeks_w }} — {{ z.nazwa_w }}</div>
+                                <div style="font-size:12px; color:#475569;">Zlecenie: <b>{{ z.nr_zlecenia or '-' }}</b> | Klient: <b>{{ z.klient }}</b> ({{ z.oddzial_klienta }})</div>
+                            </div>
+                            <form method="POST" action="/kompletacja/zmien-stol" style="margin:0;">
+                                <input type="hidden" name="data_zlecenia" value="{{ wybrana_data }}">
+                                <input type="hidden" name="zamowienie_id" value="{{ z.id }}">
+                                <select name="nowy_stol" onchange="this.form.submit()" style="padding:3px 6px; font-size:11.5px; width:auto;">
+                                    <option value="1" {{ 'selected' if s_nr == '1' else '' }}>Stół 1</option>
+                                    <option value="2" {{ 'selected' if s_nr == '2' else '' }}>Stół 2</option>
+                                    <option value="3" {{ 'selected' if s_nr == '3' else '' }}>Stół 3</option>
+                                    <option value="">Cofnij</option>
+                                </select>
+                            </form>
+                        </div>
+
+                        <div style="margin:6px 0; font-size:12.5px;">
+                            Zamówiono: <b>{{ z.ilosc_w }}</b> {{ z.jm }} | Spakowano: <b style="color:#16a34a;">{{ z.ilosc_spakowana }}</b> {{ z.jm }} | Pozostało: <b style="color:#dc2626;">{{ pozostalo }}</b> {{ z.jm }}
+                            <br>Data min. klienta: <b style="color:#b45309;">{{ z.data_minimalna or 'brak' }}</b>
+                        </div>
+
+                        {% if podpowiedzi %}
+                        <div style="margin-bottom:8px; font-size:11.5px;">
+                            <span style="color:#475569;">Podpowiedzi z magazynu luzów (kliknij):</span><br>
+                            {% for pp in podpowiedzi %}
+                                <span class="hint-pill" onclick='wybierzPodpowiedzPartii({{ z.id }}, {{ pp.partia|tojson }}, {{ pp.data_przyjecia|tojson }})'>
+                                    Partia: <b>{{ pp.partia }}</b> | Data: <b>{{ pp.data_przyjecia }}</b> ({{ pp.ilosc }} szt.)
+                                </span>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+
+                        <form method="POST" action="/kompletacja/zatwierdz-pozycje" onsubmit='return walidujDateKompletacji(this, {{ (z.data_minimalna or "")|tojson }})'>
+                            <input type="hidden" name="data_kompletacji" value="{{ wybrana_data }}">
+                            <input type="hidden" name="zamowienie_id" value="{{ z.id }}">
+                            <input type="hidden" name="stol_nr" value="{{ s_nr }}">
+                            <div class="row" style="gap:8px;">
+                                <div style="min-width:95px;">
+                                    <label>Ilość ({{ z.jm }}):</label>
+                                    <input type="number" name="ilosc_spakowana" min="1" value="{{ pozostalo if pozostalo > 0 else z.ilosc_w }}" required>
+                                </div>
+                                <div style="min-width:135px;">
+                                    <label>Data przydatności:</label>
+                                    <input type="date" id="dataprzyd_inp_{{ z.id }}" name="data_przydatnosci_spakowana" value="{{ z.data_minimalna or wybrana_data }}" required>
+                                </div>
+                                <div style="min-width:130px;">
+                                    <label>Nr partii:</label>
+                                    <input type="text" id="partia_inp_{{ z.id }}" name="numer_partii" value="{{ podpowiedzi[0].partia if podpowiedzi else '' }}" placeholder="Nr partii..." required>
+                                </div>
+                                <div style="min-width:110px;">
+                                    <label>Paleta MIX:</label>
+                                    <input type="text" name="paleta_mix" placeholder="np. MIX-01">
+                                </div>
+                            </div>
+                            <div style="margin-top:8px; display:flex; gap:8px; align-items:center;">
+                                <input type="text" name="uwagi" placeholder="Uwagi (opcjonalnie)..." style="flex:1;">
+                                <button type="submit" class="btn-green">✅ Zatwierdź spakowanie</button>
+                            </div>
+                        </form>
+                    </div>
+                    {% else %}
+                    <div style="text-align:center; color:#94a3b8; padding:24px 10px; font-size:13px;">Brak pozycji przypisanych na Stół {{ s_nr }}.</div>
+                    {% endfor %}
+                </div>
+                {% endfor %}
+            </div>
+
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                    <h3 style="margin:0;">📜 Historia kompletacji ({{ wybrana_data }})</h3>
+                    <a href="/kompletacja/eksport-excel?data={{ wybrana_data }}" class="btn-blue" style="text-decoration:none;">📥 Eksportuj historię do Excela (.xlsx)</a>
+                </div>
+                <div style="max-height:420px; overflow-y:auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Godz.</th>
+                                <th>Zm.</th>
+                                <th>Stół</th>
+                                <th>Zlecenie</th>
+                                <th>Klient / Oddział</th>
+                                <th>ID wyrobu (W)</th>
+                                <th>Nazwa W</th>
+                                <th>Spakowano</th>
+                                <th>Data min.</th>
+                                <th>Data spakowana</th>
+                                <th>Nr partii</th>
+                                <th>Paleta MIX</th>
+                                <th>Operator</th>
+                                <th>Akcja</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for h in historia_lista %}
+                            {% set niezgodna_data = (h.data_minimalna and h.data_przydatnosci_spakowana and h.data_przydatnosci_spakowana < h.data_minimalna) %}
+                            <tr>
+                                <td>{{ h.godzina }}</td>
+                                <td>Z{{ h.zmiana }}</td>
+                                <td><b>Stół {{ h.stol_nr }}</b></td>
+                                <td>{{ h.nr_zlecenia or '-' }}</td>
+                                <td><b>{{ h.klient }}</b><br><span style="font-size:11px; color:#475569;">{{ h.oddzial_klienta }}</span></td>
+                                <td><b>{{ h.indeks_w }}</b></td>
+                                <td>{{ h.nazwa_w }}</td>
+                                <td><b>{{ h.ilosc_spakowana }}</b> {{ h.jm }}</td>
+                                <td>{{ h.data_minimalna or '-' }}</td>
+                                <td style="color:{{ '#dc2626' if niezgodna_data else '#15803d' }}; font-weight:bold;">
+                                    {{ h.data_przydatnosci_spakowana }}{% if niezgodna_data %} ⚠️{% endif %}
+                                </td>
+                                <td><b>{{ h.numer_partii }}</b></td>
+                                <td>{{ h.paleta_mix or '-' }}</td>
+                                <td>{{ h.operator }}</td>
+                                <td><a href="/kompletacja/usun-historie/{{ h.id }}?data={{ wybrana_data }}" style="color:#dc2626; font-weight:bold; text-decoration:none;" onclick="return confirm('Usunąć wpis z historii i cofnąć ilość spakowaną?')">[Cofnij]</a></td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="14" style="text-align:center; color:#64748b; padding:18px;">Brak wpisów w historii kompletacji dla daty {{ wybrana_data }}.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        {% endif %}
+    {% endif %}
 </div>
 </body>
 </html>
@@ -1392,6 +1960,9 @@ PRODUKCJA_MODULE_TEMPLATE = """
         {% if role == 'admin' or can_access_koncowki %}
           <a href="/przelacz-modul/koncowki" class="btn-switch">🔀 {{ t.mod_koncowki_nazwa.split('(')[0] }}</a>
         {% endif %}
+        {% if role == 'admin' or can_access_kompletacja %}
+          <a href="/przelacz-modul/kompletacja" class="btn-end-shift">🛒 {{ t.mod_kompletacja_nazwa.split('(')[0] }}</a>
+        {% endif %}
         <a href="/logout" class="btn-logout">🔒 {{ t.wyloguj }}</a>
       </div>
     </div>
@@ -1427,6 +1998,9 @@ PRODUKCJA_MODULE_TEMPLATE = """
         {% if role == 'admin' or can_access_koncowki %}
           <a href="/przelacz-modul/koncowki" class="btn-switch">🔀 {{ t.mod_koncowki_nazwa.split('(')[0] }}</a>
         {% endif %}
+        {% if role == 'admin' or can_access_kompletacja %}
+          <a href="/przelacz-modul/kompletacja" class="btn-end-shift" style="background:#7c3aed;">🛒 {{ t.mod_kompletacja_nazwa.split('(')[0] }}</a>
+        {% endif %}
         {% if role == 'admin' or 'raporty' in dostep %}
           <a href="/przelacz-modul/koncowki?linia=raporty" class="btn-report">📈 {{ t.raporty_tab }}</a>
         {% endif %}
@@ -1449,8 +2023,6 @@ PRODUKCJA_MODULE_TEMPLATE = """
     <div id="subtabEmployees" style="display:none;">
       <div class="panel-card">
         <h3 style="margin-top:0;">👤 Baza Pracowników & Generator Kodów QR (54 mm × 85 mm)</h3>
-        <p style="font-size:0.85rem; color:#475569; margin-top:0;">Kody QR są generowane z ID pracownika — istniejące wydrukowane plakietki pozostają w pełni kompatybilne. Stanowisko możesz dodać lub zmienić przez przycisk <b>Edytuj</b>.</p>
-
         <div class="row-flex" style="margin-bottom: 18px;">
           <div>
             <label style="font-size:0.78rem; font-weight:bold; color:#334155;">ID Pracownika</label>
@@ -1505,16 +2077,13 @@ PRODUKCJA_MODULE_TEMPLATE = """
         <div style="margin-top: 20px; border-top: 2px solid #f1f5f9; padding-top: 15px;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
             <h4 style="margin: 0; color: #334155;">📋 Lista Pracowników (<span id="empCountLabel">0</span>)</h4>
-
             <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
               <input type="text" id="filterPositionInput" placeholder="Filtruj po stanowisku..." oninput="renderRegisteredEmployeesTable()" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem; width: 190px;">
-
               <select id="filterSessionSelect" onchange="renderRegisteredEmployeesTable()" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem; width: auto;">
                 <option value="all">Wszyscy pracownicy</option>
                 <option value="active">Obecnie na linii</option>
                 <option value="inactive">Poza linią</option>
               </select>
-
               <select id="sortSelect" onchange="changeSortMode(this.value)" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem; width: auto;">
                 <option value="name-asc">Imię i Nazwisko (A-Z)</option>
                 <option value="name-desc">Imię i Nazwisko (Z-A)</option>
@@ -1523,7 +2092,6 @@ PRODUKCJA_MODULE_TEMPLATE = """
                 <option value="pos-asc">Stanowisko (A-Z)</option>
                 <option value="default">Kolejność domyślna</option>
               </select>
-
               <input type="text" id="searchEmpInput" placeholder="Szukaj ID lub nazwiska..." oninput="renderRegisteredEmployeesTable()" style="padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.85rem; width: 210px;">
             </div>
           </div>
@@ -1531,9 +2099,9 @@ PRODUKCJA_MODULE_TEMPLATE = """
           <table>
             <thead>
               <tr>
-                <th class="sortable-th" onclick="toggleSort('id')">ID Pracownika <span id="sort-icon-id">↕️</span></th>
-                <th class="sortable-th" onclick="toggleSort('name')">{{ t.imie_nazwisko }} <span id="sort-icon-name">↕</span></th>
-                <th class="sortable-th" onclick="toggleSort('pos')">Stanowisko <span id="sort-icon-pos">↕</span></th>
+                <th class="sortable-th" onclick="toggleSort('id')">ID Pracownika</th>
+                <th class="sortable-th" onclick="toggleSort('name')">{{ t.imie_nazwisko }}</th>
+                <th class="sortable-th" onclick="toggleSort('pos')">Stanowisko</th>
                 <th>Status na linii</th>
                 <th style="text-align: right; padding-right: 15px;">{{ t.kol_akcja }}</th>
               </tr>
@@ -1551,30 +2119,15 @@ PRODUKCJA_MODULE_TEMPLATE = """
         <form id="prodUsrForm" method="POST" action="/admin/dodaj-uzytkownika" style="background: white; padding: 16px; border-radius: 8px; margin-bottom: 20px;">
           <input type="hidden" name="powrot_modul" value="produkcja">
           <div class="row-flex">
-            <div>
-              <label style="font-size:0.8rem; font-weight:bold;">{{ t.login }}</label>
-              <input type="text" name="username" placeholder="np. jan_kowalski" required>
-            </div>
-            <div>
-              <label style="font-size:0.8rem; font-weight:bold;">{{ t.haslo }}</label>
-              <input type="password" name="password" placeholder="Nowe hasło (zostaw puste przy edycji)" required>
-            </div>
-            <div>
-              <label style="font-size:0.8rem; font-weight:bold;">{{ t.imie_nazwisko }}</label>
-              <input type="text" name="pelna_nazwa" placeholder="np. Jan Kowalski" required>
-            </div>
-            <div>
-              <label style="font-size:0.8rem; font-weight:bold;">{{ t.rola }}</label>
-              <select name="rola">
-                <option value="operator">operator</option>
-                <option value="admin">admin</option>
-              </select>
-            </div>
+            <div><label style="font-size:0.8rem; font-weight:bold;">{{ t.login }}</label><input type="text" name="username" required></div>
+            <div><label style="font-size:0.8rem; font-weight:bold;">{{ t.haslo }}</label><input type="password" name="password" required></div>
+            <div><label style="font-size:0.8rem; font-weight:bold;">{{ t.imie_nazwisko }}</label><input type="text" name="pelna_nazwa" required></div>
+            <div><label style="font-size:0.8rem; font-weight:bold;">{{ t.rola }}</label><select name="rola"><option value="operator">operator</option><option value="admin">admin</option></select></div>
           </div>
-
           <div style="margin-top: 12px; display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.85rem;">
             <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_produkcja" checked style="width:auto;"> Moduł Produkcyjny</label>
             <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_koncowki" checked style="width:auto;"> Moduł Końcówki Linii</label>
+            <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_kompletacja" checked style="width:auto;"> Moduł Kompletacji</label>
             <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="1" checked style="width:auto;"> {{ t.linia_1 }}</label>
             <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="2" checked style="width:auto;"> {{ t.linia_2 }}</label>
             <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="3" checked style="width:auto;"> {{ t.linia_3 }}</label>
@@ -1588,30 +2141,18 @@ PRODUKCJA_MODULE_TEMPLATE = """
             <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="magazyn_luz" checked style="width:auto;"> {{ t.magazyn_luz_tab }}</label>
             <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="admin" style="width:auto;"> {{ t.admin_tab }}</label>
           </div>
-
           <button type="submit" style="background: #dc2626; color: white; border: none; padding: 10px 18px; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 14px;">💾 {{ t.zapisz_uzyt_btn }}</button>
         </form>
-
         <div style="background: white; padding: 14px; border-radius: 8px;">
-          <h4 style="margin-top:0;">{{ t.zarejestrowani_uzyt }}:</h4>
           <table>
-            <thead>
-              <tr><th>{{ t.login }}</th><th>{{ t.imie_nazwisko }}</th><th>{{ t.rola }}</th><th>{{ t.uprawnienia_lbl.split()[0] }}</th><th>{{ t.kol_akcja }}</th></tr>
-            </thead>
+            <thead><tr><th>{{ t.login }}</th><th>{{ t.imie_nazwisko }}</th><th>{{ t.rola }}</th><th>{{ t.uprawnienia_lbl.split()[0] }}</th><th>{{ t.kol_akcja }}</th></tr></thead>
             <tbody>
               {% for usr, info in uzytkownicy_baza.items() %}
               <tr>
-                <td><b>{{ usr }}</b></td>
-                <td>{{ info.pelna_nazwa }}</td>
-                <td>{{ info.rola }}</td>
-                <td>{{ info.dostep | join(', ') }}</td>
+                <td><b>{{ usr }}</b></td><td>{{ info.pelna_nazwa }}</td><td>{{ info.rola }}</td><td>{{ info.dostep | join(', ') }}</td>
                 <td>
                   <a href="javascript:void(0)" onclick='wypelnijProdUzytkownika({{ usr|tojson }}, {{ info.pelna_nazwa|tojson }}, {{ info.rola|tojson }}, {{ info.dostep|tojson }})' style="color:#0284c7;font-weight:bold;margin-right:8px;">{{ t.edytuj }}</a>
-                  {% if usr != 'admin' %}
-                    <a href="/admin/usun-uzytkownika/{{ usr }}?powrot_modul=produkcja" style="color: #dc2626; text-decoration: none; font-weight: bold;">{{ t.usun }}</a>
-                  {% else %}
-                    <i>{{ t.systemowy }}</i>
-                  {% endif %}
+                  {% if usr != 'admin' %}<a href="/admin/usun-uzytkownika/{{ usr }}?powrot_modul=produkcja" style="color: #dc2626; text-decoration: none; font-weight: bold;">{{ t.usun }}</a>{% else %}<i>{{ t.systemowy }}</i>{% endif %}
                 </td>
               </tr>
               {% endfor %}
@@ -1623,125 +2164,68 @@ PRODUKCJA_MODULE_TEMPLATE = """
     {% endif %}
   {% endif %}
 </div>
-
 <script>
   const lines = [1, 2, 3, 4, 5, 6];
   const UI_T = {{ t | tojson }};
   const planDzisLista = {{ plan_dzis_lista_json | safe }};
   const planDataDzis = {{ plan_data_dzis | tojson }};
-  const defaultReasons = [
-    UI_T.r_mech,
-    UI_T.r_mat,
-    UI_T.r_change,
-    UI_T.r_break,
-    UI_T.r_qual,
-    UI_T.r_other
-  ];
-
+  const defaultReasons = [UI_T.r_mech, UI_T.r_mat, UI_T.r_change, UI_T.r_break, UI_T.r_qual, UI_T.r_other];
   let employees = {{ employees_json | safe }};
   let snapshotData = {{ initial_snapshot_json | safe }};
-
   let editingEmpId = null;
   let currentSortMode = 'name-asc';
-  let serverOffsetMs = 0;
+  let serverOffsetMs = snapshotData && snapshotData.serverNowIso ? (new Date(snapshotData.serverNowIso).getTime() - Date.now()) : 0;
 
-  if (snapshotData && snapshotData.serverNowIso) {
-    serverOffsetMs = new Date(snapshotData.serverNowIso).getTime() - Date.now();
-  }
-
-  function getSyncedNow() {
-    return new Date(Date.now() + serverOffsetMs);
-  }
-
+  function getSyncedNow() { return new Date(Date.now() + serverOffsetMs); }
   function formatTime(seconds) {
     seconds = Math.max(0, Math.floor(seconds || 0));
-    const h = Math.floor(seconds / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    const s = seconds % 60;
+    const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
     return (h < 10 ? '0' + h : h) + ':' + (m < 10 ? '0' + m : m) + ':' + (s < 10 ? '0' + s : s);
   }
-
-  function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text == null ? '' : String(text);
-    return div.innerHTML;
-  }
-
-  function getStatusBadgeClass(status) {
-    if (status === 'RUNNING') return 'status-running';
-    if (status === 'STOPPED') return 'status-stopped';
-    return 'status-idle';
-  }
-
-  function getStatusText(status) {
-    if (status === 'RUNNING') return UI_T.st_running;
-    if (status === 'STOPPED') return UI_T.st_stopped;
-    return UI_T.st_idle;
-  }
-
-  function translateEventType(evType) {
-    if (evType === 'PRACA') return UI_T.ev_work;
-    if (evType === 'POSTÓJ') return UI_T.ev_stop;
-    return evType;
-  }
-
+  function escapeHtml(text) { const div = document.createElement('div'); div.textContent = text == null ? '' : String(text); return div.innerHTML; }
+  function getStatusBadgeClass(status) { return status === 'RUNNING' ? 'status-running' : (status === 'STOPPED' ? 'status-stopped' : 'status-idle'); }
+  function getStatusText(status) { return status === 'RUNNING' ? UI_T.st_running : (status === 'STOPPED' ? UI_T.st_stopped : UI_T.st_idle); }
+  function translateEventType(evType) { return evType === 'PRACA' ? UI_T.ev_work : (evType === 'POSTÓJ' ? UI_T.ev_stop : evType); }
   async function safeParseJsonResponse(resp) {
     const rawText = await resp.text();
-    try {
-      return JSON.parse(rawText);
-    } catch (e) {
-      return { error: 'HTTP ' + resp.status + ': ' + rawText.slice(0, 200) };
-    }
+    try { return JSON.parse(rawText); } catch (e) { return { error: 'HTTP ' + resp.status + ': ' + rawText.slice(0, 200) }; }
   }
-
   function switchSubtab(tab) {
     document.getElementById('subtabLines').style.display = tab === 'lines' ? 'block' : 'none';
     document.getElementById('subtabEmployees').style.display = tab === 'employees' ? 'block' : 'none';
     const adminEl = document.getElementById('subtabAdmin');
     if (adminEl) adminEl.style.display = tab === 'admin' ? 'block' : 'none';
-
     document.getElementById('tabBtnLines').classList.toggle('active', tab === 'lines');
     document.getElementById('tabBtnEmployees').classList.toggle('active', tab === 'employees');
     const adminBtn = document.getElementById('tabBtnAdmin');
     if (adminBtn) adminBtn.classList.toggle('active', tab === 'admin');
   }
-
   function wypelnijProdUzytkownika(username, pelnaNazwa, rola, dostepList) {
     const form = document.getElementById('prodUsrForm');
     if (!form) return;
     form.querySelector('input[name="username"]').value = username || '';
     const pw = form.querySelector('input[name="password"]');
-    pw.value = '';
-    pw.required = false;
+    pw.value = ''; pw.required = false;
     form.querySelector('input[name="pelna_nazwa"]').value = pelnaNazwa || '';
     form.querySelector('select[name="rola"]').value = rola || 'operator';
-    form.querySelectorAll('input[type="checkbox"][name="dostep"]').forEach(function(cb) {
-      cb.checked = Array.isArray(dostepList) && dostepList.includes(cb.value);
-    });
+    form.querySelectorAll('input[type="checkbox"][name="dostep"]').forEach(cb => { cb.checked = Array.isArray(dostepList) && dostepList.includes(cb.value); });
     form.scrollIntoView({ behavior: 'smooth' });
   }
-
   function buildPlanOptionsHtml(selectedKod) {
     let html = '<option value="">-- Brak / nie wybrano --</option>';
-    planDzisLista.forEach(function(item) {
+    planDzisLista.forEach(item => {
       const sel = item.kod === selectedKod ? ' selected' : '';
-      const label = item.kod + ' - ' + item.nazwa + ' (' + item.plan_szt + ' szt.)';
-      html += '<option value="' + escapeHtml(item.kod) + '"' + sel + '>' + escapeHtml(label) + '</option>';
+      html += '<option value="' + escapeHtml(item.kod) + '"' + sel + '>' + escapeHtml(item.kod + ' - ' + item.nazwa + ' (' + item.plan_szt + ' szt.)') + '</option>';
     });
     return html;
   }
-
   function updateLineMatPreview(lineId) {
-    const aktSel = document.getElementById('plan-akt-' + lineId);
-    const nastSel = document.getElementById('plan-nast-' + lineId);
+    const aktKod = document.getElementById('plan-akt-' + lineId)?.value || '';
+    const nastKod = document.getElementById('plan-nast-' + lineId)?.value || '';
     const prevEl = document.getElementById('plan-mat-preview-' + lineId);
     if (!prevEl) return;
-
-    const aktKod = aktSel ? aktSel.value : '';
-    const nastKod = nastSel ? nastSel.value : '';
-    const aktItem = planDzisLista.find(function(x) { return x.kod === aktKod; });
-    const nastItem = planDzisLista.find(function(x) { return x.kod === nastKod; });
-
+    const aktItem = planDzisLista.find(x => x.kod === aktKod);
+    const nastItem = planDzisLista.find(x => x.kod === nastKod);
     const parts = [];
     if (aktItem) {
       const mats = [aktItem.okub_oban, aktItem.ofol, aktItem.oety].filter(Boolean).join(' | ');
@@ -1753,551 +2237,215 @@ PRODUKCJA_MODULE_TEMPLATE = """
     }
     prevEl.innerHTML = parts.length ? parts.join('<br>') : 'Wybierz pozycję z planu (' + escapeHtml(planDataDzis) + '), aby zobaczyć materiały.';
   }
-
   async function saveLinePlanState(lineId) {
-    const aktKod = document.getElementById('plan-akt-' + lineId)?.value || '';
-    const nastKod = document.getElementById('plan-nast-' + lineId)?.value || '';
-    const packOk = Boolean(document.getElementById('plan-pack-ok-' + lineId)?.checked);
-    const packNote = document.getElementById('plan-pack-note-' + lineId)?.value || '';
-
     const resp = await fetch('/api/produkcja/linia-plan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        lineId: lineId,
-        dataPlanu: planDataDzis,
-        aktualnyKod: aktKod,
-        nastepnyKod: nastKod,
-        opakowaniaOk: packOk,
-        uwagaOpakowania: packNote
+        lineId: lineId, dataPlanu: planDataDzis,
+        aktualnyKod: document.getElementById('plan-akt-' + lineId)?.value || '',
+        nastepnyKod: document.getElementById('plan-nast-' + lineId)?.value || '',
+        opakowaniaOk: Boolean(document.getElementById('plan-pack-ok-' + lineId)?.checked),
+        uwagaOpakowania: document.getElementById('plan-pack-note-' + lineId)?.value || ''
       })
     });
     const data = await safeParseJsonResponse(resp);
-    if (!resp.ok) {
-      alert(data.error || 'Error');
-      return;
-    }
-    if (snapshotData && snapshotData.lines && snapshotData.lines[String(lineId)] && data.linePlan && data.linePlan[String(lineId)]) {
+    if (!resp.ok) { alert(data.error || 'Error'); return; }
+    if (snapshotData?.lines?.[String(lineId)] && data.linePlan?.[String(lineId)]) {
       snapshotData.lines[String(lineId)].planState = data.linePlan[String(lineId)];
       applySnapshotToUI(snapshotData);
     }
   }
-
   function renderLinesSkeleton() {
     const container = document.getElementById('linesContainer');
     if (!container) return;
     container.innerHTML = '';
-    lines.forEach(function(id) {
+    lines.forEach(id => {
       const card = document.createElement('div');
-      card.className = 'card idle';
-      card.id = 'card-' + id;
+      card.className = 'card idle'; card.id = 'card-' + id;
       card.innerHTML =
         '<div class="card-header"><h2 class="card-title">' + escapeHtml(UI_T.linia_prefix) + ' ' + id + '</h2><span class="status-badge status-idle" id="badge-' + id + '">' + escapeHtml(UI_T.st_idle) + '</span></div>' +
-        '<div class="timers-container">' +
-          '<div class="timer-box"><div class="timer-label">' + escapeHtml(UI_T.t_curr_work) + '</div><div class="timer-val" id="work-timer-' + id + '">00:00:00</div></div>' +
-          '<div class="timer-box"><div class="timer-label">' + escapeHtml(UI_T.t_curr_stop) + '</div><div class="timer-val" id="stop-timer-' + id + '">00:00:00</div></div>' +
-        '</div>' +
-        '<div class="daily-timers-container">' +
-          '<div class="daily-timer-box"><div class="daily-timer-label">' + escapeHtml(UI_T.t_day_work) + '</div><div class="daily-timer-val daily-work-val" id="daily-work-timer-' + id + '">00:00:00</div></div>' +
-          '<div class="daily-timer-box"><div class="daily-timer-label">' + escapeHtml(UI_T.t_day_stop) + '</div><div class="daily-timer-val daily-stop-val" id="daily-stop-timer-' + id + '">00:00:00</div></div>' +
-        '</div>' +
-        '<div class="total-emp-time-box">' +
-          '<span class="total-emp-time-label">' + escapeHtml(UI_T.t_emp_sum) + ' <span id="emp-count-badge-' + id + '" style="background:#1d4ed8;color:white;padding:2px 7px;border-radius:10px;font-size:0.78rem;margin-left:4px;">0 os.</span></span>' +
-          '<span class="total-emp-time-val" id="total-emp-timer-' + id + '">00:00:00</span>' +
-        '</div>' +
-        '<div class="plan-line-box">' +
-          '<div class="plan-line-title"><span>📋 Plan na linii (' + escapeHtml(planDataDzis) + ')</span><span id="plan-pack-badge-' + id + '"></span></div>' +
-          '<div class="plan-line-field">' +
-            '<label>Produkujemy teraz:</label>' +
-            '<select id="plan-akt-' + id + '" onchange="updateLineMatPreview(' + id + ')">' + buildPlanOptionsHtml('') + '</select>' +
-          '</div>' +
-          '<div class="plan-line-field">' +
-            '<label>Następne w kolejce:</label>' +
-            '<select id="plan-nast-' + id + '" onchange="updateLineMatPreview(' + id + ')">' + buildPlanOptionsHtml('') + '</select>' +
-          '</div>' +
-          '<div class="mat-preview" id="plan-mat-preview-' + id + '"></div>' +
-          '<div class="pack-status-row">' +
-            '<label class="pack-check-label"><input type="checkbox" id="plan-pack-ok-' + id + '" checked style="width:auto;"> Zapas opakowań (OKUB/OBAN/OFOL) na produkcji OK</label>' +
-          '</div>' +
-          '<input type="text" id="plan-pack-note-' + id + '" placeholder="Uwaga / notatka zapotrzebowania..." style="margin-top:6px; font-size:0.78rem;">' +
-          '<button type="button" class="btn-save-plan" id="btn-save-plan-' + id + '">💾 Zapisz plan i zapas opakowań</button>' +
-        '</div>' +
-        '<div class="emp-section">' +
-          '<div class="emp-section-title"><span>' + escapeHtml(UI_T.scan_title) + '</span><span id="emp-scan-count-' + id + '" style="background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:10px;font-size:0.75rem;">0 zalogowanych</span></div>' +
-          '<div class="scan-box">' +
-            '<input type="text" id="manual-emp-' + id + '" placeholder="' + escapeHtml(UI_T.scan_ph) + '" onkeypress="handleScanKeyPress(event, ' + id + ')">' +
-            '<button type="button" id="btn-scan-ok-' + id + '" style="background:#0284c7; color:white; border:none; border-radius:6px; cursor:pointer; padding:0 12px; font-weight:bold;">OK</button>' +
-          '</div>' +
-          '<div class="emp-list" id="emp-list-' + id + '"></div>' +
-        '</div>' +
-        '<div class="controls">' +
-          '<div class="btn-group">' +
-            '<button type="button" class="action-btn btn-start" id="btn-start-' + id + '">' + escapeHtml(UI_T.btn_start) + '</button>' +
-            '<button type="button" class="action-btn btn-stop" id="btn-stop-' + id + '">' + escapeHtml(UI_T.btn_stop) + '</button>' +
-            '<button type="button" class="action-btn btn-end" id="btn-end-' + id + '">' + escapeHtml(UI_T.btn_end) + '</button>' +
-          '</div>' +
-          '<div class="reason-box" id="reason-box-' + id + '">' +
-            '<label>' + escapeHtml(UI_T.reason_lbl) + '</label>' +
-            '<select id="reason-select-' + id + '" style="margin-bottom: 4px;">' +
-              '<option value="">' + escapeHtml(UI_T.reason_select_ph) + '</option>' +
-              defaultReasons.map(function(r) { return '<option value="' + escapeHtml(r) + '">' + escapeHtml(r) + '</option>'; }).join('') +
-            '</select>' +
-            '<input type="text" id="custom-reason-' + id + '" placeholder="' + escapeHtml(UI_T.reason_custom_ph) + '">' +
-          '</div>' +
-        '</div>' +
+        '<div class="timers-container"><div class="timer-box"><div class="timer-label">' + escapeHtml(UI_T.t_curr_work) + '</div><div class="timer-val" id="work-timer-' + id + '">00:00:00</div></div><div class="timer-box"><div class="timer-label">' + escapeHtml(UI_T.t_curr_stop) + '</div><div class="timer-val" id="stop-timer-' + id + '">00:00:00</div></div></div>' +
+        '<div class="daily-timers-container"><div class="daily-timer-box"><div class="daily-timer-label">' + escapeHtml(UI_T.t_day_work) + '</div><div class="daily-timer-val daily-work-val" id="daily-work-timer-' + id + '">00:00:00</div></div><div class="daily-timer-box"><div class="daily-timer-label">' + escapeHtml(UI_T.t_day_stop) + '</div><div class="daily-timer-val daily-stop-val" id="daily-stop-timer-' + id + '">00:00:00</div></div></div>' +
+        '<div class="total-emp-time-box"><span class="total-emp-time-label">' + escapeHtml(UI_T.t_emp_sum) + ' <span id="emp-count-badge-' + id + '" style="background:#1d4ed8;color:white;padding:2px 7px;border-radius:10px;font-size:0.78rem;margin-left:4px;">0 os.</span></span><span class="total-emp-time-val" id="total-emp-timer-' + id + '">00:00:00</span></div>' +
+        '<div class="plan-line-box"><div class="plan-line-title"><span>📋 Plan na linii (' + escapeHtml(planDataDzis) + ')</span><span id="plan-pack-badge-' + id + '"></span></div><div class="plan-line-field"><label>Produkujemy teraz:</label><select id="plan-akt-' + id + '" onchange="updateLineMatPreview(' + id + ')">' + buildPlanOptionsHtml('') + '</select></div><div class="plan-line-field"><label>Następne w kolejce:</label><select id="plan-nast-' + id + '" onchange="updateLineMatPreview(' + id + ')">' + buildPlanOptionsHtml('') + '</select></div><div class="mat-preview" id="plan-mat-preview-' + id + '"></div><div class="pack-status-row"><label class="pack-check-label"><input type="checkbox" id="plan-pack-ok-' + id + '" checked style="width:auto;"> Zapas opakowań OK</label></div><input type="text" id="plan-pack-note-' + id + '" placeholder="Uwaga / notatka zapotrzebowania..." style="margin-top:6px; font-size:0.78rem;"><button type="button" class="btn-save-plan" id="btn-save-plan-' + id + '">💾 Zapisz plan i zapas opakowań</button></div>' +
+        '<div class="emp-section"><div class="emp-section-title"><span>' + escapeHtml(UI_T.scan_title) + '</span><span id="emp-scan-count-' + id + '" style="background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:10px;font-size:0.75rem;">0 zalogowanych</span></div><div class="scan-box"><input type="text" id="manual-emp-' + id + '" placeholder="' + escapeHtml(UI_T.scan_ph) + '" onkeypress="handleScanKeyPress(event, ' + id + ')"><button type="button" id="btn-scan-ok-' + id + '" style="background:#0284c7; color:white; border:none; border-radius:6px; cursor:pointer; padding:0 12px; font-weight:bold;">OK</button></div><div class="emp-list" id="emp-list-' + id + '"></div></div>' +
+        '<div class="controls"><div class="btn-group"><button type="button" class="action-btn btn-start" id="btn-start-' + id + '">' + escapeHtml(UI_T.btn_start) + '</button><button type="button" class="action-btn btn-stop" id="btn-stop-' + id + '">' + escapeHtml(UI_T.btn_stop) + '</button><button type="button" class="action-btn btn-end" id="btn-end-' + id + '">' + escapeHtml(UI_T.btn_end) + '</button></div><div class="reason-box" id="reason-box-' + id + '"><label>' + escapeHtml(UI_T.reason_lbl) + '</label><select id="reason-select-' + id + '" style="margin-bottom: 4px;"><option value="">' + escapeHtml(UI_T.reason_select_ph) + '</option>' + defaultReasons.map(r => '<option value="' + escapeHtml(r) + '">' + escapeHtml(r) + '</option>').join('') + '</select><input type="text" id="custom-reason-' + id + '" placeholder="' + escapeHtml(UI_T.reason_custom_ph) + '"></div></div>' +
         '<div class="history"><strong>' + escapeHtml(UI_T.recent_events) + '</strong><div id="history-list-' + id + '"></div></div>';
       container.appendChild(card);
-
-      const savePlanBtn = document.getElementById('btn-save-plan-' + id);
-      if (savePlanBtn) savePlanBtn.onclick = function() { saveLinePlanState(id); };
-      const scanOkBtn = document.getElementById('btn-scan-ok-' + id);
-      if (scanOkBtn) scanOkBtn.onclick = function() { assignEmpManual(id); };
-      const startBtn = document.getElementById('btn-start-' + id);
-      if (startBtn) startBtn.onclick = function() { lineAction(id, 'start'); };
-      const stopBtn = document.getElementById('btn-stop-' + id);
-      if (stopBtn) stopBtn.onclick = function() { handleStopClick(id); };
-      const endBtn = document.getElementById('btn-end-' + id);
-      if (endBtn) endBtn.onclick = function() { lineAction(id, 'end'); };
+      document.getElementById('btn-save-plan-' + id).onclick = () => saveLinePlanState(id);
+      document.getElementById('btn-scan-ok-' + id).onclick = () => assignEmpManual(id);
+      document.getElementById('btn-start-' + id).onclick = () => lineAction(id, 'start');
+      document.getElementById('btn-stop-' + id).onclick = () => handleStopClick(id);
+      document.getElementById('btn-end-' + id).onclick = () => lineAction(id, 'end');
     });
   }
-
   function applySnapshotToUI(snap) {
     if (!snap || !snap.lines) return;
     snapshotData = snap;
-    if (snap.serverNowIso) {
-      serverOffsetMs = new Date(snap.serverNowIso).getTime() - Date.now();
-    }
-
-    lines.forEach(function(id) {
+    if (snap.serverNowIso) serverOffsetMs = new Date(snap.serverNowIso).getTime() - Date.now();
+    lines.forEach(id => {
       const lData = snap.lines[String(id)];
       if (!lData) return;
-
       const card = document.getElementById('card-' + id);
       if (card) card.className = 'card ' + String(lData.status || 'IDLE').toLowerCase();
-
       const badge = document.getElementById('badge-' + id);
-      if (badge) {
-        badge.className = 'status-badge ' + getStatusBadgeClass(lData.status);
-        badge.innerText = getStatusText(lData.status);
-      }
-
+      if (badge) { badge.className = 'status-badge ' + getStatusBadgeClass(lData.status); badge.innerText = getStatusText(lData.status); }
       const pState = lData.planState || {};
       const aktSel = document.getElementById('plan-akt-' + id);
       const nastSel = document.getElementById('plan-nast-' + id);
       const packOkChk = document.getElementById('plan-pack-ok-' + id);
       const packNoteInp = document.getElementById('plan-pack-note-' + id);
       const packBadge = document.getElementById('plan-pack-badge-' + id);
-
-      if (aktSel && document.activeElement !== aktSel && (!card || !card.contains(document.activeElement))) {
-        aktSel.value = pState.aktualnyKod || '';
-      }
-      if (nastSel && document.activeElement !== nastSel && (!card || !card.contains(document.activeElement))) {
-        nastSel.value = pState.nastepnyKod || '';
-      }
-      if (packOkChk && document.activeElement !== packOkChk && (!card || !card.contains(document.activeElement))) {
-        packOkChk.checked = pState.opakowaniaOk !== false;
-      }
-      if (packNoteInp && document.activeElement !== packNoteInp && (!card || !card.contains(document.activeElement))) {
-        packNoteInp.value = pState.uwagaOpakowania || '';
-      }
-      if (packBadge) {
-        if (pState.opakowaniaOk === false) {
-          packBadge.innerHTML = '<span style="background:#fee2e2; color:#b91c1c; padding:2px 6px; border-radius:5px; font-size:0.7rem;">🚚 DOSTARCZYĆ</span>';
-        } else {
-          packBadge.innerHTML = '<span style="background:#dcfce7; color:#15803d; padding:2px 6px; border-radius:5px; font-size:0.7rem;">✅ ZAPAS OK</span>';
-        }
-      }
+      if (aktSel && (!card || !card.contains(document.activeElement))) aktSel.value = pState.aktualnyKod || '';
+      if (nastSel && (!card || !card.contains(document.activeElement))) nastSel.value = pState.nastepnyKod || '';
+      if (packOkChk && (!card || !card.contains(document.activeElement))) packOkChk.checked = pState.opakowaniaOk !== false;
+      if (packNoteInp && (!card || !card.contains(document.activeElement))) packNoteInp.value = pState.uwagaOpakowania || '';
+      if (packBadge) packBadge.innerHTML = pState.opakowaniaOk === false ? '<span style="background:#fee2e2; color:#b91c1c; padding:2px 6px; border-radius:5px; font-size:0.7rem;">🚚 DOSTARCZYĆ</span>' : '<span style="background:#dcfce7; color:#15803d; padding:2px 6px; border-radius:5px; font-size:0.7rem;">✅ ZAPAS OK</span>';
       updateLineMatPreview(id);
-
-      const btnStart = document.getElementById('btn-start-' + id);
-      const btnEnd = document.getElementById('btn-end-' + id);
+      const btnStart = document.getElementById('btn-start-' + id), btnEnd = document.getElementById('btn-end-' + id);
       if (btnStart) btnStart.className = 'action-btn btn-start ' + (lData.status === 'RUNNING' ? 'btn-disabled' : '');
       if (btnEnd) btnEnd.className = 'action-btn btn-end ' + (lData.status === 'IDLE' ? 'btn-disabled' : '');
-
-      const selectEl = document.getElementById('reason-select-' + id);
-      const customEl = document.getElementById('custom-reason-' + id);
-      if (selectEl && document.activeElement !== selectEl && lData.reason && defaultReasons.includes(lData.reason)) {
-        selectEl.value = lData.reason;
-      }
-      if (customEl && document.activeElement !== customEl && lData.reason && !defaultReasons.includes(lData.reason)) {
-        customEl.value = lData.reason;
-      }
-
       const activeEmps = lData.activeEmployees || [];
-      const empCount = activeEmps.length;
-      const badgeEl = document.getElementById('emp-count-badge-' + id);
-      if (badgeEl) badgeEl.innerText = empCount + ' os.';
-      const scanBadgeEl = document.getElementById('emp-scan-count-' + id);
-      if (scanBadgeEl) scanBadgeEl.innerText = empCount + ' zalogowanych';
-
+      document.getElementById('emp-count-badge-' + id).innerText = activeEmps.length + ' os.';
+      document.getElementById('emp-scan-count-' + id).innerText = activeEmps.length + ' zalogowanych';
       const empListEl = document.getElementById('emp-list-' + id);
-      if (empListEl) {
-        empListEl.innerHTML = '';
-        if (activeEmps.length === 0) {
-          empListEl.innerHTML = '<div style="color:#94a3b8; text-align:center; padding:4px;">' + escapeHtml(UI_T.no_emp) + '</div>';
-        } else {
-          activeEmps.forEach(function(s) {
-            const row = document.createElement('div');
-            row.className = 'emp-item';
-            const labelSpan = document.createElement('span');
-            labelSpan.innerHTML = '<strong>' + escapeHtml(s.empId) + '</strong>: ' + escapeHtml(s.empName) + ' <span style="color:#64748b;font-size:0.72rem;">(Z' + escapeHtml(s.zmiana || '1') + ')</span>';
-            const delBtn = document.createElement('button');
-            delBtn.type = 'button';
-            delBtn.className = 'btn-remove-emp';
-            delBtn.textContent = UI_T.logout_emp;
-            delBtn.onclick = function() { removeEmpSession(s.empId, id); };
-            row.appendChild(labelSpan);
-            row.appendChild(delBtn);
-            empListEl.appendChild(row);
-          });
-        }
-      }
-
+      empListEl.innerHTML = activeEmps.length === 0 ? '<div style="color:#94a3b8; text-align:center; padding:4px;">' + escapeHtml(UI_T.no_emp) + '</div>' : '';
+      activeEmps.forEach(s => {
+        const row = document.createElement('div'); row.className = 'emp-item';
+        row.innerHTML = '<span><strong>' + escapeHtml(s.empId) + '</strong>: ' + escapeHtml(s.empName) + '</span>';
+        const delBtn = document.createElement('button'); delBtn.type = 'button'; delBtn.className = 'btn-remove-emp'; delBtn.textContent = UI_T.logout_emp;
+        delBtn.onclick = () => removeEmpSession(s.empId, id);
+        row.appendChild(delBtn); empListEl.appendChild(row);
+      });
       const histEl = document.getElementById('history-list-' + id);
-      if (histEl) {
-        const events = lData.recentEvents || [];
-        if (events.length === 0) {
-          histEl.innerHTML = '<div style="color:#94a3b8;">' + escapeHtml(UI_T.no_events) + '</div>';
-        } else {
-          histEl.innerHTML = events.map(function(h) {
-            const tStr = new Date(h.startIso).toLocaleTimeString();
-            const who = (h.startedByLogin || h.endedByLogin) ? ' [' + escapeHtml(h.startedByLogin || '-') + ' → ' + escapeHtml(h.endedByLogin || '-') + ']' : '';
-            return '<div class="history-item">[' + tStr + '] <strong>' + escapeHtml(translateEventType(h.type)) + '</strong> (Z' + escapeHtml(h.zmiana || '1') + ', ' + formatTime(h.durationSec) + ')' + who + (h.reason && h.reason !== '-' ? ' - ' + escapeHtml(h.reason) : '') + '</div>';
-          }).join('');
-        }
-      }
+      const events = lData.recentEvents || [];
+      histEl.innerHTML = events.length === 0 ? '<div style="color:#94a3b8;">' + escapeHtml(UI_T.no_events) + '</div>' : events.map(h => '<div class="history-item">[' + new Date(h.startIso).toLocaleTimeString() + '] <strong>' + escapeHtml(translateEventType(h.type)) + '</strong> (' + formatTime(h.durationSec) + ')' + (h.reason && h.reason !== '-' ? ' - ' + escapeHtml(h.reason) : '') + '</div>').join('');
     });
-
     tickLiveTimers();
     renderRegisteredEmployeesTable();
   }
-
   function tickLiveTimers() {
     if (!snapshotData || !snapshotData.lines) return;
     const nowMs = getSyncedNow().getTime();
-    const snapAgeSec = snapshotData.serverNowIso
-      ? Math.max(0, Math.floor((nowMs - new Date(snapshotData.serverNowIso).getTime()) / 1000))
-      : 0;
-
-    lines.forEach(function(id) {
+    const snapAgeSec = snapshotData.serverNowIso ? Math.max(0, Math.floor((nowMs - new Date(snapshotData.serverNowIso).getTime()) / 1000)) : 0;
+    lines.forEach(id => {
       const lData = snapshotData.lines[String(id)];
       if (!lData) return;
-
-      let liveElapsed = 0;
-      if (lData.status !== 'IDLE' && lData.startTimeIso) {
-        liveElapsed = Math.max(0, Math.floor((nowMs - new Date(lData.startTimeIso).getTime()) / 1000));
-      }
-
-      const workEl = document.getElementById('work-timer-' + id);
-      const stopEl = document.getElementById('stop-timer-' + id);
-      if (workEl && stopEl) {
-        if (lData.status === 'RUNNING') {
-          workEl.innerText = formatTime(liveElapsed);
-          workEl.className = 'timer-val active-work';
-          stopEl.innerText = '00:00:00';
-          stopEl.className = 'timer-val';
-        } else if (lData.status === 'STOPPED') {
-          stopEl.innerText = formatTime(liveElapsed);
-          stopEl.className = 'timer-val active-stop';
-          workEl.innerText = '00:00:00';
-          workEl.className = 'timer-val';
-        } else {
-          workEl.innerText = '00:00:00';
-          workEl.className = 'timer-val';
-          stopEl.innerText = '00:00:00';
-          stopEl.className = 'timer-val';
-        }
-      }
-
-      const liveDailyWork = (lData.dailyWorkSec || 0) + (lData.status === 'RUNNING' ? Math.max(0, liveElapsed - (lData.currentElapsedSec || 0)) : 0);
-      const liveDailyStop = (lData.dailyStopSec || 0) + (lData.status === 'STOPPED' ? Math.max(0, liveElapsed - (lData.currentElapsedSec || 0)) : 0);
-
-      const dwEl = document.getElementById('daily-work-timer-' + id);
-      const dsEl = document.getElementById('daily-stop-timer-' + id);
-      if (dwEl) dwEl.innerText = formatTime(liveDailyWork);
-      if (dsEl) dsEl.innerText = formatTime(liveDailyStop);
-
-      const teEl = document.getElementById('total-emp-timer-' + id);
-      if (teEl) {
-        const activeCount = (lData.activeEmployees || []).length;
-        teEl.innerText = formatTime((lData.totalEmpSec || 0) + (activeCount * snapAgeSec));
-      }
+      let liveElapsed = (lData.status !== 'IDLE' && lData.startTimeIso) ? Math.max(0, Math.floor((nowMs - new Date(lData.startTimeIso).getTime()) / 1000)) : 0;
+      const workEl = document.getElementById('work-timer-' + id), stopEl = document.getElementById('stop-timer-' + id);
+      if (lData.status === 'RUNNING') { workEl.innerText = formatTime(liveElapsed); workEl.className = 'timer-val active-work'; stopEl.innerText = '00:00:00'; stopEl.className = 'timer-val'; }
+      else if (lData.status === 'STOPPED') { stopEl.innerText = formatTime(liveElapsed); stopEl.className = 'timer-val active-stop'; workEl.innerText = '00:00:00'; workEl.className = 'timer-val'; }
+      else { workEl.innerText = '00:00:00'; workEl.className = 'timer-val'; stopEl.innerText = '00:00:00'; stopEl.className = 'timer-val'; }
+      document.getElementById('daily-work-timer-' + id).innerText = formatTime((lData.dailyWorkSec || 0) + (lData.status === 'RUNNING' ? Math.max(0, liveElapsed - (lData.currentElapsedSec || 0)) : 0));
+      document.getElementById('daily-stop-timer-' + id).innerText = formatTime((lData.dailyStopSec || 0) + (lData.status === 'STOPPED' ? Math.max(0, liveElapsed - (lData.currentElapsedSec || 0)) : 0));
+      document.getElementById('total-emp-timer-' + id).innerText = formatTime((lData.totalEmpSec || 0) + ((lData.activeEmployees || []).length * snapAgeSec));
     });
   }
-
   async function refreshFromServer() {
     try {
       const resp = await fetch('/api/produkcja/snapshot?_=' + Date.now(), { cache: 'no-store' });
-      if (resp.ok) {
-        const data = await safeParseJsonResponse(resp);
-        if (data && data.lines) {
-          applySnapshotToUI(data);
-        }
-      }
+      if (resp.ok) { const data = await safeParseJsonResponse(resp); if (data?.lines) applySnapshotToUI(data); }
     } catch (e) {}
   }
-
   async function lineAction(lineId, action, reason) {
-    const resp = await fetch('/api/produkcja/linia-akcja', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lineId: lineId, action: action, reason: reason || '' })
-    });
+    const resp = await fetch('/api/produkcja/linia-akcja', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lineId, action, reason: reason || '' }) });
     const data = await safeParseJsonResponse(resp);
-    if (!resp.ok) {
-      alert(data.error || 'Error');
-      return;
-    }
-    if (action === 'start') {
-      const sEl = document.getElementById('reason-select-' + lineId);
-      const cEl = document.getElementById('custom-reason-' + lineId);
-      if (sEl) sEl.value = '';
-      if (cEl) cEl.value = '';
-    }
+    if (!resp.ok) { alert(data.error || 'Error'); return; }
     applySnapshotToUI(data.snapshot);
   }
-
   function handleStopClick(lineId) {
-    const selectEl = document.getElementById('reason-select-' + lineId);
-    const customEl = document.getElementById('custom-reason-' + lineId);
-    const reason = (customEl && customEl.value.trim()) || (selectEl ? selectEl.value : '');
-    if (!reason) {
-      alert(UI_T.reason_lbl);
-      if (selectEl) selectEl.focus();
-      return;
-    }
+    const reason = (document.getElementById('custom-reason-' + lineId)?.value.trim()) || (document.getElementById('reason-select-' + lineId)?.value || '');
+    if (!reason) { alert(UI_T.reason_lbl); return; }
     lineAction(lineId, 'stop', reason);
   }
-
-  function handleScanKeyPress(e, lineId) {
-    if (e.key === 'Enter') assignEmpManual(lineId);
-  }
-
+  function handleScanKeyPress(e, lineId) { if (e.key === 'Enter') assignEmpManual(lineId); }
   async function assignEmpManual(lineId) {
     const inputEl = document.getElementById('manual-emp-' + lineId);
-    const empId = (inputEl && inputEl.value ? inputEl.value : '').trim();
+    const empId = (inputEl?.value || '').trim();
     if (!empId) return;
-
     let customName = '';
     if (!employees[empId]) {
-      if (confirm(empId + ' - ' + UI_T.imie_nazwisko)) {
-        const name = prompt(UI_T.imie_nazwisko);
-        if (!name || !name.trim()) return;
-        customName = name.trim();
-      } else {
-        return;
-      }
+      const name = prompt(empId + ' - ' + UI_T.imie_nazwisko);
+      if (!name || !name.trim()) return;
+      customName = name.trim();
     }
-
-    const resp = await fetch('/api/produkcja/skan-pracownika', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lineId: lineId, empId: empId, newName: customName })
-    });
+    const resp = await fetch('/api/produkcja/skan-pracownika', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lineId, empId, newName: customName }) });
     const data = await safeParseJsonResponse(resp);
-    if (!resp.ok) {
-      alert(data.error || 'Error');
-      return;
-    }
+    if (!resp.ok) { alert(data.error || 'Error'); return; }
     if (data.employees) employees = data.employees;
     if (inputEl) inputEl.value = '';
     applySnapshotToUI(data.snapshot);
   }
-
   async function removeEmpSession(empId, lineId) {
-    const resp = await fetch('/api/produkcja/wymelduj-pracownika', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lineId: lineId, empId: empId })
-    });
+    const resp = await fetch('/api/produkcja/wymelduj-pracownika', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lineId, empId }) });
     const data = await safeParseJsonResponse(resp);
-    if (!resp.ok) {
-      alert(data.error || 'Error');
-      return;
-    }
-    if (data.snapshot) {
-      applySnapshotToUI(data.snapshot);
-    }
+    if (resp.ok && data.snapshot) applySnapshotToUI(data.snapshot);
   }
-
   async function registerEmployee() {
-    const idInput = document.getElementById('newEmpId');
-    const nameInput = document.getElementById('newEmpName');
-    const roleInput = document.getElementById('newEmpRole');
-
-    const empId = idInput.value.trim();
-    const imieNazwisko = nameInput.value.trim();
-    const stanowisko = roleInput.value.trim();
-
-    if (!empId || !imieNazwisko) {
-      alert("ID & " + UI_T.imie_nazwisko);
-      return;
-    }
-
-    const resp = await fetch('/api/pracownicy/zapisz', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        empId: empId,
-        imieNazwisko: imieNazwisko,
-        stanowisko: stanowisko,
-        isEdit: Boolean(editingEmpId)
-      })
-    });
+    const empId = document.getElementById('newEmpId').value.trim();
+    const imieNazwisko = document.getElementById('newEmpName').value.trim();
+    const stanowisko = document.getElementById('newEmpRole').value.trim();
+    if (!empId || !imieNazwisko) { alert("ID & " + UI_T.imie_nazwisko); return; }
+    const resp = await fetch('/api/pracownicy/zapisz', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ empId, imieNazwisko, stanowisko, isEdit: Boolean(editingEmpId) }) });
     const data = await safeParseJsonResponse(resp);
-    if (!resp.ok) {
-      alert(data.error || 'Error');
-      return;
-    }
+    if (!resp.ok) { alert(data.error || 'Error'); return; }
     employees = data.employees;
     renderRegisteredEmployeesTable();
     generateQR(empId, imieNazwisko);
-
-    if (!editingEmpId) {
-      idInput.value = '';
-      nameInput.value = '';
-      roleInput.value = '';
-    } else {
-      cancelEdit();
-    }
+    if (!editingEmpId) { document.getElementById('newEmpId').value = ''; document.getElementById('newEmpName').value = ''; document.getElementById('newEmpRole').value = ''; }
+    else cancelEdit();
   }
-
   function generateQR(id, name) {
-    const rec = employees[id];
-    const empName = name !== undefined ? name : (rec ? rec.imie_nazwisko : '');
-    const container = document.getElementById('qrcode');
-    container.innerHTML = '';
+    const container = document.getElementById('qrcode'); container.innerHTML = '';
     new QRCode(container, { text: id, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M });
     document.getElementById('qrEmpId').textContent = id;
-    document.getElementById('qrEmpName').textContent = empName;
+    document.getElementById('qrEmpName').textContent = name || (employees[id]?.imie_nazwisko || '');
     document.getElementById('qrResultContainer').style.display = 'flex';
   }
-
   function generateAllQRs() {
     const keys = getSortedFilteredEmployeeKeys();
     const grid = document.getElementById('allBadgesGrid');
-    const container = document.getElementById('printableAllBadges');
-    const countEl = document.getElementById('allBadgesCount');
-
-    if (keys.length === 0) {
-      alert(UI_T.no_emp);
-      return;
-    }
-
     grid.innerHTML = '';
-    countEl.textContent = '(' + keys.length + ')';
-    container.style.display = 'block';
-
-    keys.forEach(function(id) {
-      const badge = document.createElement('div');
-      badge.className = 'badge-54x85';
-
-      const header = document.createElement('div');
-      header.className = 'badge-header';
-      header.textContent = 'Identyfikator';
-
-      const qrBox = document.createElement('div');
-      qrBox.className = 'badge-qr-box';
-
-      const infoBox = document.createElement('div');
-      const idEl = document.createElement('div');
-      idEl.className = 'badge-id';
-      idEl.textContent = id;
-
-      const nameEl = document.createElement('div');
-      nameEl.className = 'badge-name';
-      nameEl.textContent = employees[id].imie_nazwisko;
-
-      infoBox.appendChild(idEl);
-      infoBox.appendChild(nameEl);
-      badge.appendChild(header);
+    document.getElementById('allBadgesCount').textContent = '(' + keys.length + ')';
+    document.getElementById('printableAllBadges').style.display = 'block';
+    keys.forEach(id => {
+      const badge = document.createElement('div'); badge.className = 'badge-54x85';
+      const qrBox = document.createElement('div'); qrBox.className = 'badge-qr-box';
+      badge.innerHTML = '<div class="badge-header">Identyfikator</div>';
       badge.appendChild(qrBox);
-      badge.appendChild(infoBox);
+      badge.innerHTML += '<div><div class="badge-id">' + escapeHtml(id) + '</div><div class="badge-name">' + escapeHtml(employees[id].imie_nazwisko) + '</div></div>';
       grid.appendChild(badge);
-
-      new QRCode(qrBox, { text: id, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M });
+      new QRCode(badge.querySelector('.badge-qr-box'), { text: id, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M });
     });
-
-    container.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-
-  function closeAllQRs() {
-    document.getElementById('printableAllBadges').style.display = 'none';
-    document.getElementById('allBadgesGrid').innerHTML = '';
-  }
-
-  function printSingleBadge() {
-    document.body.classList.remove('print-all');
-    document.body.classList.add('print-single');
-    window.print();
-    setTimeout(function() { document.body.classList.remove('print-single'); }, 300);
-  }
-
-  function printAllBadges() {
-    document.body.classList.remove('print-single');
-    document.body.classList.add('print-all');
-    window.print();
-    setTimeout(function() { document.body.classList.remove('print-all'); }, 300);
-  }
-
+  function closeAllQRs() { document.getElementById('printableAllBadges').style.display = 'none'; document.getElementById('allBadgesGrid').innerHTML = ''; }
+  function printSingleBadge() { document.body.className = 'print-single'; window.print(); setTimeout(() => { document.body.className = ''; }, 300); }
+  function printAllBadges() { document.body.className = 'print-all'; window.print(); setTimeout(() => { document.body.className = ''; }, 300); }
   function editEmployee(id) {
-    const rec = employees[id];
-    if (!rec) return;
+    const rec = employees[id]; if (!rec) return;
     editingEmpId = id;
-    document.getElementById('newEmpId').value = id;
-    document.getElementById('newEmpId').disabled = true;
-    document.getElementById('newEmpName').value = rec.imie_nazwisko || '';
-    document.getElementById('newEmpRole').value = rec.stanowisko || '';
-    document.getElementById('btnSaveEmp').innerText = '💾';
-    document.getElementById('btnCancelEdit').style.display = 'inline-block';
-    document.getElementById('newEmpRole').focus();
+    document.getElementById('newEmpId').value = id; document.getElementById('newEmpId').disabled = true;
+    document.getElementById('newEmpName').value = rec.imie_nazwisko || ''; document.getElementById('newEmpRole').value = rec.stanowisko || '';
+    document.getElementById('btnSaveEmp').innerText = '💾'; document.getElementById('btnCancelEdit').style.display = 'inline-block';
   }
-
   function cancelEdit() {
-    editingEmpId = null;
-    const idInput = document.getElementById('newEmpId');
-    idInput.value = '';
-    idInput.disabled = false;
-    document.getElementById('newEmpName').value = '';
-    document.getElementById('newEmpRole').value = '';
-    document.getElementById('btnSaveEmp').innerText = 'Zapisz i QR';
-    document.getElementById('btnCancelEdit').style.display = 'none';
+    editingEmpId = null; document.getElementById('newEmpId').value = ''; document.getElementById('newEmpId').disabled = false;
+    document.getElementById('newEmpName').value = ''; document.getElementById('newEmpRole').value = '';
+    document.getElementById('btnSaveEmp').innerText = 'Zapisz i QR'; document.getElementById('btnCancelEdit').style.display = 'none';
   }
-
   async function deleteEmployee(id) {
-    const rec = employees[id];
-    if (!rec) return;
-    if (confirm(id + " - " + rec.imie_nazwisko + "?")) {
-      const resp = await fetch('/api/pracownicy/usun', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ empId: id })
-      });
-      const data = await safeParseJsonResponse(resp);
-      if (resp.ok && data.employees) {
-        employees = data.employees;
-        renderRegisteredEmployeesTable();
-      }
-    }
+    if (!employees[id] || !confirm(id + " - " + employees[id].imie_nazwisko + "?")) return;
+    const resp = await fetch('/api/pracownicy/usun', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ empId: id }) });
+    const data = await safeParseJsonResponse(resp);
+    if (resp.ok && data.employees) { employees = data.employees; renderRegisteredEmployeesTable(); }
   }
-
   function getActiveEmpMap() {
     const map = {};
-    if (!snapshotData || !snapshotData.lines) return map;
-    lines.forEach(function(lid) {
-      const lData = snapshotData.lines[String(lid)];
-      if (lData && lData.activeEmployees) {
-        lData.activeEmployees.forEach(function(act) { map[act.empId] = lid; });
-      }
-    });
+    if (!snapshotData?.lines) return map;
+    lines.forEach(lid => { (snapshotData.lines[String(lid)]?.activeEmployees || []).forEach(act => { map[act.empId] = lid; }); });
     return map;
   }
-
-  function changeSortMode(mode) {
-    currentSortMode = mode;
-    renderRegisteredEmployeesTable();
-  }
-
+  function changeSortMode(mode) { currentSortMode = mode; renderRegisteredEmployeesTable(); }
   function toggleSort(field) {
     if (field === 'id') currentSortMode = currentSortMode === 'id-asc' ? 'id-desc' : 'id-asc';
     else if (field === 'name') currentSortMode = currentSortMode === 'name-asc' ? 'name-desc' : 'name-asc';
@@ -2305,32 +2453,21 @@ PRODUKCJA_MODULE_TEMPLATE = """
     document.getElementById('sortSelect').value = currentSortMode;
     renderRegisteredEmployeesTable();
   }
-
   function getSortedFilteredEmployeeKeys() {
-    const searchVal = (document.getElementById('searchEmpInput')?.value || '').toLowerCase().trim();
-    const posFilterVal = (document.getElementById('filterPositionInput')?.value || '').toLowerCase().trim();
-    const sessionFilter = document.getElementById('filterSessionSelect')?.value || 'all';
+    const s = (document.getElementById('searchEmpInput')?.value || '').toLowerCase().trim();
+    const p = (document.getElementById('filterPositionInput')?.value || '').toLowerCase().trim();
+    const f = document.getElementById('filterSessionSelect')?.value || 'all';
     const activeMap = getActiveEmpMap();
-
-    let keys = Object.keys(employees);
-
-    if (searchVal) {
-      keys = keys.filter(function(k) {
-        const rec = employees[k];
-        return k.toLowerCase().includes(searchVal) || String(rec.imie_nazwisko || '').toLowerCase().includes(searchVal);
-      });
-    }
-    if (posFilterVal) {
-      keys = keys.filter(function(k) {
-        return String(employees[k].stanowisko || '').toLowerCase().includes(posFilterVal);
-      });
-    }
-    if (sessionFilter === 'active') keys = keys.filter(function(k) { return Boolean(activeMap[k]); });
-    else if (sessionFilter === 'inactive') keys = keys.filter(function(k) { return !activeMap[k]; });
-
-    keys.sort(function(a, b) {
-      const recA = employees[a];
-      const recB = employees[b];
+    let keys = Object.keys(employees).filter(k => {
+      const rec = employees[k];
+      if (s && !k.toLowerCase().includes(s) && !String(rec.imie_nazwisko || '').toLowerCase().includes(s)) return false;
+      if (p && !String(rec.stanowisko || '').toLowerCase().includes(p)) return false;
+      if (f === 'active' && !activeMap[k]) return false;
+      if (f === 'inactive' && activeMap[k]) return false;
+      return true;
+    });
+    keys.sort((a, b) => {
+      const recA = employees[a], recB = employees[b];
       if (currentSortMode === 'name-asc') return String(recA.imie_nazwisko || '').localeCompare(String(recB.imie_nazwisko || ''));
       if (currentSortMode === 'name-desc') return String(recB.imie_nazwisko || '').localeCompare(String(recA.imie_nazwisko || ''));
       if (currentSortMode === 'id-asc') return a.localeCompare(b);
@@ -2338,79 +2475,22 @@ PRODUKCJA_MODULE_TEMPLATE = """
       if (currentSortMode === 'pos-asc') return String(recA.stanowisko || '').localeCompare(String(recB.stanowisko || ''));
       return (recA.kolejnosc || 0) - (recB.kolejnosc || 0);
     });
-
     return keys;
   }
-
   function renderRegisteredEmployeesTable() {
     const tbody = document.getElementById('registeredEmpTableBody');
     if (!tbody) return;
     const keys = getSortedFilteredEmployeeKeys();
     const activeMap = getActiveEmpMap();
-    const countLabel = document.getElementById('empCountLabel');
-    if (countLabel) countLabel.textContent = keys.length;
-
-    tbody.innerHTML = '';
-    if (keys.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:15px;">' + escapeHtml(UI_T.no_emp) + '</td></tr>';
-      return;
-    }
-
-    keys.forEach(function(id) {
-      const rec = employees[id];
-      const tr = document.createElement('tr');
-
-      const tdId = document.createElement('td');
-      tdId.innerHTML = '<strong>' + escapeHtml(id) + '</strong>';
-
-      const tdName = document.createElement('td');
-      tdName.textContent = rec.imie_nazwisko || '';
-
-      const tdPos = document.createElement('td');
-      tdPos.innerHTML = rec.stanowisko ? escapeHtml(rec.stanowisko) : '<span style="color:#94a3b8; font-style:italic;">-</span>';
-
-      const tdStatus = document.createElement('td');
-      if (activeMap[id]) {
-        tdStatus.innerHTML = '<span style="background:#d1fae5; color:#047857; padding:2px 8px; border-radius:12px; font-size:0.75rem; font-weight:bold;">' + escapeHtml(UI_T.linia_prefix) + ' ' + activeMap[id] + '</span>';
-      } else {
-        tdStatus.innerHTML = '<span style="color:#64748b; font-size:0.78rem;">' + escapeHtml(UI_T.st_idle) + '</span>';
-      }
-
-      const tdActions = document.createElement('td');
-      tdActions.style.textAlign = 'right';
-
-      const btnQr = document.createElement('button');
-      btnQr.type = 'button';
-      btnQr.textContent = 'QR';
-      btnQr.style.cssText = 'background:#0284c7; color:white; border:none; padding:4px 8px; border-radius:4px; cursor:pointer; margin-right:4px; font-size:0.75rem;';
-      btnQr.onclick = function() { generateQR(id, rec.imie_nazwisko); };
-
-      const btnEdit = document.createElement('button');
-      btnEdit.type = 'button';
-      btnEdit.textContent = '✏️';
-      btnEdit.style.cssText = 'background:#d97706; color:white; border:none; padding:4px 8px; border-radius:4px; cursor:pointer; margin-right:4px; font-size:0.75rem;';
-      btnEdit.onclick = function() { editEmployee(id); };
-
-      const btnDel = document.createElement('button');
-      btnDel.type = 'button';
-      btnDel.textContent = '🗑️';
-      btnDel.style.cssText = 'background:#ef4444; color:white; border:none; padding:4px 8px; border-radius:4px; cursor:pointer; font-size:0.75rem;';
-      btnDel.onclick = function() { deleteEmployee(id); };
-
-      tdActions.appendChild(btnQr);
-      tdActions.appendChild(btnEdit);
-      tdActions.appendChild(btnDel);
-
-      tr.appendChild(tdId);
-      tr.appendChild(tdName);
-      tr.appendChild(tdPos);
-      tr.appendChild(tdStatus);
-      tr.appendChild(tdActions);
+    document.getElementById('empCountLabel').textContent = keys.length;
+    tbody.innerHTML = keys.length === 0 ? '<tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:15px;">' + escapeHtml(UI_T.no_emp) + '</td></tr>' : '';
+    keys.forEach(id => {
+      const rec = employees[id], tr = document.createElement('tr');
+      tr.innerHTML = '<td><strong>' + escapeHtml(id) + '</strong></td><td>' + escapeHtml(rec.imie_nazwisko || '') + '</td><td>' + (rec.stanowisko ? escapeHtml(rec.stanowisko) : '-') + '</td><td>' + (activeMap[id] ? '<span style="background:#d1fae5; color:#047857; padding:2px 8px; border-radius:12px; font-size:0.75rem; font-weight:bold;">' + escapeHtml(UI_T.linia_prefix) + ' ' + activeMap[id] + '</span>' : UI_T.st_idle) + '</td><td style="text-align:right;"><button type="button" onclick="generateQR(\'' + escapeHtml(id) + '\')" style="background:#0284c7;color:white;border:none;padding:4px 8px;border-radius:4px;cursor:pointer;margin-right:4px;font-size:0.75rem;">QR</button><button type="button" onclick="editEmployee(\'' + escapeHtml(id) + '\')" style="background:#d97706;color:white;border:none;padding:4px 8px;border-radius:4px;cursor:pointer;margin-right:4px;font-size:0.75rem;">✏️</button><button type="button" onclick="deleteEmployee(\'' + escapeHtml(id) + '\')" style="background:#ef4444;color:white;border:none;padding:4px 8px;border-radius:4px;cursor:pointer;font-size:0.75rem;">🗑️</button></td>';
       tbody.appendChild(tr);
     });
   }
-
-  window.addEventListener('DOMContentLoaded', function() {
+  window.addEventListener('DOMContentLoaded', () => {
     if (document.getElementById('linesContainer')) {
       renderLinesSkeleton();
       applySnapshotToUI(snapshotData);
@@ -2507,150 +2587,77 @@ KONCOWKI_TEMPLATE = """
         const aktualnaLinia = "{{ linia }}";
         const draftKey = "paleta_draft_linia_" + aktualnaLinia;
 
-        let audioCtx = null;
-        let bellInterval = null;
-        let soundEnabled = false;
-
+        let audioCtx = null, bellInterval = null, soundEnabled = false;
         function wlaczDzwiek() {
-            if (!audioCtx) {
-                const Ctx = window.AudioContext || window.webkitAudioContext;
-                if (Ctx) audioCtx = new Ctx();
-            }
-            if (audioCtx && audioCtx.state === 'suspended') {
-                audioCtx.resume();
-            }
+            if (!audioCtx) { const Ctx = window.AudioContext || window.webkitAudioContext; if (Ctx) audioCtx = new Ctx(); }
+            if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
             soundEnabled = true;
             const stBtn = document.getElementById('soundStatusBtn');
             if (stBtn) stBtn.innerText = '🔔 Dźwięk aktywny';
             sprawdzDzwonekWezwan();
         }
-
         function zagrajPojedynczyDzwonek() {
             if (!soundEnabled || !audioCtx || audioCtx.state !== 'running') return;
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(880, audioCtx.currentTime);
-            gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-            osc.start();
-            osc.stop(audioCtx.currentTime + 0.36);
+            const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+            osc.type = 'sine'; osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.15, audioCtx.currentTime); gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
+            osc.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 0.36);
         }
-
         function sprawdzDzwonekWezwan() {
             const hasUnacked = Boolean(document.getElementById('unackedCallsContainer')?.dataset.hasUnacked === '1');
-            if (hasUnacked && !bellInterval) {
-                zagrajPojedynczyDzwonek();
-                bellInterval = setInterval(zagrajPojedynczyDzwonek, 2500);
-            } else if (!hasUnacked && bellInterval) {
-                clearInterval(bellInterval);
-                bellInterval = null;
-            }
+            if (hasUnacked && !bellInterval) { zagrajPojedynczyDzwonek(); bellInterval = setInterval(zagrajPojedynczyDzwonek, 2500); }
+            else if (!hasUnacked && bellInterval) { clearInterval(bellInterval); bellInterval = null; }
         }
-
         function wypelnijFormularzUzytkownika(username, pelnaNazwa, rola, dostepList) {
-            const form = document.getElementById('koncUsrForm');
-            if (!form) return;
+            const form = document.getElementById('koncUsrForm'); if (!form) return;
             form.querySelector('input[name="username"]').value = username || '';
-            const pw = form.querySelector('input[name="password"]');
-            pw.value = '';
-            pw.required = false;
+            const pw = form.querySelector('input[name="password"]'); pw.value = ''; pw.required = false;
             form.querySelector('input[name="pelna_nazwa"]').value = pelnaNazwa || '';
             form.querySelector('select[name="rola"]').value = rola || 'operator';
-            form.querySelectorAll('input[type="checkbox"][name="dostep"]').forEach(function(cb) {
-                cb.checked = Array.isArray(dostepList) && dostepList.includes(cb.value);
-            });
+            form.querySelectorAll('input[type="checkbox"][name="dostep"]').forEach(cb => { cb.checked = Array.isArray(dostepList) && dostepList.includes(cb.value); });
             form.scrollIntoView({ behavior: 'smooth' });
         }
-
         function filtrMagKolumny() {
-            const fTyp = (document.getElementById('fMagTyp')?.value || '').toLowerCase();
-            const fInd = (document.getElementById('fMagInd')?.value || '').toLowerCase();
-            const fZap = (document.getElementById('fMagZap')?.value || '').toLowerCase();
-            const fArt = (document.getElementById('fMagArt')?.value || '').toLowerCase();
-            const fPar = (document.getElementById('fMagPar')?.value || '').toLowerCase();
-            const fSt  = (document.getElementById('fMagSt')?.value  || '').toLowerCase();
+            const fTyp = (document.getElementById('fMagTyp')?.value || '').toLowerCase(), fInd = (document.getElementById('fMagInd')?.value || '').toLowerCase(), fZap = (document.getElementById('fMagZap')?.value || '').toLowerCase(), fArt = (document.getElementById('fMagArt')?.value || '').toLowerCase(), fPar = (document.getElementById('fMagPar')?.value || '').toLowerCase(), fSt = (document.getElementById('fMagSt')?.value || '').toLowerCase();
             const rows = document.getElementById('magTableBody')?.getElementsByTagName('tr') || [];
             for (let i = 0; i < rows.length; i++) {
                 const r = rows[i];
-                const ok =
-                    (r.getAttribute('data-typ') || '').toLowerCase().includes(fTyp) &&
-                    (r.getAttribute('data-ind') || '').toLowerCase().includes(fInd) &&
-                    (r.getAttribute('data-zap') || '').toLowerCase().includes(fZap) &&
-                    (r.getAttribute('data-art') || '').toLowerCase().includes(fArt) &&
-                    (r.getAttribute('data-par') || '').toLowerCase().includes(fPar) &&
-                    (r.getAttribute('data-st')  || '').toLowerCase().includes(fSt);
-                r.style.display = ok ? '' : 'none';
+                r.style.display = ((r.getAttribute('data-typ')||'').toLowerCase().includes(fTyp) && (r.getAttribute('data-ind')||'').toLowerCase().includes(fInd) && (r.getAttribute('data-zap')||'').toLowerCase().includes(fZap) && (r.getAttribute('data-art')||'').toLowerCase().includes(fArt) && (r.getAttribute('data-par')||'').toLowerCase().includes(fPar) && (r.getAttribute('data-st')||'').toLowerCase().includes(fSt)) ? '' : 'none';
             }
         }
-
         function filtrLuzKolumny() {
-            const fInd = (document.getElementById('fLuzInd')?.value || '').toLowerCase();
-            const fNaz = (document.getElementById('fLuzNaz')?.value || '').toLowerCase();
-            const fArt = (document.getElementById('fLuzArt')?.value || '').toLowerCase();
-            const fPln = (document.getElementById('fLuzPln')?.value || '').toLowerCase();
-            const fStn = (document.getElementById('fLuzStn')?.value || '').toLowerCase();
-            const fPar = (document.getElementById('fLuzPar')?.value || '').toLowerCase();
+            const fInd = (document.getElementById('fLuzInd')?.value || '').toLowerCase(), fNaz = (document.getElementById('fLuzNaz')?.value || '').toLowerCase(), fArt = (document.getElementById('fLuzArt')?.value || '').toLowerCase(), fPln = (document.getElementById('fLuzPln')?.value || '').toLowerCase(), fStn = (document.getElementById('fLuzStn')?.value || '').toLowerCase(), fPar = (document.getElementById('fLuzPar')?.value || '').toLowerCase();
             const rows = document.getElementById('luzTableBody')?.getElementsByTagName('tr') || [];
             for (let i = 0; i < rows.length; i++) {
                 const r = rows[i];
-                const ok =
-                    (r.getAttribute('data-ind') || '').toLowerCase().includes(fInd) &&
-                    (r.getAttribute('data-naz') || '').toLowerCase().includes(fNaz) &&
-                    (r.getAttribute('data-art') || '').toLowerCase().includes(fArt) &&
-                    (r.getAttribute('data-pln') || '').toLowerCase().includes(fPln) &&
-                    (r.getAttribute('data-stn') || '').toLowerCase().includes(fStn) &&
-                    (r.getAttribute('data-par') || '').toLowerCase().includes(fPar);
-                r.style.display = ok ? '' : 'none';
+                r.style.display = ((r.getAttribute('data-ind')||'').toLowerCase().includes(fInd) && (r.getAttribute('data-naz')||'').toLowerCase().includes(fNaz) && (r.getAttribute('data-art')||'').toLowerCase().includes(fArt) && (r.getAttribute('data-pln')||'').toLowerCase().includes(fPln) && (r.getAttribute('data-stn')||'').toLowerCase().includes(fStn) && (r.getAttribute('data-par')||'').toLowerCase().includes(fPar)) ? '' : 'none';
             }
         }
-
         function pokazInfoWybranegoLuzu() {
-            const sel = document.getElementById('luzIndeksSelect');
-            const box = document.getElementById('luzWybranyInfo');
+            const sel = document.getElementById('luzIndeksSelect'), box = document.getElementById('luzWybranyInfo');
             if (!sel || !box) return;
             const opt = sel.options[sel.selectedIndex];
-            if (!sel.value || !opt) {
-                box.style.display = 'none';
-                box.innerHTML = '';
-                return;
-            }
-            const klient = opt.getAttribute('data-klient') || '-';
-            const stan = opt.getAttribute('data-stan') || '0';
+            if (!sel.value || !opt) { box.style.display = 'none'; box.innerHTML = ''; return; }
             box.style.display = 'block';
-            box.innerHTML = '<b>Wybrany luz:</b> ' + sel.value + ' | <b>Klient:</b> ' + klient + ' | <b>Stan na magazynie:</b> ' + stan + ' szt.';
+            box.innerHTML = '<b>Wybrany luz:</b> ' + sel.value + ' | <b>Klient:</b> ' + (opt.getAttribute('data-klient') || '-') + ' | <b>Stan na magazynie:</b> ' + (opt.getAttribute('data-stan') || '0') + ' szt.';
         }
-
         function wybierzLuzDoDodania(indeks, nazwa) {
             const sel = document.getElementById('luzIndeksSelect');
-            if (sel) {
-                sel.value = indeks;
-                pokazInfoWybranegoLuzu();
-            }
-            const ilInp = document.getElementById('luzIloscInput');
-            if (ilInp) ilInp.focus();
+            if (sel) { sel.value = indeks; pokazInfoWybranegoLuzu(); }
+            document.getElementById('luzIloscInput')?.focus();
         }
-
         function zapiszSzkic() {
             if (!['1', '2', '3', '4'].includes(aktualnaLinia)) return;
-            const draft = {
-                kod: document.getElementById('kodSelect')?.value || "",
-                ilosc: document.querySelector('input[name="ilosc"]')?.value || "",
-                data_przyd: document.querySelector('input[name="data_przyd"]')?.value || "",
-                etykieta_gora: document.querySelector('input[name="etykieta_gora"]')?.value || "",
-                etykieta_dol: document.querySelector('input[name="etykieta_dol"]')?.value || "",
-                czas_start: document.getElementById('czasStart')?.value || "",
+            localStorage.setItem(draftKey, JSON.stringify({
+                kod: document.getElementById('kodSelect')?.value || "", ilosc: document.querySelector('input[name="ilosc"]')?.value || "",
+                data_przyd: document.querySelector('input[name="data_przyd"]')?.value || "", etykieta_gora: document.querySelector('input[name="etykieta_gora"]')?.value || "",
+                etykieta_dol: document.querySelector('input[name="etykieta_dol"]')?.value || "", czas_start: document.getElementById('czasStart')?.value || "",
                 czas_koniec: document.getElementById('czasKoniec')?.value || ""
-            };
-            localStorage.setItem(draftKey, JSON.stringify(draft));
+            }));
         }
-
         function wczytajSzkic() {
             if (!['1', '2', '3', '4'].includes(aktualnaLinia)) return;
-            const raw = localStorage.getItem(draftKey);
-            if (!raw) return;
+            const raw = localStorage.getItem(draftKey); if (!raw) return;
             try {
                 const draft = JSON.parse(raw);
                 if (draft.kod && document.getElementById('kodSelect')) document.getElementById('kodSelect').value = draft.kod;
@@ -2663,308 +2670,133 @@ KONCOWKI_TEMPLATE = """
                 aktualizujDane(false);
             } catch (e) {}
         }
-
-        function wyczyscSzkicPoDodaniu() {
-            localStorage.removeItem(draftKey);
-        }
-
+        function wyczyscSzkicPoDodaniu() { localStorage.removeItem(draftKey); }
         function _pobierzPartieDlaArtykulu(prod) {
-            const zG = prod.partia_gora_zrodlo || 'oety_1';
-            const zD = prod.partia_dol_zrodlo || 'oety_2';
-            const idxG = (prod[zG] || '').trim();
-            const idxD = (prod[zD] || '').trim();
-            const rawG = idxG ? (partieOpakowan[idxG] || '').trim() : '';
-            const rawD = idxD ? (partieOpakowan[idxD] || '').trim() : '';
-            return {
-                idxG: idxG,
-                idxD: idxD,
-                partiaG: idxG ? (rawG || '-') : '',
-                partiaD: idxD ? (rawD || '-') : '',
-                uzupelnioneG: Boolean(idxG && rawG),
-                uzupelnioneD: Boolean(idxD && rawD)
-            };
+            const zG = prod.partia_gora_zrodlo || 'oety_1', zD = prod.partia_dol_zrodlo || 'oety_2';
+            const idxG = (prod[zG] || '').trim(), idxD = (prod[zD] || '').trim();
+            const rawG = idxG ? (partieOpakowan[idxG] || '').trim() : '', rawD = idxD ? (partieOpakowan[idxD] || '').trim() : '';
+            return { idxG, idxD, partiaG: idxG ? (rawG || '-') : '', partiaD: idxD ? (rawD || '-') : '' };
         }
-
         function aktualizujDane(overwriteLabels = true) {
-            const kod = document.getElementById('kodSelect')?.value;
-            const nazwaInput = document.getElementById('nazwaInput');
-            const odbiorcaInput = document.getElementById('odbiorcaInput');
-            const infoBox = document.getElementById('planInfoBox');
+            const kod = document.getElementById('kodSelect')?.value, nazwaInput = document.getElementById('nazwaInput'), odbiorcaInput = document.getElementById('odbiorcaInput'), infoBox = document.getElementById('planInfoBox');
             if (!nazwaInput || !odbiorcaInput || !infoBox) return;
-
             const dataProd = document.getElementById('dataProdInput')?.value || "{{ dzis }}";
             if (kod && baza[kod]) {
-                const prod = baza[kod];
-                nazwaInput.value = prod.nazwa;
-                odbiorcaInput.value = prod.odbiorca;
-
+                const prod = baza[kod]; nazwaInput.value = prod.nazwa; odbiorcaInput.value = prod.odbiorca;
                 const par = _pobierzPartieDlaArtykulu(prod);
-                const eg = document.querySelector('input[name="etykieta_gora"]');
-                const ed = document.querySelector('input[name="etykieta_dol"]');
-                if (eg && (overwriteLabels || !eg.value)) {
-                    eg.value = par.partiaG || '';
-                }
-                if (ed && (overwriteLabels || !ed.value)) {
-                    ed.value = par.partiaD || '';
-                }
-
-                let planHtml = '';
+                const eg = document.querySelector('input[name="etykieta_gora"]'), ed = document.querySelector('input[name="etykieta_dol"]');
+                if (eg && (overwriteLabels || !eg.value)) eg.value = par.partiaG || '';
+                if (ed && (overwriteLabels || !ed.value)) ed.value = par.partiaD || '';
                 const planNaDzien = calyPlan[dataProd] || {};
-                if (planNaDzien[kod] !== undefined) {
-                    const planKwota = planNaDzien[kod];
-                    const wykonaneKwota = (zrealizowanoDzien[dataProd] && zrealizowanoDzien[dataProd][kod]) ? zrealizowanoDzien[dataProd][kod] : 0;
-                    const pozostalo = Math.max(planKwota - wykonaneKwota, 0);
-                    planHtml = '📋 <b>' + UI_KT.plan_lbl + ' (' + dataProd + '):</b> ' + planKwota + ' | ✅ <b>' + UI_KT.wykonano + '</b> ' + wykonaneKwota + ' | ⚠️ <b>' + UI_KT.pozostalo + '</b> <b>' + pozostalo + '</b>';
-                } else {
-                    planHtml = 'ℹ️ ' + UI_KT.brak_planu_dzis + ' (<b>' + dataProd + '</b>)';
-                }
-
-                const extraParts = [];
-                if (prod.indeks_luzu) extraParts.push('<b>Luz:</b> ' + prod.indeks_luzu);
-                if (prod.indeks_wg) extraParts.push('<b>WG:</b> ' + prod.indeks_wg + (prod.nazwa_wg ? ' (' + prod.nazwa_wg + ')' : ''));
-                if (prod.mhd_max) extraParts.push('<b>MHD MAX:</b> ' + prod.mhd_max + ' dni');
-                if (prod.oety_1 || prod.oety_2) extraParts.push('<b>OETY:</b> ' + [prod.oety_1, prod.oety_2].filter(Boolean).join(' / '));
-                if (prod.okub || prod.oban_okan) extraParts.push('<b>OKUB/OBAN:</b> ' + [prod.okub, prod.oban_okan].filter(Boolean).join(' / '));
-                if (prod.ofol_1 || prod.ofol_2) extraParts.push('<b>OFOL:</b> ' + [prod.ofol_1, prod.ofol_2].filter(Boolean).join(' / '));
-                if (par.idxG || par.idxD) {
-                    extraParts.push('<b>Partie z mag.:</b> GÓRA=' + (par.idxG ? (par.partiaG || '-') + ' (' + par.idxG + ')' : '-') + ' | DOLNA=' + (par.idxD ? (par.partiaD || '-') + ' (' + par.idxD + ')' : '-'));
-                }
-
-                infoBox.style.display = 'block';
-                infoBox.innerHTML = planHtml + (extraParts.length ? '<div style="margin-top:5px; font-size:12px; color:#1e3a8a;">' + extraParts.join(' • ') + '</div>' : '');
-            } else {
-                nazwaInput.value = "";
-                odbiorcaInput.value = "";
-                infoBox.style.display = 'none';
-            }
+                let planHtml = planNaDzien[kod] !== undefined ? ('📋 <b>' + UI_KT.plan_lbl + ' (' + dataProd + '):</b> ' + planNaDzien[kod] + ' | ✅ <b>' + UI_KT.wykonano + '</b> ' + ((zrealizowanoDzien[dataProd]?.[kod]) || 0)) : ('ℹ️ ' + UI_KT.brak_planu_dzis + ' (<b>' + dataProd + '</b>)');
+                infoBox.style.display = 'block'; infoBox.innerHTML = planHtml;
+            } else { nazwaInput.value = ""; odbiorcaInput.value = ""; infoBox.style.display = 'none'; }
             zapiszSzkic();
         }
-
         function wypelnijFormularzEdycji(kod) {
-            const p = baza[kod];
-            if (!p) return;
-            const form = document.getElementById('artykulForm');
-            if (!form) return;
-            form.querySelector('input[name="kod"]').value = kod;
-            form.querySelector('input[name="nazwa"]').value = p.nazwa || "";
-            form.querySelector('input[name="odbiorca"]').value = p.odbiorca || "";
-            form.querySelector('input[name="mhd_max"]').value = p.mhd_max || 0;
-            form.querySelector('input[name="indeks_luzu"]').value = p.indeks_luzu || "";
-            form.querySelector('input[name="indeks_wg"]').value = p.indeks_wg || "";
-            form.querySelector('input[name="nazwa_wg"]').value = p.nazwa_wg || "";
-            form.querySelector('input[name="oety_1"]').value = p.oety_1 || "";
-            form.querySelector('input[name="oety_2"]').value = p.oety_2 || "";
-            form.querySelector('input[name="okub"]').value = p.okub || "";
-            form.querySelector('input[name="oban_okan"]').value = p.oban_okan || "";
-            form.querySelector('input[name="ofol_1"]').value = p.ofol_1 || "";
-            form.querySelector('input[name="ofol_2"]').value = p.ofol_2 || "";
+            const p = baza[kod], form = document.getElementById('artykulForm'); if (!p || !form) return;
+            ['kod','nazwa','odbiorca','mhd_max','indeks_luzu','indeks_wg','nazwa_wg','oety_1','oety_2','okub','oban_okan','ofol_1','ofol_2'].forEach(f => {
+                const el = form.querySelector('input[name="' + f + '"]'); if (el) el.value = f === 'kod' ? kod : (p[f] || (f === 'mhd_max' ? 0 : ''));
+            });
             if (form.querySelector('select[name="partia_gora_zrodlo"]')) form.querySelector('select[name="partia_gora_zrodlo"]').value = p.partia_gora_zrodlo || "oety_1";
             if (form.querySelector('select[name="partia_dol_zrodlo"]')) form.querySelector('select[name="partia_dol_zrodlo"]').value = p.partia_dol_zrodlo || "oety_2";
-            form.style.border = "2px solid #0284c7";
-            form.style.background = "#f0f9ff";
-            const badge = document.getElementById('editArtBadge');
-            if (badge) { badge.style.display = "inline-block"; badge.innerText = "Edytujesz kod: " + kod; }
-            const cancelBtn = document.getElementById('cancelArtEditBtn');
-            if (cancelBtn) cancelBtn.style.display = "inline-block";
+            form.style.border = "2px solid #0284c7"; form.style.background = "#f0f9ff";
+            const badge = document.getElementById('editArtBadge'); if (badge) { badge.style.display = "inline-block"; badge.innerText = "Edytujesz kod: " + kod; }
+            const cancelBtn = document.getElementById('cancelArtEditBtn'); if (cancelBtn) cancelBtn.style.display = "inline-block";
             form.scrollIntoView({ behavior: "smooth", block: "start" });
         }
-
         function wyczyscFormularzArtykulu() {
-            const form = document.getElementById('artykulForm');
-            if (!form) return;
-            form.reset();
-            form.style.border = "none";
-            form.style.background = "white";
-            const badge = document.getElementById('editArtBadge');
-            if (badge) badge.style.display = "none";
-            const cancelBtn = document.getElementById('cancelArtEditBtn');
-            if (cancelBtn) cancelBtn.style.display = "none";
+            const form = document.getElementById('artykulForm'); if (!form) return;
+            form.reset(); form.style.border = "none"; form.style.background = "white";
+            if (document.getElementById('editArtBadge')) document.getElementById('editArtBadge').style.display = "none";
+            if (document.getElementById('cancelArtEditBtn')) document.getElementById('cancelArtEditBtn').style.display = "none";
         }
-
         function filtrPlanTabeli() {
-            const fKod = (document.getElementById('filterPlanKod')?.value || '').toLowerCase();
-            const fNazwa = (document.getElementById('filterPlanNazwa')?.value || '').toLowerCase();
-            const fOdbiorca = (document.getElementById('filterPlanOdbiorca')?.value || '').toLowerCase();
-            const fLinia = (document.getElementById('filterPlanLinia')?.value || '').toLowerCase();
-            const fIlosc = (document.getElementById('filterPlanIlosc')?.value || '').toLowerCase();
-            const fWykonano = (document.getElementById('filterPlanWykonano')?.value || '').toLowerCase();
-            const fPrzyczyna = (document.getElementById('filterPlanPrzyczyna')?.value || '').toLowerCase();
-            const fUwagi = (document.getElementById('filterPlanUwagi')?.value || '').toLowerCase();
+            const fKod = (document.getElementById('filterPlanKod')?.value || '').toLowerCase(), fNazwa = (document.getElementById('filterPlanNazwa')?.value || '').toLowerCase(), fOdbiorca = (document.getElementById('filterPlanOdbiorca')?.value || '').toLowerCase(), fLinia = (document.getElementById('filterPlanLinia')?.value || '').toLowerCase(), fIlosc = (document.getElementById('filterPlanIlosc')?.value || '').toLowerCase(), fWykonano = (document.getElementById('filterPlanWykonano')?.value || '').toLowerCase(), fPrzyczyna = (document.getElementById('filterPlanPrzyczyna')?.value || '').toLowerCase(), fUwagi = (document.getElementById('filterPlanUwagi')?.value || '').toLowerCase();
             const rows = document.getElementById('planTableBody')?.getElementsByTagName('tr') || [];
             for (let i = 0; i < rows.length; i++) {
-                const row = rows[i];
-                if (row.classList.contains('plan-edit-row')) continue;
-                const match =
-                    (row.getAttribute('data-kod') || '').toLowerCase().includes(fKod) &&
-                    (row.getAttribute('data-nazwa') || '').toLowerCase().includes(fNazwa) &&
-                    (row.getAttribute('data-odbiorca') || '').toLowerCase().includes(fOdbiorca) &&
-                    (row.getAttribute('data-lz') || '').toLowerCase().includes(fLinia) &&
-                    (row.getAttribute('data-ilosc') || '').toLowerCase().includes(fIlosc) &&
-                    (row.getAttribute('data-wykonano') || '').toLowerCase().includes(fWykonano) &&
-                    (row.getAttribute('data-przyczyna') || '').toLowerCase().includes(fPrzyczyna) &&
-                    (row.getAttribute('data-uwagi') || '').toLowerCase().includes(fUwagi);
-                row.style.display = match ? "" : "none";
+                const row = rows[i]; if (row.classList.contains('plan-edit-row')) continue;
+                row.style.display = ((row.getAttribute('data-kod')||'').toLowerCase().includes(fKod) && (row.getAttribute('data-nazwa')||'').toLowerCase().includes(fNazwa) && (row.getAttribute('data-odbiorca')||'').toLowerCase().includes(fOdbiorca) && (row.getAttribute('data-lz')||'').toLowerCase().includes(fLinia) && (row.getAttribute('data-ilosc')||'').toLowerCase().includes(fIlosc) && (row.getAttribute('data-wykonano')||'').toLowerCase().includes(fWykonano) && (row.getAttribute('data-przyczyna')||'').toLowerCase().includes(fPrzyczyna) && (row.getAttribute('data-uwagi')||'').toLowerCase().includes(fUwagi)) ? "" : "none";
             }
         }
-
+        function numerKoduDoPorownania(val) { const cleaned = String(val || "").replace(/\s+/g, "").trim(); if (/^\d+$/.test(cleaned)) return parseInt(cleaned, 10); const match = cleaned.match(/\d+/); return match ? parseInt(match[0], 10) : Number.MAX_SAFE_INTEGER; }
         let sortPlanDirections = {};
         function sortPlanTable(columnIndex, isNumeric = false) {
-            const tbody = document.getElementById("planTableBody");
-            if (!tbody) return;
+            const tbody = document.getElementById("planTableBody"); if (!tbody) return;
             const rowsArray = Array.from(tbody.querySelectorAll("tr")).filter(r => !r.classList.contains('plan-edit-row') && r.children.length > columnIndex);
-            let dir = sortPlanDirections[columnIndex] === 'asc' ? 'desc' : 'asc';
-            sortPlanDirections[columnIndex] = dir;
+            let dir = sortPlanDirections[columnIndex] === 'asc' ? 'desc' : 'asc'; sortPlanDirections[columnIndex] = dir;
             rowsArray.sort((rowA, rowB) => {
-                let cellA = rowA.children[columnIndex].innerText.trim();
-                let cellB = rowB.children[columnIndex].innerText.trim();
-                if (columnIndex === 0) {
-                    const numA = numerKoduDoPorownania(cellA);
-                    const numB = numerKoduDoPorownania(cellB);
-                    if (numA !== numB) return dir === 'asc' ? numA - numB : numB - numA;
-                    return dir === 'asc' ? cellA.localeCompare(cellB) : cellB.localeCompare(cellA);
-                }
-                if (isNumeric) {
-                    cellA = parseFloat(cellA.replace(/[^0-9.-]+/g, "")) || 0;
-                    cellB = parseFloat(cellB.replace(/[^0-9.-]+/g, "")) || 0;
-                    return dir === 'asc' ? cellA - cellB : cellB - cellA;
-                }
+                let cellA = rowA.children[columnIndex].innerText.trim(), cellB = rowB.children[columnIndex].innerText.trim();
+                if (columnIndex === 0) { const nA = numerKoduDoPorownania(cellA), nB = numerKoduDoPorownania(cellB); if (nA !== nB) return dir === 'asc' ? nA - nB : nB - nA; return dir === 'asc' ? cellA.localeCompare(cellB) : cellB.localeCompare(cellA); }
+                if (isNumeric) { cellA = parseFloat(cellA.replace(/[^0-9.-]+/g, "")) || 0; cellB = parseFloat(cellB.replace(/[^0-9.-]+/g, "")) || 0; return dir === 'asc' ? cellA - cellB : cellB - cellA; }
                 return dir === 'asc' ? cellA.localeCompare(cellB) : cellB.localeCompare(cellA);
             });
             rowsArray.forEach(row => tbody.appendChild(row));
         }
-
         function filtrKolumnTabeli() {
-            const fKod = (document.getElementById('filterKod')?.value || '').toLowerCase();
-            const fNazwa = (document.getElementById('filterNazwa')?.value || '').toLowerCase();
-            const fOdbiorca = (document.getElementById('filterOdbiorca')?.value || '').toLowerCase();
-            const fPlan = (document.getElementById('filterPlan')?.value || '').toLowerCase();
-            const fZ1 = (document.getElementById('filterZ1')?.value || '').toLowerCase();
-            const fZ2 = (document.getElementById('filterZ2')?.value || '').toLowerCase();
-            const fWykonano = (document.getElementById('filterWykonano')?.value || '').toLowerCase();
-            const fPozostalo = (document.getElementById('filterPozostalo')?.value || '').toLowerCase();
-            const fNadwyzka = (document.getElementById('filterNadwyzka')?.value || '').toLowerCase();
-            const fProcent = (document.getElementById('filterProcent')?.value || '').toLowerCase();
+            const ids = ['filterKod','filterNazwa','filterOdbiorca','filterPlan','filterZ1','filterZ2','filterWykonano','filterPozostalo','filterNadwyzka','filterProcent'];
+            const attrs = ['data-kod','data-nazwa','data-odbiorca','data-plan','data-z1','data-z2','data-wykonano','data-pozostalo','data-nadwyzka','data-procent'];
+            const vals = ids.map(id => (document.getElementById(id)?.value || '').toLowerCase());
             const rows = document.getElementById('progressTableBody')?.getElementsByTagName('tr') || [];
             for (let i = 0; i < rows.length; i++) {
-                const match =
-                    (rows[i].getAttribute('data-kod') || '').toLowerCase().includes(fKod) &&
-                    (rows[i].getAttribute('data-nazwa') || '').toLowerCase().includes(fNazwa) &&
-                    (rows[i].getAttribute('data-odbiorca') || '').toLowerCase().includes(fOdbiorca) &&
-                    (rows[i].getAttribute('data-plan') || '').toLowerCase().includes(fPlan) &&
-                    (rows[i].getAttribute('data-z1') || '').toLowerCase().includes(fZ1) &&
-                    (rows[i].getAttribute('data-z2') || '').toLowerCase().includes(fZ2) &&
-                    (rows[i].getAttribute('data-wykonano') || '').toLowerCase().includes(fWykonano) &&
-                    (rows[i].getAttribute('data-pozostalo') || '').toLowerCase().includes(fPozostalo) &&
-                    (rows[i].getAttribute('data-nadwyzka') || '').toLowerCase().includes(fNadwyzka) &&
-                    (rows[i].getAttribute('data-procent') || '').toLowerCase().includes(fProcent);
-                rows[i].style.display = match ? "" : "none";
+                let ok = true;
+                for (let j = 0; j < attrs.length; j++) { if (!(rows[i].getAttribute(attrs[j])||'').toLowerCase().includes(vals[j])) { ok = false; break; } }
+                rows[i].style.display = ok ? "" : "none";
             }
         }
-
         function filtrWydajnosci() {
-            const fLinia = (document.getElementById('filterWydLinia')?.value || '').toLowerCase();
-            const fZmiana = (document.getElementById('filterWydZmiana')?.value || '').toLowerCase();
-            const fSztuki = (document.getElementById('filterWydSztuki')?.value || '').toLowerCase();
-            const fCzas = (document.getElementById('filterWydCzas')?.value || '').toLowerCase();
-            const fWyd = (document.getElementById('filterWydSztH')?.value || '').toLowerCase();
-            const tbody = document.getElementById('wydajnoscTableBody');
-            if (!tbody) return;
-            const rows = tbody.getElementsByTagName('tr');
-            let sumaSztuk = 0, sumaCzas = 0;
+            const fLinia = (document.getElementById('filterWydLinia')?.value || '').toLowerCase(), fZmiana = (document.getElementById('filterWydZmiana')?.value || '').toLowerCase(), fSztuki = (document.getElementById('filterWydSztuki')?.value || '').toLowerCase(), fCzas = (document.getElementById('filterWydCzas')?.value || '').toLowerCase(), fWyd = (document.getElementById('filterWydSztH')?.value || '').toLowerCase();
+            const tbody = document.getElementById('wydajnoscTableBody'); if (!tbody) return;
+            const rows = tbody.getElementsByTagName('tr'); let sumaSztuk = 0, sumaCzas = 0;
             for (let i = 0; i < rows.length; i++) {
-                const row = rows[i];
-                if (!row.hasAttribute('data-sztuki')) continue;
-                const dLinia = (row.getAttribute('data-linia') || '').toLowerCase();
-                const dZmiana = (row.getAttribute('data-zmiana') || '').toLowerCase();
-                const dSztukiRaw = parseFloat(row.getAttribute('data-sztuki') || '0') || 0;
-                const dCzasRaw = parseFloat(row.getAttribute('data-czas') || '0') || 0;
-                const dWydRaw = (row.getAttribute('data-wyd') || '').toLowerCase();
-                const match = dLinia.includes(fLinia) && dZmiana.includes(fZmiana) && String(dSztukiRaw).includes(fSztuki) && String(dCzasRaw).includes(fCzas) && dWydRaw.includes(fWyd);
-                if (match) { row.style.display = ""; sumaSztuk += dSztukiRaw; sumaCzas += dCzasRaw; }
-                else { row.style.display = "none"; }
+                const row = rows[i]; if (!row.hasAttribute('data-sztuki')) continue;
+                const dSztukiRaw = parseFloat(row.getAttribute('data-sztuki') || '0') || 0, dCzasRaw = parseFloat(row.getAttribute('data-czas') || '0') || 0;
+                const match = (row.getAttribute('data-linia')||'').toLowerCase().includes(fLinia) && (row.getAttribute('data-zmiana')||'').toLowerCase().includes(fZmiana) && String(dSztukiRaw).includes(fSztuki) && String(dCzasRaw).includes(fCzas) && (row.getAttribute('data-wyd')||'').toLowerCase().includes(fWyd);
+                if (match) { row.style.display = ""; sumaSztuk += dSztukiRaw; sumaCzas += dCzasRaw; } else { row.style.display = "none"; }
             }
             if (document.getElementById('wydSumaSztuk')) document.getElementById('wydSumaSztuk').innerText = sumaSztuk + " szt.";
             if (document.getElementById('wydSumaCzas')) document.getElementById('wydSumaCzas').innerText = sumaCzas.toFixed(2) + " h";
-            if (document.getElementById('wydSrednia')) {
-                const avg = sumaCzas > 0 ? (sumaSztuk / sumaCzas).toFixed(1) : "0.0";
-                document.getElementById('wydSrednia').innerText = avg + " szt/h";
-            }
+            if (document.getElementById('wydSrednia')) document.getElementById('wydSrednia').innerText = (sumaCzas > 0 ? (sumaSztuk / sumaCzas).toFixed(1) : "0.0") + " szt/h";
         }
-
-        function numerKoduDoPorownania(val) {
-            const cleaned = String(val || "").replace(/\s+/g, "").trim();
-            if (/^\d+$/.test(cleaned)) return parseInt(cleaned, 10);
-            const match = cleaned.match(/\d+/);
-            return match ? parseInt(match[0], 10) : Number.MAX_SAFE_INTEGER;
-        }
-
-        let sortDirections = {};
+        let sortDirections = {}, sortWydDirections = {};
         function sortTable(columnIndex, isNumeric = false) {
-            const tbody = document.getElementById("progressTableBody");
-            if (!tbody) return;
+            const tbody = document.getElementById("progressTableBody"); if (!tbody) return;
             const rowsArray = Array.from(tbody.querySelectorAll("tr")).filter(r => r.children.length > columnIndex);
-            let dir = sortDirections[columnIndex] === 'asc' ? 'desc' : 'asc';
-            sortDirections[columnIndex] = dir;
+            let dir = sortDirections[columnIndex] === 'asc' ? 'desc' : 'asc'; sortDirections[columnIndex] = dir;
             rowsArray.sort((rowA, rowB) => {
-                let cellA = rowA.children[columnIndex].innerText.trim();
-                let cellB = rowB.children[columnIndex].innerText.trim();
-                if (columnIndex === 0) {
-                    const numA = numerKoduDoPorownania(cellA);
-                    const numB = numerKoduDoPorownania(cellB);
-                    if (numA !== numB) return dir === 'asc' ? numA - numB : numB - numA;
-                    return dir === 'asc' ? cellA.localeCompare(cellB) : cellB.localeCompare(cellA);
-                }
-                if (isNumeric) {
-                    cellA = parseFloat(cellA.replace(/[^0-9.-]+/g,"")) || 0;
-                    cellB = parseFloat(cellB.replace(/[^0-9.-]+/g,"")) || 0;
-                    return dir === 'asc' ? cellA - cellB : cellB - cellA;
-                }
+                let cellA = rowA.children[columnIndex].innerText.trim(), cellB = rowB.children[columnIndex].innerText.trim();
+                if (columnIndex === 0) { const nA = numerKoduDoPorownania(cellA), nB = numerKoduDoPorownania(cellB); if (nA !== nB) return dir === 'asc' ? nA - nB : nB - nA; return dir === 'asc' ? cellA.localeCompare(cellB) : cellB.localeCompare(cellA); }
+                if (isNumeric) { cellA = parseFloat(cellA.replace(/[^0-9.-]+/g,"")) || 0; cellB = parseFloat(cellB.replace(/[^0-9.-]+/g,"")) || 0; return dir === 'asc' ? cellA - cellB : cellB - cellA; }
                 return dir === 'asc' ? cellA.localeCompare(cellB) : cellB.localeCompare(cellA);
             });
             rowsArray.forEach(row => tbody.appendChild(row));
         }
-
-        let sortWydDirections = {};
         function sortWydTable(columnIndex, isNumeric = false) {
-            const tbody = document.getElementById("wydajnoscTableBody");
-            if (!tbody) return;
+            const tbody = document.getElementById("wydajnoscTableBody"); if (!tbody) return;
             const rowsArray = Array.from(tbody.querySelectorAll("tr")).filter(r => r.hasAttribute('data-sztuki'));
-            let dir = sortWydDirections[columnIndex] === 'asc' ? 'desc' : 'asc';
-            sortWydDirections[columnIndex] = dir;
+            let dir = sortWydDirections[columnIndex] === 'asc' ? 'desc' : 'asc'; sortWydDirections[columnIndex] = dir;
             rowsArray.sort((rowA, rowB) => {
-                let cellA = rowA.children[columnIndex].innerText.trim();
-                let cellB = rowB.children[columnIndex].innerText.trim();
-                if (isNumeric) {
-                    cellA = parseFloat(cellA.replace(/[^0-9.-]+/g,"")) || 0;
-                    cellB = parseFloat(cellB.replace(/[^0-9.-]+/g,"")) || 0;
-                    return dir === 'asc' ? cellA - cellB : cellB - cellA;
-                }
+                let cellA = rowA.children[columnIndex].innerText.trim(), cellB = rowB.children[columnIndex].innerText.trim();
+                if (isNumeric) { cellA = parseFloat(cellA.replace(/[^0-9.-]+/g,"")) || 0; cellB = parseFloat(cellB.replace(/[^0-9.-]+/g,"")) || 0; return dir === 'asc' ? cellA - cellB : cellB - cellA; }
                 return dir === 'asc' ? cellA.localeCompare(cellB) : cellB.localeCompare(cellA);
             });
             rowsArray.forEach(row => tbody.appendChild(row));
         }
-
         window.onload = function() {
-            wczytajSzkic();
-            filtrWydajnosci();
-            sprawdzDzwonekWezwan();
-            pokazInfoWybranegoLuzu();
+            wczytajSzkic(); filtrWydajnosci(); sprawdzDzwonekWezwan(); pokazInfoWybranegoLuzu();
             const dataInput = document.getElementById('dataProdInput');
-            if (dataInput) dataInput.addEventListener('change', function() { aktualizujDane(true); });
+            if (dataInput) dataInput.addEventListener('change', () => aktualizujDane(true));
             ['ilosc', 'data_przyd', 'etykieta_gora', 'etykieta_dol'].forEach(name => {
                 const el = document.querySelector('input[name="' + name + '"]');
                 if (el) { el.addEventListener('input', zapiszSzkic); el.addEventListener('change', zapiszSzkic); }
             });
         };
-
         function walidujFormularz(event) {
             const iloscVal = parseInt(document.querySelector('input[name="ilosc"]')?.value || "0", 10);
             if (!iloscVal || iloscVal < 1) { alert(UI_KT.ilosc_szt); event.preventDefault(); return false; }
-            const start = document.getElementById('czasStart').value;
-            const koniec = document.getElementById('czasKoniec').value;
+            const start = document.getElementById('czasStart').value, koniec = document.getElementById('czasKoniec').value;
             if (start && koniec && koniec <= start) { alert(UI_KT.czas_start_lbl + " / " + UI_KT.czas_koniec_lbl); event.preventDefault(); return false; }
-            wyczyscSzkicPoDodaniu();
-            return true;
+            wyczyscSzkicPoDodaniu(); return true;
         }
     </script>
 </head>
@@ -2989,6 +2821,9 @@ KONCOWKI_TEMPLATE = """
             {% if role == 'admin' or can_access_produkcja %}
                 <a href="/przelacz-modul/produkcja" style="background: #0284c7; color: white; padding: 6px 12px; border-radius: 4px; text-decoration: none; font-size: 13px; font-weight: bold;">🔀 {{ t.mod_produkcja_nazwa.split('(')[0] }}</a>
             {% endif %}
+            {% if role == 'admin' or can_access_kompletacja %}
+                <a href="/przelacz-modul/kompletacja" style="background: #7c3aed; color: white; padding: 6px 12px; border-radius: 4px; text-decoration: none; font-size: 13px; font-weight: bold;">🛒 {{ t.mod_kompletacja_nazwa.split('(')[0] }}</a>
+            {% endif %}
             <a href="/logout" style="background: #dc3545; color: white; padding: 6px 12px; border-radius: 4px; text-decoration: none; font-size: 13px; font-weight: bold;">{{ t.wyloguj }}</a>
         </div>
     </div>
@@ -3006,7 +2841,6 @@ KONCOWKI_TEMPLATE = """
         </div>
     {% else %}
         <h2>🏭 {{ t.tytul }}</h2>
-
         <div class="tabs">
             {% if '1' in dostep %}<a href="/?linia=1" class="{{ 'active' if linia == '1' else '' }}">{{ t.linia_1 }}</a>{% endif %}
             {% if '2' in dostep %}<a href="/?linia=2" class="{{ 'active' if linia == '2' else '' }}">{{ t.linia_2 }}</a>{% endif %}
@@ -3030,534 +2864,207 @@ KONCOWKI_TEMPLATE = """
                 <form action="/zapisz-plan" method="POST" style="margin-bottom: 20px;">
                     <div class="row">
                         <div><label><b>{{ t.wybierz_dzien_plan }}</b></label><input type="date" name="data_planu" value="{{ wybrana_data_planu or dzis }}" required></div>
-                        <div><label><b>{{ t.th_linia }} (opcjonalnie):</b></label><select name="linia_planu"><option value="">-- Wszystkie / nieokreślona --</option><option value="1">{{ t.linia_1 }}</option><option value="2">{{ t.linia_2 }}</option><option value="3">{{ t.linia_3 }}</option><option value="4">{{ t.linia_4 }}</option></select></div>
-                        <div><label><b>{{ t.th_zmiana }} (opcjonalnie):</b></label><select name="zmiana_planu"><option value="">-- Dowolna --</option><option value="1">{{ t.th_zmiana }} 1</option><option value="2">{{ t.th_zmiana }} 2</option></select></div>
-                        <div><label><b>Uwagi (opcjonalnie):</b></label><input type="text" name="uwagi_planu" placeholder="np. priorytet / partia..."></div>
+                        <div><label><b>{{ t.th_linia }}:</b></label><select name="linia_planu"><option value="">-- Wszystkie --</option><option value="1">{{ t.linia_1 }}</option><option value="2">{{ t.linia_2 }}</option><option value="3">{{ t.linia_3 }}</option><option value="4">{{ t.linia_4 }}</option></select></div>
+                        <div><label><b>{{ t.th_zmiana }}:</b></label><select name="zmiana_planu"><option value="">-- Dowolna --</option><option value="1">1</option><option value="2">2</option></select></div>
+                        <div><label><b>Uwagi:</b></label><input type="text" name="uwagi_planu"></div>
                     </div>
                     <p style="font-size: 13px; color: #444; margin-top: 12px;">{{ t.instrukcja_plan }}</p>
-                    <textarea name="surowy_plan" rows="8" placeholder="Wklej skopiowane kolumny z Excela (Kod [Tab] Ilość)..." style="font-family: monospace; font-size: 13px;"></textarea>
+                    <textarea name="surowy_plan" rows="7" style="font-family: monospace; font-size: 13px;"></textarea>
                     <button type="submit" style="background: #385723;">{{ t.zapisz_plan_btn }}</button>
                 </form>
-
-                <h4 style="border-top: 1px solid #c8e1b9; padding-top: 15px;">{{ t.podglad_planu }}</h4>
-                <form method="GET" action="/" style="margin-bottom: 15px; display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap;">
+                <form method="GET" action="/" style="margin-bottom: 15px; display: flex; gap: 10px; flex-wrap: wrap;">
                     <input type="hidden" name="linia" value="plan">
-                    <div style="flex: 1; min-width: 200px; max-width: 260px;">
-                        <label><b>{{ t.wybierz_dzien_plan }}</b></label>
-                        <select name="wybrana_data_planu" onchange="this.form.submit()">
-                            {% for data_p in dostepne_daty_planu %}<option value="{{ data_p }}" {{ 'selected' if data_p == wybrana_data_planu else '' }}>📅 {{ data_p }}</option>{% endfor %}
-                        </select>
-                    </div>
-                    <div style="flex: 1; min-width: 170px; max-width: 220px;">
-                        <label><b>Filtruj linię:</b></label>
-                        <select name="filtr_linia_plan" onchange="this.form.submit()">
-                            <option value="" {{ 'selected' if not filtr_linia_plan else '' }}>Wszystkie</option>
-                            <option value="1" {{ 'selected' if filtr_linia_plan == '1' else '' }}>{{ t.linia_1 }}</option>
-                            <option value="2" {{ 'selected' if filtr_linia_plan == '2' else '' }}>{{ t.linia_2 }}</option>
-                            <option value="3" {{ 'selected' if filtr_linia_plan == '3' else '' }}>{{ t.linia_3 }}</option>
-                            <option value="4" {{ 'selected' if filtr_linia_plan == '4' else '' }}>{{ t.linia_4 }}</option>
-                        </select>
-                    </div>
+                    <div style="max-width: 240px;"><label><b>{{ t.wybierz_dzien_plan }}</b></label><select name="wybrana_data_planu" onchange="this.form.submit()">{% for data_p in dostepne_daty_planu %}<option value="{{ data_p }}" {{ 'selected' if data_p == wybrana_data_planu else '' }}>📅 {{ data_p }}</option>{% endfor %}</select></div>
                 </form>
-
                 {% if wybrana_data_planu and wybrana_data_planu in plan_produkcyjny %}
-                    {% set edytuj_kod = request.args.get('edytuj_kod', '') %}
-                    <div style="background: white; padding: 15px; border-radius: 6px; margin-bottom: 10px; border: 1px solid #c8e1b9;">
-                        <div style="margin-bottom: 8px;"><b>📅 {{ wybrana_data_planu }}</b> ({{ plan_wybrany_podglad|length }} pozycji)</div>
-                        <div style="max-height: 520px; overflow-y: auto; border: 1px solid #cbd5e1; border-radius: 6px;">
-                            <table class="progress-table" id="planTable" style="margin-top: 0;">
-                                <thead>
-                                    <tr>
-                                        <th onclick="sortPlanTable(0, false)">{{ t.kol_kod }} ↕️<input type="text" id="filterPlanKod" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th onclick="sortPlanTable(1, false)">{{ t.kol_nazwa }} ↕️<input type="text" id="filterPlanNazwa" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th onclick="sortPlanTable(2, false)">{{ t.kol_odbiorca }} ↕️<input type="text" id="filterPlanOdbiorca" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th onclick="sortPlanTable(3, false)">{{ t.th_linia }} / {{ t.th_zmiana }} ↕️<input type="text" id="filterPlanLinia" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th style="width: 105px;" onclick="sortPlanTable(4, true)">{{ t.plan_lbl }} ↕️<input type="text" id="filterPlanIlosc" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th style="width: 145px;" onclick="sortPlanTable(5, true)">{{ t.wykonano.replace(':', '') }} ↕️<input type="text" id="filterPlanWykonano" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th onclick="sortPlanTable(6, false)">Przyczyna braku / nadwyżki ↕️<input type="text" id="filterPlanPrzyczyna" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th onclick="sortPlanTable(7, false)">Uwagi ↕️<input type="text" id="filterPlanUwagi" class="filter-input" onkeyup="filtrPlanTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                        <th style="width: 140px;">{{ t.kol_akcja }}</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="planTableBody">
-                                    {% for kod, szt in plan_wybrany_podglad.items() %}
-                                        {% set p_info = produkty_baza.get(kod, {}) %}
-                                        {% set m_info = plan_meta_wybrany.get(kod, {}) %}
-                                        {% set lz_txt = ((('L' ~ m_info.get('linia')) if m_info.get('linia') else '') ~ ((' / Z' ~ m_info.get('zmiana')) if m_info.get('zmiana') else '')).lstrip(' /') %}
-                                        {% set mhd_data_str = plan_mhd_daty.get(kod, '-') %}
-                                        {% set ofol_str = [p_info.get('ofol_1'), p_info.get('ofol_2')] | select | join(' / ') %}
-                                        {% set okub_str = [p_info.get('okub'), p_info.get('oban_okan')] | select | join(' / ') %}
-                                        {% set oety_str = [p_info.get('oety_1'), p_info.get('oety_2')] | select | join(' / ') %}
-                                        {% set wyk_plan = wykonane_dla_wybranej_daty_planu.get(kod, 0) %}
-                                        {% set poz_plan = [szt - wyk_plan, 0] | max %}
-                                        {% set nad_plan = [wyk_plan - szt, 0] | max %}
-                                        {% set proc_plan = (wyk_plan / szt * 100) | round | int if szt > 0 else 0 %}
-                                        {% set czy_wykonane = (szt > 0 and wyk_plan >= szt) %}
-                                        {% set przyczyna_txt = m_info.get('przyczyna_rozbieznosci', '') %}
-                                        <tr class="{{ 'plan-row-done' if czy_wykonane else '' }}" data-kod="{{ kod }}" data-nazwa="{{ p_info.get('nazwa', 'Nieznany') }} {{ p_info.get('indeks_luzu', '') }} {{ p_info.get('indeks_wg', '') }} {{ ofol_str }} {{ okub_str }} {{ oety_str }} {{ mhd_data_str }}" data-odbiorca="{{ p_info.get('odbiorca', '-') }}" data-lz="{{ lz_txt or '-' }}" data-ilosc="{{ szt }}" data-wykonano="{{ wyk_plan }} {{ proc_plan }}%" data-przyczyna="{{ przyczyna_txt or '-' }}" data-uwagi="{{ m_info.get('uwagi', '-') }}">
-                                            <td><b>{{ kod }}</b></td>
-                                            <td>
-                                                <div><b>{{ p_info.get('nazwa', 'Nieznany') }}</b>{% if czy_wykonane %} ✅{% endif %}</div>
-                                                <div class="plan-subdetails">
-                                                    {% if p_info.get('indeks_luzu') %}Luz: <b>{{ p_info.get('indeks_luzu') }}</b>{% endif %}
-                                                    {% if p_info.get('indeks_wg') %} • WG: <b>{{ p_info.get('indeks_wg') }}</b>{% endif %}
-                                                    {% if p_info.get('mhd_max') %} • MHD: <b>{{ p_info.get('mhd_max') }}d</b> (<b>{{ mhd_data_str }}</b>){% endif %}
-                                                </div>
-                                                {% if ofol_str or okub_str or oety_str %}
-                                                <div class="plan-subdetails">
-                                                    {% if ofol_str %}OFOL: <b>{{ ofol_str }}</b>{% endif %}
-                                                    {% if okub_str %} • OKUB/OBAN: <b>{{ okub_str }}</b>{% endif %}
-                                                    {% if oety_str %} • OETY: <b>{{ oety_str }}</b>{% endif %}
-                                                </div>
-                                                {% endif %}
-                                            </td>
-                                            <td>{{ p_info.get('odbiorca', '-') }}</td>
-                                            <td>{{ lz_txt if lz_txt else '-' }}</td>
-                                            <td><b>{{ szt }}</b> szt.</td>
-                                            <td>
-                                                <div><b>{{ wyk_plan }}</b> szt. (<b>{{ proc_plan }}%</b>)</div>
-                                                <div class="plan-subdetails">Z1: <b>{{ wykonane_plan_z1.get(kod, 0) }}</b> | Z2: <b>{{ wykonane_plan_z2.get(kod, 0) }}</b></div>
-                                                <div class="plan-subdetails">{% if czy_wykonane %}{% if nad_plan > 0 %}+{{ nad_plan }} szt.{% else %}Zrobione{% endif %}{% else %}{{ t.pozostalo }} <b>{{ poz_plan }}</b> szt.{% endif %}</div>
-                                            </td>
-                                            <td>{{ przyczyna_txt if przyczyna_txt else '-' }}</td>
-                                            <td>{{ m_info.get('uwagi') if m_info.get('uwagi') else '-' }}</td>
-                                            <td>
-                                                <a href="/?linia=plan&wybrana_data_planu={{ wybrana_data_planu }}&edytuj_kod={{ kod }}" style="color: #0284c7; text-decoration: none; font-weight: bold; margin-right: 6px;">{{ t.edytuj }}</a>
-                                                <a href="/usun-z-planu?data={{ wybrana_data_planu }}&kod={{ kod }}" style="color: red; text-decoration: none;">{{ t.usun }}</a>
-                                            </td>
-                                        </tr>
-                                        {% if edytuj_kod == kod %}
-                                        <tr class="plan-edit-row">
-                                            <td colspan="9" style="background: #f8fafc;">
-                                                <form method="POST" action="/edytuj-plan" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0;">
-                                                    <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
-                                                    <input type="hidden" name="kod" value="{{ kod }}">
-                                                    <span style="font-size: 12px; font-weight: bold;">{{ kod }} — {{ t.nowa_ilosc_szt }}</span>
-                                                    <input type="number" name="ilosc" min="0" value="{{ szt }}" required style="width: 100px; margin-top: 0; padding: 5px 8px;">
-                                                    <select name="linia" style="width: 95px; margin-top: 0; padding: 5px 6px;"><option value="" {{ 'selected' if not m_info.get('linia') else '' }}>Linia -</option><option value="1" {{ 'selected' if m_info.get('linia') == '1' else '' }}>L1</option><option value="2" {{ 'selected' if m_info.get('linia') == '2' else '' }}>L2</option><option value="3" {{ 'selected' if m_info.get('linia') == '3' else '' }}>L3</option><option value="4" {{ 'selected' if m_info.get('linia') == '4' else '' }}>L4</option></select>
-                                                    <select name="zmiana" style="width: 95px; margin-top: 0; padding: 5px 6px;"><option value="" {{ 'selected' if not m_info.get('zmiana') else '' }}>Zmiana -</option><option value="1" {{ 'selected' if m_info.get('zmiana') == '1' else '' }}>Z1</option><option value="2" {{ 'selected' if m_info.get('zmiana') == '2' else '' }}>Z2</option></select>
-                                                    <input type="text" name="przyczyna_rozbieznosci" value="{{ przyczyna_txt }}" placeholder="Przyczyna braku lub nadwyżki..." style="width: 210px; margin-top: 0; padding: 5px 8px;">
-                                                    <input type="text" name="uwagi" value="{{ m_info.get('uwagi', '') }}" placeholder="Uwagi..." style="width: 140px; margin-top: 0; padding: 5px 8px;">
-                                                    <button type="submit" style="width: auto; margin-top: 0; padding: 6px 12px; font-size: 12px; background: #0284c7;">{{ t.zapisz_zmiane_btn }}</button>
-                                                    <a href="/?linia=plan&wybrana_data_planu={{ wybrana_data_planu }}" style="font-size: 12px; color: #475569; text-decoration: none; padding: 4px 6px;">{{ t.anuluj_btn }}</a>
-                                                </form>
-                                            </td>
-                                        </tr>
-                                        {% endif %}
-                                    {% endfor %}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                {% else %}
-                    <p style="color: #666; font-size: 13px;">{{ t.brak_planow }}</p>
+                <div style="max-height: 480px; overflow-y: auto; background: white; border: 1px solid #cbd5e1; border-radius: 6px;">
+                    <table class="progress-table" id="planTable" style="margin-top:0;">
+                        <thead><tr><th onclick="sortPlanTable(0, false)">{{ t.kol_kod }}</th><th onclick="sortPlanTable(1, false)">{{ t.kol_nazwa }}</th><th>{{ t.kol_odbiorca }}</th><th>{{ t.plan_lbl }}</th><th>{{ t.wykonano }}</th><th>{{ t.kol_akcja }}</th></tr></thead>
+                        <tbody id="planTableBody">
+                            {% for kod, szt in plan_wybrany_podglad.items() %}
+                            {% set p_info = produkty_baza.get(kod, {}) %}
+                            {% set wyk_plan = wykonane_dla_wybranej_daty_planu.get(kod, 0) %}
+                            <tr class="{{ 'plan-row-done' if (szt > 0 and wyk_plan >= szt) else '' }}">
+                                <td><b>{{ kod }}</b></td><td><b>{{ p_info.get('nazwa', 'Nieznany') }}</b></td><td>{{ p_info.get('odbiorca', '-') }}</td><td><b>{{ szt }}</b></td><td><b>{{ wyk_plan }}</b></td>
+                                <td><a href="/usun-z-planu?data={{ wybrana_data_planu }}&kod={{ kod }}" style="color:red;">{{ t.usun }}</a></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
                 {% endif %}
             </div>
         {% elif linia == 'magazyn_opak' and 'magazyn_opak' in dostep %}
             {% set aktywne_wezwania = [] %}
-            {% for lid_s, lp in linie_plan_all.items() %}
-                {% if lp.wezwanieOpakowanAktywne %}{% set _ = aktywne_wezwania.append(lp) %}{% endif %}
-            {% endfor %}
+            {% for lid_s, lp in linie_plan_all.items() %}{% if lp.wezwanieOpakowanAktywne %}{% set _ = aktywne_wezwania.append(lp) %}{% endif %}{% endfor %}
             <div class="mag-section">
-                <h3 style="margin-top: 0; color: #0f766e;">📦 {{ t.magazyn_tab }} — Zapotrzebowanie i Partie Wydane na Produkcję</h3>
-                <p style="font-size: 13px; color: #334155;">1 szt. planu = 1 szt. OETY / OKUB / OBAN. Dla OFOL wyświetlamy informację, że jest potrzebny. Wpisany numer partii jest automatycznie podpowiadany na końcówkach linii zgodnie z ustawieniem w Bazie Artykułów.</p>
+                <h3 style="margin-top: 0; color: #0f766e;">📦 {{ t.magazyn_tab }}</h3>
                 <div id="unackedCallsContainer" data-has-unacked="{{ '1' if aktywne_wezwania|length > 0 else '0' }}" style="background:#fff7ed;border:2px solid #ea580c;border-radius:8px;padding:12px;margin-bottom:14px;">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-                        <b>🔔 Zapotrzebowanie z produkcji ({{ aktywne_wezwania|length }} aktywnych)</b>
-                        <button type="button" id="soundStatusBtn" onclick="wlaczDzwiek()" style="width:auto;margin:0;padding:6px 12px;font-size:12px;background:#0f172a;">🔊 Włącz dzwonek w przeglądarce</button>
-                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;"><b>🔔 Zapotrzebowanie ({{ aktywne_wezwania|length }})</b><button type="button" id="soundStatusBtn" onclick="wlaczDzwiek()" style="width:auto;margin:0;padding:6px 12px;font-size:12px;background:#0f172a;">🔊 Włącz dzwonek</button></div>
                     {% for w_item in aktywne_wezwania %}
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;background:white;padding:8px 10px;border-radius:6px;margin-top:8px;border:1px solid #fed7aa;flex-wrap:wrap;">
-                        <div><b>Linia {{ w_item.lineId }}</b>{% if w_item.aktualny %} — <b>{{ w_item.aktualny.kod }}</b> ({{ w_item.aktualny.nazwa }}){% endif %}{% if not w_item.opakowaniaOk %} • <span style="color:#b91c1c;font-weight:bold;">Brak zapasu opakowań</span>{% endif %}{% if w_item.uwagaOpakowania %} • <span>Notatka: <b>{{ w_item.uwagaOpakowania }}</b></span>{% endif %}</div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;background:white;padding:8px;border-radius:6px;margin-top:8px;">
+                        <div><b>Linia {{ w_item.lineId }}</b> — {{ w_item.uwagaOpakowania or 'Brak zapasu' }}</div>
                         <form method="POST" action="/potwierdz-wezwanie-opakowan/{{ w_item.lineId }}" style="margin:0;"><input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}"><button type="submit" style="width:auto;margin:0;padding:5px 12px;font-size:12px;background:#16a34a;">✅ Odhacz</button></form>
                     </div>
-                    {% else %}
-                    <div style="font-size:12px;color:#475569;margin-top:6px;">Brak nieodhaczonych zgłoszeń zapotrzebowania z produkcji.</div>
                     {% endfor %}
                 </div>
-                <form method="GET" action="/" style="max-width: 260px; margin-bottom: 12px;">
-                    <input type="hidden" name="linia" value="magazyn_opak">
-                    <label><b>{{ t.wybierz_dzien_plan }}</b></label>
-                    <select name="wybrana_data_planu" onchange="this.form.submit()">{% for dp in dostepne_daty_planu %}<option value="{{ dp }}" {{ 'selected' if dp == wybrana_data_planu else '' }}>📅 {{ dp }}</option>{% endfor %}</select>
-                </form>
-                <div style="max-height: 520px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1;">
-                    <table class="progress-table" style="margin-top: 0;">
-                        <thead>
-                            <tr>
-                                <th>Typ<input type="text" id="fMagTyp" class="filter-input" onkeyup="filtrMagKolumny()" placeholder="..."></th>
-                                <th>Indeks opakowania<input type="text" id="fMagInd" class="filter-input" onkeyup="filtrMagKolumny()" placeholder="..."></th>
-                                <th>Zapotrzebowanie ({{ wybrana_data_planu }})<input type="text" id="fMagZap" class="filter-input" onkeyup="filtrMagKolumny()" placeholder="..."></th>
-                                <th>Artykuły w planie<input type="text" id="fMagArt" class="filter-input" onkeyup="filtrMagKolumny()" placeholder="..."></th>
-                                <th>Aktualna partia wydana na produkcję<input type="text" id="fMagPar" class="filter-input" onkeyup="filtrMagKolumny()" placeholder="..."></th>
-                                <th>Status<input type="text" id="fMagSt" class="filter-input" onkeyup="filtrMagKolumny()" placeholder="..."></th>
-                            </tr>
-                        </thead>
-                        <tbody id="magTableBody">
-                            {% for op in zapotrzebowanie_opakowan %}
-                            {% set zap_txt = 'Potrzebne' if op.wymaga_ofoli else ((op.ilosc_wymagana|string ~ ' szt.') if op.ilosc_wymagana > 0 else '-') %}
-                            {% set st_txt = '✅' if op.aktualna_partia else '-' %}
-                            <tr data-typ="{{ op.typ }}" data-ind="{{ op.indeks }}" data-zap="{{ zap_txt }}" data-art="{{ op.artykuly|join(', ') if op.artykuly else '-' }}" data-par="{{ op.aktualna_partia }}" data-st="{{ st_txt }}">
-                                <td><b>{{ op.typ }}</b></td><td><b>{{ op.indeks }}</b></td>
-                                <td>{% if op.wymaga_ofoli %}<b>Potrzebne</b>{% elif op.ilosc_wymagana > 0 %}<b>{{ op.ilosc_wymagana }}</b> szt.{% else %}-{% endif %}</td>
-                                <td style="font-size: 11.5px;">{{ op.artykuly|join(', ') if op.artykuly else '-' }}</td>
-                                <td>
-                                    <form method="POST" action="/zapisz-partie-opakowania" style="display: flex; gap: 6px; align-items: center; margin: 0;">
-                                        <input type="hidden" name="indeks" value="{{ op.indeks }}"><input type="hidden" name="typ" value="{{ op.typ }}"><input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
-                                        <input type="text" name="numer_partii" value="{{ op.aktualna_partia }}" placeholder="np. ZZ-95/11/26" style="margin: 0; padding: 5px 8px; width: 170px;">
-                                        <button type="submit" style="width: auto; margin: 0; padding: 5px 10px; font-size: 12px; background: #0d9488;">💾 Zapisz</button>
-                                    </form>
-                                </td>
-                                <td>{{ st_txt }}</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        {% elif linia == 'magazyn_luz' and 'magazyn_luz' in dostep %}
-            <div class="luz-section">
-                <h3 style="margin-top: 0; color: #1d4ed8;">🥗 {{ t.magazyn_luz_tab }} — Lista Luzów i Stany Magazynowe (Data przydatności / Partia)</h3>
-                <p style="font-size: 13px; color: #334155;">Wprowadź stan magazynowy dla wybranego indeksu luzu z podaniem daty przydatności oraz numeru partii (dane będą wykorzystywane w module kompletacji).</p>
-                <form method="POST" action="/dodaj-stan-luzu" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #93c5fd; margin-bottom: 18px;">
-                    <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
-                    <div class="row">
-                        <div style="flex: 2;">
-                            <label>Indeks luzu:</label>
-                            <select id="luzIndeksSelect" name="indeks_luzu" onchange="pokazInfoWybranegoLuzu()" required>
-                                <option value="">-- Wybierz indeks luzu z bazy --</option>
-                                {% for lz in lista_luzow %}<option value="{{ lz.indeks_luzu }}" data-klient="{{ lz.odbiorca }}" data-stan="{{ lz.stan_magazyn }}">{{ lz.indeks_luzu }} — {{ lz.nazwa_luzu }}{% if lz.odbiorca and lz.odbiorca != '-' %} [{{ lz.odbiorca }}]{% endif %}</option>{% endfor %}
-                            </select>
-                        </div>
-                        <div><label>Ilość (szt. / op.):</label><input type="number" id="luzIloscInput" name="ilosc" min="1" placeholder="np. 500" required></div>
-                        <div><label>Data przydatności:</label><input type="date" name="data_przyjecia" value="{{ dzis }}" required></div>
-                        <div><label>Nr partii luzu:</label><input type="text" name="partia" placeholder="np. L-2026-12-07" required></div>
-                        <div><label>Uwagi (opcjonalnie):</label><input type="text" name="uwagi" placeholder="np. chłodnia 2 / paleta 1"></div>
-                    </div>
-                    <div id="luzWybranyInfo" style="display:none;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a;padding:8px 12px;border-radius:6px;margin-top:10px;font-size:12.5px;"></div>
-                    <button type="submit" style="background: #2563eb; margin-top: 12px;">➕ Zapisz ilość luzu na magazynie</button>
-                </form>
-
-                <h4>📋 Zestawienie wszystkich indeksów luzu ({{ lista_luzow|length }})</h4>
-                <div style="max-height: 360px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1; margin-bottom: 20px;">
-                    <table class="progress-table" style="margin-top: 0;">
-                        <thead>
-                            <tr>
-                                <th>Indeks luzu<input type="text" id="fLuzInd" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
-                                <th>Nazwa produktu / luzu<input type="text" id="fLuzNaz" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
-                                <th>Powiązane artykuły WG<input type="text" id="fLuzArt" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
-                                <th>Plan ({{ wybrana_data_planu }})<input type="text" id="fLuzPln" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
-                                <th>Stan na magazynie<input type="text" id="fLuzStn" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
-                                <th>Aktywne partie<input type="text" id="fLuzPar" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
-                                <th>Akcja</th>
-                            </tr>
-                        </thead>
-                        <tbody id="luzTableBody">
-                            {% for lz in lista_luzow %}
-                            <tr data-ind="{{ lz.indeks_luzu }}" data-naz="{{ lz.nazwa_luzu }}" data-art="{{ lz.artykuly|join(', ') }}" data-pln="{{ lz.plan_szt }}" data-stn="{{ lz.stan_magazyn }}" data-par="{{ lz.partie|join(', ') }}">
-                                <td><b>{{ lz.indeks_luzu }}</b></td><td>{{ lz.nazwa_luzu or '-' }}</td>
-                                <td style="font-size: 11.5px;">{{ lz.artykuly|join(', ') if lz.artykuly else '-' }}</td>
-                                <td>{{ lz.plan_szt }} szt.</td>
-                                <td><b style="color: {{ '#15803d' if lz.stan_magazyn > 0 else '#64748b' }};">{{ lz.stan_magazyn }} szt.</b></td>
-                                <td style="font-size: 11.5px;">{{ lz.partie|join(', ') if lz.partie else '-' }}</td>
-                                <td><button type="button" onclick='wybierzLuzDoDodania({{ lz.indeks_luzu|tojson }}, {{ lz.nazwa_luzu|tojson }})' style="width:auto;margin:0;padding:4px 10px;font-size:12px;background:#2563eb;">+ Dodaj partię</button></td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-
-                <h4>📦 Szczegółowy wykaz partii luzu na magazynie ({{ stany_luzow_rows|length }})</h4>
-                <div style="max-height: 320px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1;">
-                    <table class="progress-table" style="margin-top: 0;">
-                        <thead><tr><th>Indeks luzu</th><th>Nazwa</th><th>Klient</th><th>Ilość</th><th>Data przydatności</th><th>Nr partii</th><th>Uwagi</th><th>Dodał</th><th>Akcja</th></tr></thead>
-                        <tbody>
-                            {% for st in stany_luzow_rows %}
-                            <tr>
-                                <td><b>{{ st.indeks_luzu }}</b></td><td>{{ st.nazwa_luzu or '-' }}</td><td>{{ st.odbiorca or '-' }}</td>
-                                <td><b>{{ st.ilosc }}</b> szt.</td><td>{{ st.data_przyjecia }}</td><td><b>{{ st.partia }}</b></td>
-                                <td>{{ st.uwagi or '-' }}</td><td>{{ st.updated_by }}</td>
-                                <td><a href="/usun-stan-luzu/{{ st.id }}?wybrana_data_planu={{ wybrana_data_planu }}" style="color: red; text-decoration: none;">{{ t.usun }}</a></td>
-                            </tr>
-                            {% else %}
-                            <tr><td colspan="9" style="text-align: center; color: #64748b; padding: 15px;">Brak wprowadzonych partii luzów na magazynie.</td></tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        {% elif linia == 'progress' and 'progress' in dostep %}
-            <div class="progress-section">
-                <h3 style="margin-top: 0; color: #333;">📊 {{ t.postep_tytul }}</h3>
-                <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 15px; margin-bottom: 20px; flex-wrap: wrap;">
-                    <form method="GET" action="/" style="flex: 1; max-width: 300px; margin: 0;">
-                        <input type="hidden" name="linia" value="progress"><label><b>{{ t.wybierz_dzien_prog }}</b></label>
-                        <select name="wybrana_data_progress" onchange="this.form.submit()">{% for data_d in dostepne_daty_wpisow_lub_planu %}<option value="{{ data_d }}" {{ 'selected' if data_d == wybrana_data_progress else '' }}>📅 {{ data_d }}</option>{% endfor %}</select>
-                    </form>
-                    <div><button type="button" onclick="window.print()" style="background: #007bff; width: auto; padding: 10px 18px; margin: 0; font-size: 13px;">🖨️ PDF / Print</button></div>
-                </div>
-                <div style="background: white; padding: 20px; border-radius: 8px; margin-bottom: 25px; border: 2px solid #28a745; box-shadow: 0 2px 6px rgba(0,0,0,0.05);">
-                    <div style="font-size: 16px; font-weight: bold; margin-bottom: 10px; color: #155724; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-                        <span>🚀 {{ t.podsumowanie_dnia }} ({{ wybrana_data_progress }})</span>
-                        <span>{{ t.realizacja_podstawowa }} <b>{{ procent_podstawowy_prog }}%</b> | {{ t.realizacja_z_nadwyzka }} <b>{{ procent_calkowity_prog }}%</b></span>
-                    </div>
-                    <div style="margin-bottom: 6px; font-size: 12px; color: #004085; font-weight: bold;">{{ t.realizacja_podstawowa }} {{ suma_wkladu_plan_prog }} / {{ suma_planu_calkowita_prog }} szt. ({{ procent_podstawowy_prog }}%)</div>
-                    <div style="background: #e9ecef; border-radius: 8px; height: 22px; overflow: hidden; border: 1px solid #ced4da; margin-bottom: 12px;">
-                        <div style="background: {{ '#28a745' if procent_podstawowy_prog >= 100 else '#007bff' }}; width: {{ [procent_podstawowy_prog, 100] | min }}%; height: 100%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-size: 12px;">{{ procent_podstawowy_prog }}%</div>
-                    </div>
-                    <div style="margin-bottom: 6px; font-size: 12px; color: #155724; font-weight: bold;">{{ t.realizacja_z_nadwyzka }} {{ suma_wykonana_calkowita_prog }} / {{ suma_planu_calkowita_prog }} szt. ({{ procent_calkowity_prog }}%)</div>
-                    <div style="background: #e9ecef; border-radius: 8px; height: 22px; overflow: hidden; border: 1px solid #ced4da; margin-bottom: 12px;">
-                        <div style="background: {{ '#16a34a' if procent_calkowity_prog >= 100 else '#17a2b8' }}; width: {{ [procent_calkowity_prog, 100] | min }}%; height: 100%; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-size: 12px;">{{ procent_calkowity_prog }}%</div>
-                    </div>
-                    <div style="font-size: 14px; color: #333; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
-                        <span>📋 {{ t.do_zrobienia }} <b>{{ suma_planu_calkowita_prog }} szt.</b></span>
-                        <span>✅ {{ t.wykonano }} <b>{{ suma_wykonana_calkowita_prog }} szt.</b></span>
-                        <span>⚠️ {{ t.pozostalo }} <b style="color: #dc3545;">{{ pozostalo_calkowite_prog }} szt.</b></span>
-                        <span>➕ {{ t.nadwyzka }}: <b style="color: #16a34a;">{{ nadwyzka_calkowita_prog }} szt.</b></span>
-                    </div>
-                </div>
-
-                <h4 style="margin-top: 20px; color: #333;">{{ t.postep_art }}</h4>
-                <div style="max-height: 500px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1;">
-                    <table class="progress-table" id="progressTable">
-                        <thead>
-                            <tr>
-                                <th onclick="sortTable(0, false)">{{ t.kol_kod }} ↕️<input type="text" id="filterKod" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                <th onclick="sortTable(1, false)">{{ t.kol_nazwa }} ↕️<input type="text" id="filterNazwa" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                <th onclick="sortTable(2, false)">{{ t.kol_odbiorca }} ↕️<input type="text" id="filterOdbiorca" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                <th style="width: 90px;" onclick="sortTable(3, true)">{{ t.plan_lbl }} ↕️<input type="text" id="filterPlan" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                <th style="width: 90px;" onclick="sortTable(4, true)">Zmiana 1 ↕️<input type="text" id="filterZ1" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                <th style="width: 90px;" onclick="sortTable(5, true)">Zmiana 2 ↕️<input type="text" id="filterZ2" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                <th style="width: 90px;" onclick="sortTable(6, true)">{{ t.tabela_ilosc }} ↕️<input type="text" id="filterWykonano" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                <th style="width: 90px;" onclick="sortTable(7, true)">{{ t.pozostalo }} ↕️<input type="text" id="filterPozostalo" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                <th style="width: 90px;" onclick="sortTable(8, true)">{{ t.nadwyzka }} ↕️<input type="text" id="filterNadwyzka" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                <th style="width: 120px;" onclick="sortTable(9, true)">% ↕️<input type="text" id="filterProcent" class="filter-input" onkeyup="filtrKolumnTabeli()" onclick="event.stopPropagation()" placeholder="..."></th>
-                            </tr>
-                        </thead>
-                        <tbody id="progressTableBody">
-                            {% for kod, plan_val in plan_wybrany_prog.items() %}
-                                {% set wykonane = wykonane_dla_wybranej_daty_prog.get(kod, 0) %}
-                                {% set wyk_z1 = wykonane_prog_z1.get(kod, 0) %}
-                                {% set wyk_z2 = wykonane_prog_z2.get(kod, 0) %}
-                                {% set left_amt = [plan_val - wykonane, 0] | max %}
-                                {% set nadwyzka_amt = [wykonane - plan_val, 0] | max %}
-                                {% set procent = (wykonane / plan_val * 100) | round | int if plan_val > 0 else 0 %}
-                                {% set prod_info = produkty_baza.get(kod, {}) %}
-                                <tr data-kod="{{ kod }}" data-nazwa="{{ prod_info.get('nazwa', 'Nieznany') }}" data-odbiorca="{{ prod_info.get('odbiorca', '-') }}" data-plan="{{ plan_val }}" data-z1="{{ wyk_z1 }}" data-z2="{{ wyk_z2 }}" data-wykonano="{{ wykonane }}" data-pozostalo="{{ left_amt }}" data-nadwyzka="{{ nadwyzka_amt }}" data-procent="{{ procent }}%">
-                                    <td><b>{{ kod }}</b></td><td>{{ prod_info.get('nazwa', 'Nieznany') }}</td><td>{{ prod_info.get('odbiorca', '-') }}</td>
-                                    <td>{{ plan_val }} szt.</td><td><b>{{ wyk_z1 }}</b> szt.</td><td><b>{{ wyk_z2 }}</b> szt.</td><td><b>{{ wykonane }}</b> szt.</td>
-                                    <td><b style="color: #dc3545;">{{ left_amt }}</b> szt.</td><td><b style="color: #16a34a;">{{ nadwyzka_amt }}</b> szt.</td>
-                                    <td><div style="display: flex; align-items: center; gap: 8px;"><span><b>{{ procent }}%</b></span><div style="background: #e9ecef; border-radius: 4px; height: 10px; flex: 1; overflow: hidden; border: 1px solid #ced4da;"><div style="background: {{ '#28a745' if procent >= 100 else '#007bff' }}; width: {{ [procent, 100] | min }}%; height: 100%;"></div></div></div></td>
-                                </tr>
-                            {% else %}
-                                <tr><td colspan="10" style="text-align: center; color: #777; padding: 20px;">{{ t.brak_planu_dzis }}</td></tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        {% elif linia == 'wydajnosc' and 'wydajnosc' in dostep %}
-            <div class="wydajnosc-section">
-                <h3 style="margin-top: 0; color: #5a32a3;">⏱️ {{ t.raport_wyd_tytul }}</h3>
-                <p style="font-size: 13px; color: #555;">{{ t.raport_wyd_opis }}</p>
-                <form method="GET" action="/" style="margin-bottom: 20px; display: flex; gap: 10px; align-items: flex-end;">
-                    <input type="hidden" name="linia" value="wydajnosc">
-                    <div style="flex: 1; max-width: 300px;">
-                        <label><b>{{ t.data_raportu_hist }}</b></label>
-                        <select name="wybrana_data_wydajnosc" onchange="this.form.submit()">{% for data_d in dostepne_daty_wpisow %}<option value="{{ data_d }}" {{ 'selected' if data_d == wybrana_data_wydajnosc else '' }}>📅 {{ data_d }}</option>{% endfor %}</select>
-                    </div>
-                </form>
-                <div class="wyd-layout">
-                    <div class="wyd-table-col">
-                        <table class="progress-table" id="wydajnoscTable" style="margin-top: 0;">
-                            <thead>
-                                <tr>
-                                    <th onclick="sortWydTable(0, false)">{{ t.th_linia }} ↕️<input type="text" id="filterWydLinia" class="filter-input" onkeyup="filtrWydajnosci()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                    <th onclick="sortWydTable(1, false)">{{ t.th_zmiana }} ↕️<input type="text" id="filterWydZmiana" class="filter-input" onkeyup="filtrWydajnosci()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                    <th onclick="sortWydTable(2, true)">{{ t.th_wyprodukowano }} ↕️<input type="text" id="filterWydSztuki" class="filter-input" onkeyup="filtrWydajnosci()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                    <th onclick="sortWydTable(3, true)">{{ t.th_czas_pracy }} ↕️<input type="text" id="filterWydCzas" class="filter-input" onkeyup="filtrWydajnosci()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                    <th onclick="sortWydTable(4, true)">{{ t.th_wydajnosc }} ↕️<input type="text" id="filterWydSztH" class="filter-input" onkeyup="filtrWydajnosci()" onclick="event.stopPropagation()" placeholder="..."></th>
-                                </tr>
-                            </thead>
-                            <tbody id="wydajnoscTableBody">
-                                {% for stat in statystyki_wydajnosci_lista %}
-                                <tr data-linia="{{ t.linia_prefix }} {{ stat.linia }}" data-zmiana="{{ t.th_zmiana }} {{ stat.zmiana }}" data-sztuki="{{ stat.suma_sztuk }}" data-czas="{{ stat.czas_godz }}" data-wyd="{{ stat.sztuk_na_godzine }}">
-                                    <td><b>{{ t.linia_prefix }} {{ stat.linia }}</b></td><td>{{ t.th_zmiana }} {{ stat.zmiana }}</td>
-                                    <td><b>{{ stat.suma_sztuk }} szt.</b></td><td>{{ stat.czas_godz }} h</td>
-                                    <td><b style="color: #6f42c1; font-size: 15px;">{{ stat.sztuk_na_godzine }} szt/h</b></td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="wyd-side-summary">
-                        <h4 style="margin-top: 0; color: #5a32a3; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">📌 {{ t.podsumowanie_dnia.split()[0] }}</h4>
-                        <div class="wyd-stat-row"><div style="font-size: 12px; color: #555;">{{ t.laczna_suma_wypr }}</div><div id="wydSumaSztuk" style="font-size: 20px; font-weight: bold; color: #28a745; margin-top: 2px;">0 szt.</div></div>
-                        <div class="wyd-stat-row"><div style="font-size: 12px; color: #555;">{{ t.laczny_czas }}</div><div id="wydSumaCzas" style="font-size: 15px; font-weight: bold; color: #333; margin-top: 2px;">0.00 h</div></div>
-                        <div class="wyd-stat-row"><div style="font-size: 12px; color: #555;">{{ t.srednia_wyd }}</div><div id="wydSrednia" style="font-size: 16px; font-weight: bold; color: #6f42c1; margin-top: 2px;">0.0 szt/h</div></div>
-                    </div>
-                </div>
-            </div>
-        {% elif linia == 'raporty' and 'raporty' in dostep %}
-            <div class="raporty-section">
-                <h3 style="margin-top: 0; color: #d9480f;">📈 {{ t.raporty_tab }}</h3>
-                <p style="font-size: 13px; color: #555;">{{ t.data_raportu_hist }}</p>
-                <div style="background: white; padding: 22px; border-radius: 8px; border: 1px solid #ffd8a8; max-width: 780px;">
-                    <form action="/generate" method="GET">
-                        <label><b>{{ t.data_raportu_hist }}</b></label>
-                        <input type="date" name="data" value="{{ wybrana_data }}" style="margin-bottom: 15px; max-width: 280px;" required>
-                        <label><b>{{ t.raporty_tab }}:</b></label>
-                        <select name="typ_raportu" style="margin-bottom: 20px;">
-                            <optgroup label="{{ t.mod_koncowki_nazwa }}">
-                                <option value="rozchod_zmiana_1">📦 {{ t.raporty_tab }} — {{ t.th_zmiana }} 1</option>
-                                <option value="rozchod_zmiana_2">📦 {{ t.raporty_tab }} — {{ t.th_zmiana }} 2</option>
-                                <option value="rozchod_osobne_arkusze">📦 {{ t.raporty_tab }} — {{ t.th_zmiana }} 1 + 2</option>
-                                <option value="postep_realizacja">📊 {{ t.prog_tab }}</option>
-                                <option value="wydajnosc">⏱️ {{ t.wydajnosc_tab }}</option>
-                            </optgroup>
-                            <optgroup label="{{ t.mod_produkcja_nazwa }}">
-                                <option value="wydajnosc_rbh">⚡ {{ t.wydajnosc_tab }} (rbh — {{ t.th_linia }} 1–6 / {{ t.th_zmiana }} 1–2)</option>
-                                <option value="monitoring_linie_pracownicy">👥 {{ t.mod_produkcja_nazwa }} (Zdarzenia + Sumy pracowników + Zmiany)</option>
-                            </optgroup>
-                        </select>
-                        <button type="submit" style="background: #fd7e14; color: white;">📥 XLSX</button>
-                    </form>
-                </div>
-            </div>
-        {% elif linia == 'db_art' and 'db_art' in dostep %}
-            <div class="db-section">
-                <h3 style="margin-top: 0; color: #856404;">📦 {{ t.zarzadzanie_art }}</h3>
-                {% if role == 'admin' %}
-                <form action="/import-artykuly-excel" method="POST" style="margin-bottom: 15px; background: #fef9c3; padding: 12px 15px; border-radius: 6px; border: 1px solid #facc15; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-                    <div style="font-size: 13px; color: #713f12;"><b>📥 Import z pliku Excel:</b> <code>zestawienie do planu.xlsx</code> (uzupełni EAN, klienta, nazwę luzu, indeks luzu, wyrób gotowy, etykiety, folie i MHD MAX).</div>
-                    <button type="submit" style="width: auto; margin-top: 0; padding: 8px 16px; font-size: 13px; background: #ca8a04; color: white;">📥 Importuj z Excela</button>
-                </form>
-                {% endif %}
-                <form id="artykulForm" action="/dodaj-artykul" method="POST" style="margin-bottom: 25px; background: white; padding: 15px; border-radius: 6px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 10px; flex-wrap: wrap;">
-                        <span id="editArtBadge" style="display: none; background: #0284c7; color: white; padding: 3px 10px; border-radius: 5px; font-size: 12px; font-weight: bold;"></span>
-                        <button type="button" id="cancelArtEditBtn" onclick="wyczyscFormularzArtykulu()" style="display: none; width: auto; margin-top: 0; padding: 5px 12px; font-size: 12px; background: #64748b;">{{ t.anuluj_btn }}</button>
-                    </div>
-                    <div class="row">
-                        <div><label>{{ t.kol_kod }}:</label><input type="text" name="kod" placeholder="{{ t.ph_kod }}" required></div>
-                        <div><label>{{ t.kol_nazwa }}:</label><input type="text" name="nazwa" placeholder="{{ t.ph_nazwa }}" required></div>
-                        <div><label>{{ t.kol_odbiorca }}:</label><input type="text" name="odbiorca" placeholder="{{ t.ph_odbiorca }}" required></div>
-                        <div><label>MHD MAX (dni):</label><input type="number" name="mhd_max" min="0" placeholder="np. 20"></div>
-                    </div>
-                    <div class="row" style="margin-top: 8px;">
-                        <div><label>Indeks luzu:</label><input type="text" name="indeks_luzu" placeholder="np. LWRA-0400-0064"></div>
-                        <div><label>Indeks WG:</label><input type="text" name="indeks_wg" placeholder="np. WWRA-0400-0038"></div>
-                        <div><label>Nazwa WG:</label><input type="text" name="nazwa_wg" placeholder="Nazwa wyrobu gotowego"></div>
-                    </div>
-                    <div class="row" style="margin-top: 8px;">
-                        <div><label>OETY 1 / OETY 2:</label><input type="text" name="oety_1" placeholder="OETY 1"><input type="text" name="oety_2" placeholder="OETY 2" style="margin-top: 4px;"></div>
-                        <div><label>OKUB / OBAN-OKAN:</label><input type="text" name="okub" placeholder="OKUB"><input type="text" name="oban_okan" placeholder="OBAN/OKAN" style="margin-top: 4px;"></div>
-                        <div><label>OFOL 1 / OFOL 2:</label><input type="text" name="ofol_1" placeholder="OFOL 1"><input type="text" name="ofol_2" placeholder="OFOL 2" style="margin-top: 4px;"></div>
-                    </div>
-                    <div class="row" style="margin-top: 8px;">
-                        <div><label>Źródło partii — Etykieta GÓRNA / OKUB (do rozchodu):</label><select name="partia_gora_zrodlo"><option value="oety_1">OETY 1</option><option value="oety_2">OETY 2</option><option value="okub">OKUB</option><option value="oban_okan">OBAN/OKAN</option><option value="ofol_1">OFOL 1</option><option value="ofol_2">OFOL 2</option></select></div>
-                        <div><label>Źródło partii — Etykieta DOLNA (do rozchodu):</label><select name="partia_dol_zrodlo"><option value="oety_2">OETY 2</option><option value="oety_1">OETY 1</option><option value="oban_okan">OBAN/OKAN</option><option value="okub">OKUB</option><option value="ofol_1">OFOL 1</option><option value="ofol_2">OFOL 2</option></select></div>
-                    </div>
-                    <button type="submit" style="background: #ffc107; color: #000; margin-top: 12px;">{{ t.dodaj_art_btn }}</button>
-                </form>
-                <h4>{{ t.istniejace_art }} ({{ produkty_baza|length }})</h4>
-                <div style="max-height: 420px; overflow-y: auto; background: white; border-radius: 6px;">
-                    <table>
-                        <tr><th>{{ t.kol_kod }}</th><th>{{ t.kol_nazwa }}</th><th>{{ t.kol_odbiorca }}</th><th>Luz / WG</th><th>Etykiety / Folie</th><th>Partie z</th><th>MHD</th><th>{{ t.kol_akcja }}</th></tr>
-                        {% for kod in posortowane_kody %}
-                        {% set info = produkty_baza[kod] %}
+                <table class="progress-table" style="margin-top:0;">
+                    <thead><tr><th>Typ</th><th>Indeks</th><th>Zapotrzebowanie</th><th>Partia</th></tr></thead>
+                    <tbody id="magTableBody">
+                        {% for op in zapotrzebowanie_opakowan %}
                         <tr>
-                            <td><b>{{ kod }}</b></td><td>{{ info.nazwa }}</td><td>{{ info.odbiorca }}</td>
-                            <td style="font-size: 11.5px;">{% if info.indeks_luzu %}<div>Luz: {{ info.indeks_luzu }}</div>{% endif %}{% if info.indeks_wg %}<div>WG: {{ info.indeks_wg }}</div>{% endif %}</td>
-                            <td style="font-size: 11.5px;">{% if info.oety_1 or info.oety_2 %}<div>OETY: {{ [info.oety_1, info.oety_2] | select | join(' / ') }}</div>{% endif %}{% if info.okub or info.oban_okan %}<div>OKUB/OBAN: {{ [info.okub, info.oban_okan] | select | join(' / ') }}</div>{% endif %}{% if info.ofol_1 or info.ofol_2 %}<div>OFOL: {{ [info.ofol_1, info.ofol_2] | select | join(' / ') }}</div>{% endif %}</td>
-                            <td style="font-size: 11.5px;">G: {{ info.partia_gora_zrodlo }}<br>D: {{ info.partia_dol_zrodlo }}</td>
-                            <td>{{ info.mhd_max if info.mhd_max else '-' }}</td>
-                            <td><a href="javascript:void(0)" onclick="wypelnijFormularzEdycji('{{ kod }}')" style="color: #0284c7; text-decoration: none; font-weight: bold; margin-right: 6px;">{{ t.edytuj }}</a><a href="/usun-artykul/{{ kod }}" style="color: red; text-decoration: none;">{{ t.usun }}</a></td>
-                        </tr>
-                        {% endfor %}
-                    </table>
-                </div>
-            </div>
-        {% elif linia == 'admin' and 'admin' in dostep %}
-            <div class="admin-section">
-                <h3 style="margin-top: 0; color: #721c24;">🔐 {{ t.zarzadzanie_uzyt }}</h3>
-                <form id="koncUsrForm" action="/admin/dodaj-uzytkownika" method="POST" style="background: white; padding: 15px; border-radius: 6px; margin-bottom: 25px;">
-                    <h4 style="margin-top:0;">{{ t.dodaj_nowego_uzyt }}</h4>
-                    <div class="row">
-                        <div><label>{{ t.login }}</label><input type="text" name="username" placeholder="np. anna" required></div>
-                        <div><label>{{ t.haslo }}</label><input type="password" name="password" placeholder="hasło (zostaw puste przy edycji)" required></div>
-                        <div><label>{{ t.imie_nazwisko }}</label><input type="text" name="pelna_nazwa" placeholder="np. Anna Nowak" required></div>
-                        <div><label>{{ t.rola }}</label><select name="rola"><option value="operator">operator</option><option value="admin">admin</option></select></div>
-                    </div>
-                    <label>{{ t.uprawnienia_lbl }}</label>
-                    <div style="display: flex; gap: 15px; margin-top: 5px; flex-wrap: wrap; font-size: 13px;">
-                        <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_koncowki" checked style="width:auto; margin:0;"> {{ t.mod_koncowki_nazwa }}</label>
-                        <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_produkcja" checked style="width:auto; margin:0;"> {{ t.mod_produkcja_nazwa }}</label>
-                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="1" checked style="width:auto; margin:0;"> {{ t.linia_1 }}</label>
-                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="2" checked style="width:auto; margin:0;"> {{ t.linia_2 }}</label>
-                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="3" checked style="width:auto; margin:0;"> {{ t.linia_3 }}</label>
-                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="4" checked style="width:auto; margin:0;"> {{ t.linia_4 }}</label>
-                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="plan" style="width:auto; margin:0;"> {{ t.plan_tab }}</label>
-                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="progress" checked style="width:auto; margin:0;"> {{ t.prog_tab }}</label>
-                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="wydajnosc" checked style="width:auto; margin:0;"> {{ t.wydajnosc_tab }}</label>
-                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="raporty" checked style="width:auto; margin:0;"> {{ t.raporty_tab }}</label>
-                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="db_art" style="width:auto; margin:0;"> {{ t.db_art_tab }}</label>
-                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="magazyn_opak" checked style="width:auto; margin:0;"> {{ t.magazyn_tab }}</label>
-                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="magazyn_luz" checked style="width:auto; margin:0;"> {{ t.magazyn_luz_tab }}</label>
-                        <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="admin" style="width:auto; margin:0;"> {{ t.admin_tab }}</label>
-                    </div>
-                    <button type="submit" style="background: #dc3545; color: white; margin-top: 15px;">{{ t.zapisz_uzyt_btn }}</button>
-                </form>
-
-                <h4>{{ t.zarejestrowani_uzyt }}:</h4>
-                <div style="background: white; padding: 15px; border-radius: 6px;">
-                    <table>
-                        <tr><th>{{ t.login }}</th><th>{{ t.imie_nazwisko }}</th><th>{{ t.rola }}</th><th>{{ t.uprawnienia_lbl.split()[0] }}</th><th>{{ t.kol_akcja }}</th></tr>
-                        {% for usr, info in uzytkownicy_baza.items() %}
-                        <tr>
-                            <td><b>{{ usr }}</b></td><td>{{ info.pelna_nazwa }}</td><td>{{ info.rola }}</td><td>{{ info.dostep | join(', ') }}</td>
+                            <td><b>{{ op.typ }}</b></td><td><b>{{ op.indeks }}</b></td><td>{{ 'Potrzebne' if op.wymaga_ofoli else (op.ilosc_wymagana ~ ' szt.') }}</td>
                             <td>
-                                <a href="javascript:void(0)" onclick='wypelnijFormularzUzytkownika({{ usr|tojson }}, {{ info.pelna_nazwa|tojson }}, {{ info.rola|tojson }}, {{ info.dostep|tojson }})' style="color:#0284c7;font-weight:bold;margin-right:8px;">{{ t.edytuj }}</a>
-                                {% if usr != 'admin' %}<a href="/admin/usun-uzytkownika/{{ usr }}" style="color: red; text-decoration: none;">{{ t.usun }}</a>{% else %}<i>{{ t.systemowy }}</i>{% endif %}
+                                <form method="POST" action="/zapisz-partie-opakowania" style="display:flex;gap:6px;margin:0;">
+                                    <input type="hidden" name="indeks" value="{{ op.indeks }}"><input type="hidden" name="typ" value="{{ op.typ }}"><input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
+                                    <input type="text" name="numer_partii" value="{{ op.aktualna_partia }}" style="margin:0;padding:4px 8px;width:160px;">
+                                    <button type="submit" style="width:auto;margin:0;padding:4px 10px;font-size:12px;background:#0d9488;">💾</button>
+                                </form>
                             </td>
                         </tr>
                         {% endfor %}
-                    </table>
+                    </tbody>
+                </table>
+            </div>
+        {% elif linia == 'magazyn_luz' and 'magazyn_luz' in dostep %}
+            <div class="luz-section">
+                <h3 style="margin-top: 0; color: #1d4ed8;">🥗 {{ t.magazyn_luz_tab }}</h3>
+                <form method="POST" action="/dodaj-stan-luzu" style="background: white; padding: 15px; border-radius: 8px; margin-bottom: 18px;">
+                    <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
+                    <div class="row">
+                        <div style="flex: 2;"><label>Indeks luzu:</label><select id="luzIndeksSelect" name="indeks_luzu" onchange="pokazInfoWybranegoLuzu()" required><option value="">-- Wybierz --</option>{% for lz in lista_luzow %}<option value="{{ lz.indeks_luzu }}" data-klient="{{ lz.odbiorca }}" data-stan="{{ lz.stan_magazyn }}">{{ lz.indeks_luzu }} — {{ lz.nazwa_luzu }}</option>{% endfor %}</select></div>
+                        <div><label>Ilość:</label><input type="number" id="luzIloscInput" name="ilosc" min="1" required></div>
+                        <div><label>Data przydatności:</label><input type="date" name="data_przyjecia" value="{{ dzis }}" required></div>
+                        <div><label>Nr partii:</label><input type="text" name="partia" required></div>
+                        <div><label>Uwagi:</label><input type="text" name="uwagi"></div>
+                    </div>
+                    <div id="luzWybranyInfo" style="display:none;background:#eff6ff;padding:8px;border-radius:6px;margin-top:8px;font-size:12.5px;"></div>
+                    <button type="submit" style="background: #2563eb; margin-top: 12px;">➕ Zapisz ilość luzu</button>
+                </form>
+                <table class="progress-table" style="margin-top: 0;">
+                    <thead><tr><th>Indeks luzu</th><th>Nazwa</th><th>Ilość</th><th>Data przydatności</th><th>Nr partii</th><th>Akcja</th></tr></thead>
+                    <tbody>
+                        {% for st in stany_luzow_rows %}
+                        <tr><td><b>{{ st.indeks_luzu }}</b></td><td>{{ st.nazwa_luzu }}</td><td><b>{{ st.ilosc }}</b></td><td>{{ st.data_przyjecia }}</td><td><b>{{ st.partia }}</b></td><td><a href="/usun-stan-luzu/{{ st.id }}?wybrana_data_planu={{ wybrana_data_planu }}" style="color:red;">{{ t.usun }}</a></td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% elif linia == 'progress' and 'progress' in dostep %}
+            <div class="progress-section">
+                <h3 style="margin-top: 0;">📊 {{ t.postep_tytul }} ({{ wybrana_data_progress }})</h3>
+                <div style="background: white; padding: 16px; border-radius: 8px; margin-bottom: 18px; border: 2px solid #28a745;">
+                    <b>{{ t.do_zrobienia }}</b> {{ suma_planu_calkowita_prog }} | <b>{{ t.wykonano }}</b> {{ suma_wykonana_calkowita_prog }} ({{ procent_calkowity_prog }}%) | <b>{{ t.pozostalo }}</b> {{ pozostalo_calkowite_prog }}
                 </div>
+                <table class="progress-table" id="progressTable">
+                    <thead><tr><th>{{ t.kol_kod }}</th><th>{{ t.kol_nazwa }}</th><th>{{ t.plan_lbl }}</th><th>{{ t.tabela_ilosc }}</th><th>{{ t.pozostalo }}</th><th>%</th></tr></thead>
+                    <tbody id="progressTableBody">
+                        {% for kod, plan_val in plan_wybrany_prog.items() %}
+                        {% set wyk = wykonane_dla_wybranej_daty_prog.get(kod, 0) %}
+                        <tr><td><b>{{ kod }}</b></td><td>{{ produkty_baza.get(kod, {}).get('nazwa', 'Nieznany') }}</td><td>{{ plan_val }}</td><td><b>{{ wyk }}</b></td><td>{{ [plan_val - wyk, 0]|max }}</td><td>{{ (wyk / plan_val * 100)|round|int if plan_val > 0 else 0 }}%</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% elif linia == 'wydajnosc' and 'wydajnosc' in dostep %}
+            <div class="wydajnosc-section">
+                <h3 style="margin-top: 0;">⏱️ {{ t.raport_wyd_tytul }} ({{ wybrana_data_wydajnosc }})</h3>
+                <table class="progress-table" id="wydajnoscTable">
+                    <thead><tr><th>{{ t.th_linia }}</th><th>{{ t.th_zmiana }}</th><th>{{ t.th_wyprodukowano }}</th><th>{{ t.th_czas_pracy }}</th><th>{{ t.th_wydajnosc }}</th></tr></thead>
+                    <tbody id="wydajnoscTableBody">
+                        {% for stat in statystyki_wydajnosci_lista %}
+                        <tr data-sztuki="{{ stat.suma_sztuk }}" data-czas="{{ stat.czas_godz }}"><td><b>{{ t.linia_prefix }} {{ stat.linia }}</b></td><td>{{ stat.zmiana }}</td><td><b>{{ stat.suma_sztuk }}</b></td><td>{{ stat.czas_godz }} h</td><td><b>{{ stat.sztuk_na_godzine }} szt/h</b></td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% elif linia == 'raporty' and 'raporty' in dostep %}
+            <div class="raporty-section">
+                <h3 style="margin-top: 0;">📈 {{ t.raporty_tab }}</h3>
+                <form action="/generate" method="GET" style="background: white; padding: 20px; border-radius: 8px; max-width: 720px;">
+                    <label><b>{{ t.data_raportu_hist }}</b></label>
+                    <input type="date" name="data" value="{{ wybrana_data }}" style="margin-bottom: 15px;" required>
+                    <label><b>Typ raportu:</b></label>
+                    <select name="typ_raportu" style="margin-bottom: 15px;">
+                        <option value="rozchod_osobne_arkusze">📦 Rozchód wewnętrzny — Zmiana 1 + 2</option>
+                        <option value="rozchod_zmiana_1">📦 Rozchód wewnętrzny — Zmiana 1</option>
+                        <option value="rozchod_zmiana_2">📦 Rozchód wewnętrzny — Zmiana 2</option>
+                        <option value="postep_realizacja">📊 Postęp realizacji planu</option>
+                        <option value="wydajnosc">⏱️ Wydajność końcówek (szt/h)</option>
+                        <option value="wydajnosc_rbh">⚡ Wydajność na roboczogodzinę (rbh)</option>
+                        <option value="monitoring_linie_pracownicy">👥 Monitoring linii 1–6 i czasów pracowników</option>
+                        <option value="kompletacja_historia">🛒 Historia kompletacji (Stoły 1–3 / MIX)</option>
+                    </select>
+                    <button type="submit" style="background: #fd7e14;">📥 Pobierz Excel (.xlsx)</button>
+                </form>
+            </div>
+        {% elif linia == 'db_art' and 'db_art' in dostep %}
+            <div class="db-section">
+                <h3 style="margin-top: 0;">📦 {{ t.zarzadzanie_art }}</h3>
+                {% if role == 'admin' %}
+                <form action="/import-artykuly-excel" method="POST" style="margin-bottom: 15px;"><button type="submit" style="width:auto;background:#ca8a04;">📥 Importuj z Excela (zestawienie do planu.xlsx)</button></form>
+                {% endif %}
+                <form id="artykulForm" action="/dodaj-artykul" method="POST" style="background: white; padding: 15px; border-radius: 6px; margin-bottom: 15px;">
+                    <div class="row">
+                        <div><label>{{ t.kol_kod }}:</label><input type="text" name="kod" required></div>
+                        <div><label>{{ t.kol_nazwa }}:</label><input type="text" name="nazwa" required></div>
+                        <div><label>{{ t.kol_odbiorca }}:</label><input type="text" name="odbiorca" required></div>
+                        <div><label>Indeks luzu:</label><input type="text" name="indeks_luzu"></div>
+                        <div><label>Indeks WG:</label><input type="text" name="indeks_wg"></div>
+                    </div>
+                    <button type="submit" style="background: #ffc107; color: #000;">{{ t.dodaj_art_btn }}</button>
+                </form>
+                <table>
+                    <tr><th>{{ t.kol_kod }}</th><th>{{ t.kol_nazwa }}</th><th>{{ t.kol_odbiorca }}</th><th>Luz / WG</th><th>{{ t.kol_akcja }}</th></tr>
+                    {% for kod in posortowane_kody %}
+                    {% set info = produkty_baza[kod] %}
+                    <tr><td><b>{{ kod }}</b></td><td>{{ info.nazwa }}</td><td>{{ info.odbiorca }}</td><td>{{ info.indeks_luzu }} / {{ info.indeks_wg }}</td><td><a href="/usun-artykul/{{ kod }}" style="color:red;">{{ t.usun }}</a></td></tr>
+                    {% endfor %}
+                </table>
+            </div>
+        {% elif linia == 'admin' and 'admin' in dostep %}
+            <div class="admin-section">
+                <h3 style="margin-top: 0;">🔐 {{ t.zarzadzanie_uzyt }}</h3>
+                <form id="koncUsrForm" action="/admin/dodaj-uzytkownika" method="POST" style="background: white; padding: 15px; border-radius: 6px; margin-bottom: 20px;">
+                    <div class="row">
+                        <div><label>{{ t.login }}</label><input type="text" name="username" required></div>
+                        <div><label>{{ t.haslo }}</label><input type="password" name="password" required></div>
+                        <div><label>{{ t.imie_nazwisko }}</label><input type="text" name="pelna_nazwa" required></div>
+                        <div><label>{{ t.rola }}</label><select name="rola"><option value="operator">operator</option><option value="admin">admin</option></select></div>
+                    </div>
+                    <div style="display: flex; gap: 12px; margin-top: 10px; flex-wrap: wrap; font-size: 13px;">
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="mod_koncowki" checked style="width:auto;"> Końcówki</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="mod_produkcja" checked style="width:auto;"> Produkcja</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="mod_kompletacja" checked style="width:auto;"> Kompletacja</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="1" checked style="width:auto;"> L1</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="2" checked style="width:auto;"> L2</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="3" checked style="width:auto;"> L3</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="4" checked style="width:auto;"> L4</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="plan" style="width:auto;"> Plan</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="progress" checked style="width:auto;"> Postęp</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="wydajnosc" checked style="width:auto;"> Wydajność</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="raporty" checked style="width:auto;"> Raporty</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="db_art" style="width:auto;"> Baza Art.</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="magazyn_opak" checked style="width:auto;"> Mag. Opak.</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="magazyn_luz" checked style="width:auto;"> Mag. Luzów</label>
+                        <label style="display:flex;align-items:center;gap:4px;"><input type="checkbox" name="dostep" value="admin" style="width:auto;"> Admin</label>
+                    </div>
+                    <button type="submit" style="background: #dc3545;">{{ t.zapisz_uzyt_btn }}</button>
+                </form>
+                <table>
+                    <tr><th>{{ t.login }}</th><th>{{ t.imie_nazwisko }}</th><th>{{ t.rola }}</th><th>Uprawnienia</th><th>{{ t.kol_akcja }}</th></tr>
+                    {% for usr, info in uzytkownicy_baza.items() %}
+                    <tr><td><b>{{ usr }}</b></td><td>{{ info.pelna_nazwa }}</td><td>{{ info.rola }}</td><td>{{ info.dostep | join(', ') }}</td><td>{% if usr != 'admin' %}<a href="/admin/usun-uzytkownika/{{ usr }}" style="color:red;">{{ t.usun }}</a>{% else %}<i>{{ t.systemowy }}</i>{% endif %}</td></tr>
+                    {% endfor %}
+                </table>
             </div>
         {% elif linia in ['1', '2', '3', '4'] and linia in dostep %}
-            {% if linia_plan_aktywny and (linia_plan_aktywny.aktualny or linia_plan_aktywny.nastepny or not linia_plan_aktywny.opakowaniaOk or linia_plan_aktywny.uwagaOpakowania) %}
-            <div class="line-plan-banner">
-                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
-                    <b>📋 Informacja z produkcji — {{ t.linia_prefix }} {{ linia }} ({{ linia_plan_aktywny.dataPlanu }})</b>
-                    {% if linia_plan_aktywny.opakowaniaOk %}<span class="pack-ok-pill">✅ Zapas opakowań na produkcji OK</span>{% else %}<span class="pack-need-pill">🚚 Uwaga: trzeba dostarczyć opakowania!</span>{% endif %}
-                </div>
-                {% if linia_plan_aktywny.aktualny %}
-                    <div style="margin-bottom: 4px;"><b>Produkujemy teraz:</b> <b>{{ linia_plan_aktywny.aktualny.kod }}</b> - {{ linia_plan_aktywny.aktualny.nazwa }} (Plan: <b>{{ linia_plan_aktywny.aktualny.plan_szt }}</b> szt., {{ t.wykonano }} <b>{{ linia_plan_aktywny.aktualny.wykonane_szt }}</b> szt.)</div>
-                {% endif %}
-                {% if linia_plan_aktywny.nastepny %}
-                    <div style="margin-bottom: 4px;"><b>Następne w kolejce:</b> <b>{{ linia_plan_aktywny.nastepny.kod }}</b> - {{ linia_plan_aktywny.nastepny.nazwa }} (Plan: <b>{{ linia_plan_aktywny.nastepny.plan_szt }}</b> szt.)</div>
-                {% endif %}
-                {% if linia_plan_aktywny.uwagaOpakowania %}
-                    <div style="font-size: 12px; color: #0369a1;"><b>Uwaga do opakowań:</b> {{ linia_plan_aktywny.uwagaOpakowania }}</div>
-                {% endif %}
-            </div>
-            {% endif %}
-
             <form method="POST" action="/dodaj?linia={{ linia }}" onsubmit="return walidujFormularz(event)">
                 <h3>➕ {{ t.zarejestruj }} {{ t.linia_prefix }} {{ linia }}</h3>
                 <div class="row">
-                    <div>
-                        <label>{{ t.data_prod }}</label>
-                        {% if role == 'admin' %}<input type="date" id="dataProdInput" name="data" value="{{ wybrana_data }}" required onchange="aktualizujDane(true)">{% else %}<input type="date" id="dataProdInput" name="data" value="{{ dzis }}" readonly style="background: #e9ecef;">{% endif %}
-                    </div>
-                    <div>
-                        <label>{{ t.kod_art }}</label>
-                        <select id="kodSelect" name="kod" onchange="aktualizujDane(true)" required>
-                            <option value="">{{ t.wybierz_kod }}</option>
-                            {% for kod in posortowane_kody %}{% set info = produkty_baza[kod] %}<option value="{{ kod }}">{{ kod }} - {{ info.nazwa }} ({{ info.odbiorca }})</option>{% endfor %}
-                        </select>
-                    </div>
-                    <div><label>{{ t.ilosc_szt }}</label><input type="number" name="ilosc" min="1" placeholder="{{ t.ph_ilosc }}"></div>
+                    <div><label>{{ t.data_prod }}</label>{% if role == 'admin' %}<input type="date" id="dataProdInput" name="data" value="{{ wybrana_data }}" required onchange="aktualizujDane(true)">{% else %}<input type="date" id="dataProdInput" name="data" value="{{ dzis }}" readonly style="background: #e9ecef;">{% endif %}</div>
+                    <div><label>{{ t.kod_art }}</label><select id="kodSelect" name="kod" onchange="aktualizujDane(true)" required><option value="">{{ t.wybierz_kod }}</option>{% for kod in posortowane_kody %}{% set info = produkty_baza[kod] %}<option value="{{ kod }}">{{ kod }} - {{ info.nazwa }} ({{ info.odbiorca }})</option>{% endfor %}</select></div>
+                    <div><label>{{ t.ilosc_szt }}</label><input type="number" name="ilosc" min="1" required></div>
                 </div>
                 <div id="planInfoBox" class="plan-info-box"></div>
                 <div class="row">
@@ -3567,61 +3074,28 @@ KONCOWKI_TEMPLATE = """
                 </div>
                 <div class="row">
                     <div><label>{{ t.nr_partii }}</label><input type="text" name="partia_prod" value="{{ domyslna_partia }}" required></div>
-                    <div><label>{{ t.ety_gora }}</label><input type="text" name="etykieta_gora" placeholder="{{ t.ph_etygora }}" required></div>
-                    <div><label>{{ t.ety_dol }}</label><input type="text" name="etykieta_dol" placeholder="{{ t.ph_etydol }}" required></div>
+                    <div><label>{{ t.ety_gora }}</label><input type="text" name="etykieta_gora" required></div>
+                    <div><label>{{ t.ety_dol }}</label><input type="text" name="etykieta_dol" required></div>
                     <div><label>{{ t.operator }}</label><input type="text" name="operator" value="{{ pelna_nazwa }}" readonly style="background: #e9ecef; font-weight: bold;"></div>
                 </div>
-                <div style="background: #e8f4fd; padding: 15px; border-radius: 6px; margin-top: 15px; border: 1px solid #b8daff;">
-                    <label style="margin-top:0; color: #004085; font-size: 14px;">🛡️ {{ t.bhp_tytul }}</label>
-                    <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
-                        <label style="font-weight: normal; display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" name="potwierdzenie_kontroli" required style="width: auto; margin:0;"><span>{{ t.bhp_1 }}</span></label>
-                        <label style="font-weight: normal; display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" name="potwierdzenie_oczyszczenia" required style="width: auto; margin:0;"><span>{{ t.bhp_2 }}</span></label>
-                    </div>
-                </div>
-                <div style="background: #f8f9fa; padding: 12px; border-radius: 6px; margin-top: 15px; border: 1px dashed #007bff; display: flex; gap: 15px; align-items: center;">
-                    <div style="flex: 1;"><label style="margin-top:0; color: #004085;">⏱️ {{ t.czas_pracy_tytul }}</label><span style="font-size: 12px; color: #666;">{{ t.czas_opis }}</span></div>
-                    <div style="display: flex; gap: 10px;">
-                        <button type="button" onclick="ustawCzas('start')" style="background: #17a2b8; margin-top:0; padding: 8px 15px; font-size: 13px;">▶️ {{ t.start_palety }}</button>
-                        <button type="button" onclick="ustawCzas('koniec')" style="background: #6c757d; margin-top:0; padding: 8px 15px; font-size: 13px;">⏹️ {{ t.koniec_palety }}</button>
-                    </div>
+                <div style="background: #e8f4fd; padding: 12px; border-radius: 6px; margin-top: 12px;">
+                    <label style="font-weight:normal;display:flex;align-items:center;gap:8px;"><input type="checkbox" name="potwierdzenie_kontroli" required style="width:auto;margin:0;"><span>{{ t.bhp_1 }}</span></label>
+                    <label style="font-weight:normal;display:flex;align-items:center;gap:8px;margin-top:6px;"><input type="checkbox" name="potwierdzenie_oczyszczenia" required style="width:auto;margin:0;"><span>{{ t.bhp_2 }}</span></label>
                 </div>
                 <div class="row" style="margin-top: 10px;">
                     <div><label>{{ t.czas_start_lbl }}</label><input type="time" id="czasStart" name="czas_start" onchange="zapiszSzkic()" required></div>
                     <div><label>{{ t.czas_koniec_lbl }}</label><input type="time" id="czasKoniec" name="czas_koniec" onchange="zapiszSzkic()" required></div>
                 </div>
-                <script>
-                    function ustawCzas(typ) {
-                        const now = new Date();
-                        const czasStr = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-                        if (typ === 'start') document.getElementById('czasStart').value = czasStr;
-                        else document.getElementById('czasKoniec').value = czasStr;
-                        zapiszSzkic();
-                    }
-                </script>
                 <button type="submit">{{ t.dodaj_btn }}</button>
             </form>
-
-            <hr style="margin: 25px 0;">
-            {% if role == 'admin' %}
-                <h3>📊 {{ t.wybierz_dzien_hist }}</h3>
-                <form method="GET" action="/" style="display: flex; gap: 10px; align-items: flex-end; margin-bottom: 15px;">
-                    <input type="hidden" name="linia" value="{{ linia }}">
-                    <div style="flex: 1;"><label>{{ t.data_raportu_hist }}</label><input type="date" name="wybrana_data" value="{{ wybrana_data }}" onchange="this.form.submit()"></div>
-                </form>
-            {% endif %}
-
+            <hr style="margin: 20px 0;">
             <h3>📊 {{ t.realizacja_biez }} {{ t.linia_prefix }} {{ linia }} ({{ wybrana_data }})</h3>
             <table>
-                <tr><th>{{ t.tabela_nr }}</th><th>{{ t.kol_kod }}</th><th>{{ t.kol_nazwa }}</th><th>{{ t.tabela_ilosc }}</th><th>{{ t.tabela_czas }}</th><th>{{ t.tabela_bhp }}</th><th>{{ t.tabela_szczegoly }}</th><th>{{ t.kol_akcja }}</th></tr>
+                <tr><th>#</th><th>{{ t.kol_kod }}</th><th>{{ t.kol_nazwa }}</th><th>{{ t.tabela_ilosc }}</th><th>{{ t.tabela_czas }}</th><th>{{ t.tabela_szczegoly }}</th><th>{{ t.kol_akcja }}</th></tr>
                 {% for wpis in wpisy_dla_linii %}
-                <tr>
-                    <td>{{ loop.index }}</td><td>{{ wpis.kod }}</td><td>{{ wpis.nazwa }}</td><td><b>{{ wpis.ilosc }}</b> szt.</td>
-                    <td>{{ wpis.czas_start }} - {{ wpis.czas_koniec }}</td><td>✅ BHP</td>
-                    <td>{{ wpis.data_przyd }} | {{ wpis.partia_prod }} | {{ wpis.operator }}</td>
-                    <td><a href="/usun/{{ wpis.id }}?data={{ wybrana_data }}" style="color: red; text-decoration: none;">{{ t.usun }}</a></td>
-                </tr>
+                <tr><td>{{ loop.index }}</td><td>{{ wpis.kod }}</td><td>{{ wpis.nazwa }}</td><td><b>{{ wpis.ilosc }}</b></td><td>{{ wpis.czas_start }} - {{ wpis.czas_koniec }}</td><td>{{ wpis.data_przyd }} | {{ wpis.partia_prod }}</td><td><a href="/usun/{{ wpis.id }}?data={{ wybrana_data }}" style="color:red;">{{ t.usun }}</a></td></tr>
                 {% else %}
-                <tr><td colspan="8" style="text-align: center; color: #777;">{{ t.brak_wpisow }}</td></tr>
+                <tr><td colspan="7" style="text-align:center;color:#777;">{{ t.brak_wpisow }}</td></tr>
                 {% endfor %}
             </table>
             <div class="summary-box">{{ t.lacznie }} {{ suma_sztuk }} szt.</div>
@@ -3643,6 +3117,8 @@ def set_lang(lang_code):
         return redirect(referer)
     if session.get('modul') == 'produkcja':
         return redirect(url_for('produkcja_view'))
+    if session.get('modul') == 'kompletacja':
+        return redirect(url_for('kompletacja_view'))
     return redirect(url_for('index'))
 
 @app.route('/login', methods=['GET', 'POST'])
@@ -3658,7 +3134,12 @@ def login():
             return render_template_string(LOGIN_TEMPLATE, t=t, lang=lang, wybrany_modul=modul, error="Nieprawidłowy login lub hasło!")
         dostep_lista = json.loads(user_db.dostep)
         if not czy_ma_dostep_do_modulu(dostep_lista, user_db.rola, modul):
-            nazwa_m = t["mod_produkcja_nazwa"] if modul == "produkcja" else t["mod_koncowki_nazwa"]
+            if modul == "produkcja":
+                nazwa_m = t["mod_produkcja_nazwa"]
+            elif modul == "kompletacja":
+                nazwa_m = t["mod_kompletacja_nazwa"]
+            else:
+                nazwa_m = t["mod_koncowki_nazwa"]
             return render_template_string(LOGIN_TEMPLATE, t=t, lang=lang, wybrany_modul=modul, error=f"{t['brak_dostepu']} ({nazwa_m})")
         zachowany_lang = session.get('lang', lang)
         session.clear()
@@ -3668,14 +3149,18 @@ def login():
         session['pelna_nazwa'] = user_db.pelna_nazwa
         session['dostep'] = dostep_lista
         session['modul'] = modul
-        return redirect(url_for('produkcja_view' if modul == 'produkcja' else 'index'))
+        if modul == 'produkcja':
+            return redirect(url_for('produkcja_view'))
+        if modul == 'kompletacja':
+            return redirect(url_for('kompletacja_view'))
+        return redirect(url_for('index'))
     return render_template_string(LOGIN_TEMPLATE, t=t, lang=lang, wybrany_modul=wybrany_modul, error=None)
 
 @app.route('/przelacz-modul/<modul>')
 def przelacz_modul(modul):
     if 'user' not in session:
         return redirect(url_for('login'))
-    if modul not in ['koncowki', 'produkcja']:
+    if modul not in ['koncowki', 'produkcja', 'kompletacja']:
         return redirect(url_for('index'))
     dostep_lista = session.get('dostep', [])
     rola = session.get('rola')
@@ -3684,6 +3169,8 @@ def przelacz_modul(modul):
     session['modul'] = modul
     if modul == 'produkcja':
         return redirect(url_for('produkcja_view'))
+    if modul == 'kompletacja':
+        return redirect(url_for('kompletacja_view'))
     target_linia = request.args.get('linia')
     if target_linia:
         session['aktywna_linia'] = target_linia
@@ -3696,6 +3183,360 @@ def logout():
     session.clear()
     session['lang'] = zachowany_lang
     return redirect(url_for('login'))
+
+# --- TRASY MODUŁU KOMPLETACJI (ZLECENIA, STOŁY 1-3, HISTORIA, EKSPORT XLSX) ---
+
+@app.route('/kompletacja')
+def kompletacja_view():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    dostep_lista = session.get('dostep', [])
+    rola = session.get('rola')
+    if not czy_ma_dostep_do_modulu(dostep_lista, rola, 'kompletacja'):
+        return "Brak uprawnień do Modułu Kompletacji!", 403
+    t, lang = get_lang_dict()
+    session['modul'] = 'kompletacja'
+    dzis = teraz_pl().strftime('%Y-%m-%d')
+    wybrana_data = (request.args.get('data') or dzis).strip()
+    zakladka = (request.args.get('zakladka') or 'stoly').strip()
+    wypr_zmiana = session.get('wybrana_zmiana_komp') or session.get('wybrana_zmiana')
+
+    flash_ok = session.pop('komp_ok', None)
+    flash_err = session.pop('komp_err', None)
+
+    zamowienia_lista = KompletacjaZamowienieModel.query.filter_by(data_zlecenia=wybrana_data).order_by(
+        KompletacjaZamowienieModel.indeks_w.asc(),
+        KompletacjaZamowienieModel.klient.asc(),
+        KompletacjaZamowienieModel.id.asc()
+    ).all()
+
+    historia_lista = KompletacjaHistoriaModel.query.filter_by(data_kompletacji=wybrana_data).order_by(
+        KompletacjaHistoriaModel.id.desc()
+    ).all()
+
+    katalog_w = KompletacjaKatalogWModel.query.order_by(KompletacjaKatalogWModel.indeks_w.asc()).all()
+
+    suma_zamowiona = sum(int(z.ilosc_w or 0) for z in zamowienia_lista)
+    suma_spakowana = sum(int(z.ilosc_spakowana or 0) for z in zamowienia_lista)
+    procent_kompletacji = round((suma_spakowana / suma_zamowiona) * 100) if suma_zamowiona > 0 else 0
+
+    zlecenia_na_stolach = {'1': [], '2': [], '3': []}
+    unikalne_w_map = {}
+    for z in zamowienia_lista:
+        if z.stol_nr in zlecenia_na_stolach:
+            zlecenia_na_stolach[z.stol_nr].append(z)
+        if z.indeks_w not in unikalne_w_map:
+            unikalne_w_map[z.indeks_w] = {
+                "indeks_w": z.indeks_w,
+                "nazwa_w": z.nazwa_w,
+                "nieprzypisane_szt": 0
+            }
+        if not z.stol_nr and z.status != 'ZAKONCZONE':
+            unikalne_w_map[z.indeks_w]["nieprzypisane_szt"] += int(z.ilosc_w or 0)
+
+    unikalne_w_dzis = sorted(unikalne_w_map.values(), key=lambda x: klucz_sortowania_kodu(x["indeks_w"]))
+
+    # Podpowiedzi numerów partii i dat z magazynu luzów na podstawie powiązania W -> indeks_luzu
+    w_to_luz = {}
+    for kw in katalog_w:
+        if kw.indeks_luzu:
+            w_to_luz[kw.indeks_w] = kw.indeks_luzu.strip()
+    for art in ArtykulModel.query.all():
+        if art.indeks_wg and art.indeks_luzu and art.indeks_wg.strip() not in w_to_luz:
+            w_to_luz[art.indeks_wg.strip()] = art.indeks_luzu.strip()
+
+    stany_luzow_all = LuzStanModel.query.order_by(LuzStanModel.data_przyjecia.asc(), LuzStanModel.id.desc()).all()
+    luz_to_partie = {}
+    for st in stany_luzow_all:
+        idx_l = (st.indeks_luzu or "").strip()
+        if idx_l:
+            luz_to_partie.setdefault(idx_l, []).append({
+                "partia": st.partia,
+                "data_przyjecia": st.data_przyjecia,
+                "ilosc": int(st.ilosc or 0)
+            })
+
+    podpowiedzi_partii_w = {}
+    for z in zamowienia_lista:
+        idx_l = w_to_luz.get(z.indeks_w, "")
+        if idx_l and idx_l in luz_to_partie:
+            podpowiedzi_partii_w[z.indeks_w] = luz_to_partie[idx_l]
+
+    return render_template_string(
+        KOMPLETACJA_TEMPLATE,
+        t=t, lang=lang, pelna_nazwa=session.get('pelna_nazwa'), role=rola,
+        wypr_zmiana=wypr_zmiana, wybrana_data=wybrana_data, zakladka=zakladka,
+        zamowienia_lista=zamowienia_lista, historia_lista=historia_lista,
+        katalog_w=katalog_w, suma_zamowiona=suma_zamowiona,
+        suma_spakowana=suma_spakowana, procent_kompletacji=procent_kompletacji,
+        zlecenia_na_stolach=zlecenia_na_stolach, unikalne_w_dzis=unikalne_w_dzis,
+        podpowiedzi_partii_w=podpowiedzi_partii_w,
+        can_access_koncowki=czy_ma_dostep_do_modulu(dostep_lista, rola, 'koncowki'),
+        can_access_produkcja=czy_ma_dostep_do_modulu(dostep_lista, rola, 'produkcja'),
+        flash_ok=flash_ok, flash_err=flash_err
+    )
+
+@app.route('/kompletacja/import-zamowien', methods=['POST'])
+def kompletacja_import_zamowien():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_zlecenia = (request.form.get('data_zlecenia') or teraz_pl().strftime('%Y-%m-%d')).strip()
+    surowe = request.form.get('surowe_zlecenia') or ''
+    now_iso = teraz_pl().isoformat()
+    user_login = session.get('user') or '-'
+
+    polaczone_wiersze = 0
+    nowe_w_katalogu = 0
+
+    for line in surowe.splitlines():
+        if not line.strip():
+            continue
+        cols = [c.strip() for c in line.split('\t')]
+        if len(cols) < 4:
+            continue
+        # Obsługa formatu: Nr zlecenia | Klient | Oddział klienta | ID wyrobu (W) | Nazwa W | Ilość W | j.m. | Data minimalna
+        nr_zlecenia = cols[0] if len(cols) > 0 else ""
+        klient = cols[1] if len(cols) > 1 else ""
+        oddzial_klienta = cols[2] if len(cols) > 2 else ""
+        indeks_w = cols[3] if len(cols) > 3 else ""
+        nazwa_w = cols[4] if len(cols) > 4 else ""
+        ilosc_raw = cols[5] if len(cols) > 5 else "0"
+        jm = cols[6] if len(cols) > 6 and cols[6] else "szt."
+        data_min = _normalizuj_date_str(cols[7]) if len(cols) > 7 else ""
+
+        if not indeks_w or indeks_w.lower() in ['id wyrobu', 'id wyrobu (w)', 'indeks w']:
+            continue
+
+        try:
+            ilosc_val = int(float(ilosc_raw.replace(' ', '').replace(',', '.')))
+        except ValueError:
+            continue
+        if ilosc_val <= 0:
+            continue
+
+        # Automatyczne dopisywanie nowych W do katalogu
+        kat_w = KompletacjaKatalogWModel.query.get(indeks_w)
+        if not kat_w:
+            art_pow = ArtykulModel.query.filter_by(indeks_wg=indeks_w).first()
+            kat_w = KompletacjaKatalogWModel(
+                indeks_w=indeks_w,
+                nazwa_w=nazwa_w or (art_pow.nazwa_wg if art_pow else indeks_w),
+                jm=jm,
+                indeks_luzu=(art_pow.indeks_luzu if art_pow else "") or "",
+                updated_at=now_iso
+            )
+            db.session.add(kat_w)
+            nowe_w_katalogu += 1
+        else:
+            if not nazwa_w:
+                nazwa_w = kat_w.nazwa_w
+
+        # Automatyczne łączenie powtórzonych wierszy tego samego W w obrębie zlecenia / oddziału / daty minimalnej
+        istniejace = KompletacjaZamowienieModel.query.filter_by(
+            data_zlecenia=data_zlecenia,
+            nr_zlecenia=nr_zlecenia,
+            klient=klient,
+            oddzial_klienta=oddzial_klienta,
+            indeks_w=indeks_w,
+            data_minimalna=data_min
+        ).first()
+
+        if istniejace:
+            istniejace.ilosc_w = int(istniejace.ilosc_w or 0) + ilosc_val
+            if nazwa_w:
+                istniejace.nazwa_w = nazwa_w
+            if istniejace.status == 'ZAKONCZONE' and istniejace.ilosc_spakowana < istniejace.ilosc_w:
+                istniejace.status = 'PRZYPISANE' if istniejace.stol_nr else 'NOWE'
+        else:
+            db.session.add(KompletacjaZamowienieModel(
+                data_zlecenia=data_zlecenia,
+                nr_zlecenia=nr_zlecenia,
+                klient=klient,
+                oddzial_klienta=oddzial_klienta,
+                indeks_w=indeks_w,
+                nazwa_w=nazwa_w or indeks_w,
+                ilosc_w=ilosc_val,
+                jm=jm,
+                data_minimalna=data_min,
+                stol_nr="",
+                ilosc_spakowana=0,
+                status="NOWE",
+                created_by=user_login,
+                created_at=now_iso
+            ))
+        polaczone_wiersze += 1
+
+    db.session.commit()
+    session['komp_ok'] = f"Przetworzono {polaczone_wiersze} pozycji zleceń (dopiszono do katalogu W: {nowe_w_katalogu})."
+    return redirect(url_for('kompletacja_view', zakladka='zamowienia', data=data_zlecenia))
+
+@app.route('/kompletacja/zapisz-katalog-w', methods=['POST'])
+def kompletacja_zapisz_katalog_w():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    indeks_w = (request.form.get('indeks_w') or '').strip()
+    nazwa_w = (request.form.get('nazwa_w') or '').strip()
+    jm = (request.form.get('jm') or 'szt.').strip()
+    indeks_luzu = (request.form.get('indeks_luzu') or '').strip()
+    if indeks_w and nazwa_w:
+        kat = KompletacjaKatalogWModel.query.get(indeks_w)
+        if not kat:
+            kat = KompletacjaKatalogWModel(indeks_w=indeks_w)
+            db.session.add(kat)
+        kat.nazwa_w = nazwa_w
+        kat.jm = jm
+        kat.indeks_luzu = indeks_luzu
+        kat.updated_at = teraz_pl().isoformat()
+        db.session.commit()
+        session['komp_ok'] = f"Zapisano wyrób {indeks_w} w katalogu W."
+    return redirect(url_for('kompletacja_view', zakladka='katalog'))
+
+@app.route('/kompletacja/przypisz-grupowo', methods=['POST'])
+def kompletacja_przypisz_grupowo():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_zlecenia = (request.form.get('data_zlecenia') or teraz_pl().strftime('%Y-%m-%d')).strip()
+    stol_nr = (request.form.get('stol_nr') or '').strip()
+    indeks_w_grup = (request.form.get('indeks_w_grupowy') or '').strip()
+    powrot_zakladka = (request.form.get('powrot_zakladka') or 'zamowienia').strip()
+    zam_ids = request.form.getlist('zam_ids')
+
+    if stol_nr not in ['', '1', '2', '3']:
+        stol_nr = ''
+
+    zmieniono = 0
+    if indeks_w_grup:
+        rows = KompletacjaZamowienieModel.query.filter_by(data_zlecenia=data_zlecenia, indeks_w=indeks_w_grup).all()
+        for r in rows:
+            if r.status != 'ZAKONCZONE':
+                r.stol_nr = stol_nr
+                r.status = 'PRZYPISANE' if stol_nr else 'NOWE'
+                zmieniono += 1
+    elif zam_ids:
+        for zid in zam_ids:
+            try:
+                r = KompletacjaZamowienieModel.query.get(int(zid))
+                if r and r.status != 'ZAKONCZONE':
+                    r.stol_nr = stol_nr
+                    r.status = 'PRZYPISANE' if stol_nr else 'NOWE'
+                    zmieniono += 1
+            except ValueError:
+                pass
+
+    db.session.commit()
+    if zmieniono > 0:
+        cel = f"Stół {stol_nr}" if stol_nr else "listę nieprzypisanych"
+        session['komp_ok'] = f"Przypisano {zmieniono} pozycji na {cel}."
+    else:
+        session['komp_err'] = "Nie wybrano żadnych aktywnych pozycji do przypisania."
+    return redirect(url_for('kompletacja_view', zakladka=powrot_zakladka, data=data_zlecenia))
+
+@app.route('/kompletacja/zmien-stol', methods=['POST'])
+def kompletacja_zmien_stol():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_zlecenia = (request.form.get('data_zlecenia') or teraz_pl().strftime('%Y-%m-%d')).strip()
+    zam_id = int(request.form.get('zamowienie_id') or 0)
+    nowy_stol = (request.form.get('nowy_stol') or '').strip()
+    z = KompletacjaZamowienieModel.query.get(zam_id)
+    if z and nowy_stol in ['', '1', '2', '3']:
+        z.stol_nr = nowy_stol
+        if z.status != 'ZAKONCZONE':
+            z.status = 'PRZYPISANE' if nowy_stol else 'NOWE'
+        db.session.commit()
+    return redirect(url_for('kompletacja_view', zakladka='stoly', data=data_zlecenia))
+
+@app.route('/kompletacja/zatwierdz-pozycje', methods=['POST'])
+def kompletacja_zatwierdz_pozycje():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    now_dt = teraz_pl()
+    data_komp = (request.form.get('data_kompletacji') or now_dt.strftime('%Y-%m-%d')).strip()
+    zam_id = int(request.form.get('zamowienie_id') or 0)
+    stol_nr = (request.form.get('stol_nr') or '1').strip()
+    data_przyd_spak = (request.form.get('data_przydatnosci_spakowana') or '').strip()
+    numer_partii = (request.form.get('numer_partii') or '').strip()
+    paleta_mix = (request.form.get('paleta_mix') or '').strip()
+    uwagi = (request.form.get('uwagi') or '').strip()
+    try:
+        ilosc_spak = int(request.form.get('ilosc_spakowana') or 0)
+    except ValueError:
+        ilosc_spak = 0
+
+    z = KompletacjaZamowienieModel.query.get(zam_id)
+    if not z or ilosc_spak <= 0:
+        session['komp_err'] = "Nieprawidłowa pozycja lub ilość spakowana."
+        return redirect(url_for('kompletacja_view', zakladka='stoly', data=data_komp))
+
+    zmiana_akt = session.get('wybrana_zmiana_komp') or session.get('wybrana_zmiana') or '1'
+    operator_nazwa = session.get('pelna_nazwa') or session.get('user') or '-'
+
+    db.session.add(KompletacjaHistoriaModel(
+        zamowienie_id=z.id,
+        data_kompletacji=data_komp,
+        godzina=now_dt.strftime('%H:%M'),
+        zmiana=zmiana_akt,
+        stol_nr=stol_nr,
+        nr_zlecenia=z.nr_zlecenia,
+        klient=z.klient,
+        oddzial_klienta=z.oddzial_klienta,
+        indeks_w=z.indeks_w,
+        nazwa_w=z.nazwa_w,
+        ilosc_zamowiona=int(z.ilosc_w or 0),
+        ilosc_spakowana=ilosc_spak,
+        jm=z.jm,
+        data_minimalna=z.data_minimalna,
+        data_przydatnosci_spakowana=data_przyd_spak,
+        numer_partii=numer_partii,
+        paleta_mix=paleta_mix,
+        operator=operator_nazwa,
+        uwagi=uwagi
+    ))
+
+    z.ilosc_spakowana = int(z.ilosc_spakowana or 0) + ilosc_spak
+    if z.ilosc_spakowana >= int(z.ilosc_w or 0):
+        z.status = 'ZAKONCZONE'
+    db.session.commit()
+
+    ostrzezenie = ""
+    if z.data_minimalna and data_przyd_spak and data_przyd_spak < z.data_minimalna:
+        ostrzezenie = f" (UWAGA: data {data_przyd_spak} < min. {z.data_minimalna}!)"
+    session['komp_ok'] = f"Zatwierdzono {ilosc_spak} {z.jm} wyrobu {z.indeks_w} na Stole {stol_nr}.{ostrzezenie}"
+    return redirect(url_for('kompletacja_view', zakladka='stoly', data=data_komp))
+
+@app.route('/kompletacja/usun-zamowienie/<int:zam_id>')
+def kompletacja_usun_zamowienie(zam_id):
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_z = (request.args.get('data') or teraz_pl().strftime('%Y-%m-%d')).strip()
+    z = KompletacjaZamowienieModel.query.get(zam_id)
+    if z:
+        db.session.delete(z)
+        db.session.commit()
+    return redirect(url_for('kompletacja_view', zakladka='zamowienia', data=data_z))
+
+@app.route('/kompletacja/usun-historie/<int:hist_id>')
+def kompletacja_usun_historie(hist_id):
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_k = (request.args.get('data') or teraz_pl().strftime('%Y-%m-%d')).strip()
+    h = KompletacjaHistoriaModel.query.get(hist_id)
+    if h:
+        if h.zamowienie_id:
+            z = KompletacjaZamowienieModel.query.get(h.zamowienie_id)
+            if z:
+                z.ilosc_spakowana = max(0, int(z.ilosc_spakowana or 0) - int(h.ilosc_spakowana or 0))
+                z.status = 'PRZYPISANE' if z.stol_nr else 'NOWE'
+        db.session.delete(h)
+        db.session.commit()
+    return redirect(url_for('kompletacja_view', zakladka='stoly', data=data_k))
+
+@app.route('/kompletacja/eksport-excel')
+def kompletacja_eksport_excel():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    wybrana_data = (request.args.get('data') or teraz_pl().strftime('%Y-%m-%d')).strip()
+    return redirect(url_for('generate', data=wybrana_data, typ_raportu='kompletacja_historia'))
 
 @app.route('/produkcja')
 def produkcja_view():
@@ -3734,7 +3575,9 @@ def produkcja_view():
     }
     return render_template_string(
         PRODUKCJA_MODULE_TEMPLATE, t=t, lang=lang, pelna_nazwa=session.get('pelna_nazwa'),
-        role=rola, dostep=dostep_lista, can_access_koncowki=czy_ma_dostep_do_modulu(dostep_lista, rola, 'koncowki'),
+        role=rola, dostep=dostep_lista,
+        can_access_koncowki=czy_ma_dostep_do_modulu(dostep_lista, rola, 'koncowki'),
+        can_access_kompletacja=czy_ma_dostep_do_modulu(dostep_lista, rola, 'kompletacja'),
         wypr_zmiana_prod=wypr_zmiana_prod, employees_json=json.dumps(employees_dict),
         initial_snapshot_json=json.dumps(snapshot), plan_dzis_lista=plan_dzis_lista,
         plan_dzis_lista_json=json.dumps(plan_dzis_lista), plan_data_dzis=dzis,
@@ -4017,18 +3860,24 @@ def index():
         return redirect(url_for('login'))
     dostep = session.get('dostep', [])
     role = session.get('rola')
-    if not czy_ma_dostep_do_modulu(dostep, role, 'koncowki') and czy_ma_dostep_do_modulu(dostep, role, 'produkcja'):
-        return redirect(url_for('produkcja_view'))
+    if not czy_ma_dostep_do_modulu(dostep, role, 'koncowki'):
+        if czy_ma_dostep_do_modulu(dostep, role, 'produkcja'):
+            return redirect(url_for('produkcja_view'))
+        if czy_ma_dostep_do_modulu(dostep, role, 'kompletacja'):
+            return redirect(url_for('kompletacja_view'))
     session['modul'] = 'koncowki'
     t, lang = get_lang_dict()
     user = session.get('user')
     pelna_nazwa = session.get('pelna_nazwa')
     wypr_zmiana = session.get('wybrana_zmiana')
     can_access_produkcja = czy_ma_dostep_do_modulu(dostep, role, 'produkcja')
+    can_access_kompletacja = czy_ma_dostep_do_modulu(dostep, role, 'kompletacja')
     if not wypr_zmiana:
         return render_template_string(
             KONCOWKI_TEMPLATE, t=t, lang=lang, wypr_zmiana=None, user=user, role=role,
-            pelna_nazwa=pelna_nazwa, dostep=dostep, can_access_produkcja=can_access_produkcja,
+            pelna_nazwa=pelna_nazwa, dostep=dostep,
+            can_access_produkcja=can_access_produkcja,
+            can_access_kompletacja=can_access_kompletacja,
             produkty_json="{}", posortowane_kody=[], plan_json="{}", plan_wybrany_podglad={},
             plan_meta_wybrany={}, plan_mhd_daty={}, wykonane_dla_wybranej_daty_planu={},
             wykonane_plan_z1={}, wykonane_plan_z2={}, wykonane_prog_z1={}, wykonane_prog_z2={},
@@ -4167,7 +4016,9 @@ def index():
         procent_calkowity_prog=procent_calkowity_prog, wpisy_dla_linii=wpisy_dla_linii,
         suma_sztuk=suma_sztuk, statystyki_wydajnosci_lista=statystyki_wydajnosci_lista,
         user=user, role=role, pelna_nazwa=pelna_nazwa, dostep=dostep,
-        can_access_produkcja=can_access_produkcja, uzytkownicy_baza=uzytkownicy_baza_dict, error_msg=error_msg
+        can_access_produkcja=can_access_produkcja,
+        can_access_kompletacja=can_access_kompletacja,
+        uzytkownicy_baza=uzytkownicy_baza_dict, error_msg=error_msg
     )
 
 @app.route('/zapisz-partie-opakowania', methods=['POST'])
@@ -4226,6 +4077,9 @@ def wybierz_zmiane():
     if session.get('modul') == 'produkcja':
         session['wybrana_zmiana_prod'] = zm
         return redirect(url_for('produkcja_view'))
+    if session.get('modul') == 'kompletacja':
+        session['wybrana_zmiana_komp'] = zm
+        return redirect(url_for('kompletacja_view'))
     session['wybrana_zmiana'] = zm
     return redirect(url_for('index'))
 
@@ -4235,6 +4089,9 @@ def reset_zmiana():
         zakoncz_wszystkie_linie_i_pracownikow(now_dt=teraz_pl(), login_uzytkownika=session.get('user') or '-')
         session.pop('wybrana_zmiana_prod', None)
         return redirect(url_for('produkcja_view'))
+    if session.get('modul') == 'kompletacja':
+        session.pop('wybrana_zmiana_komp', None)
+        return redirect(url_for('kompletacja_view'))
     session.pop('wybrana_zmiana', None)
     return redirect(url_for('index'))
 
@@ -4319,6 +4176,18 @@ def dodaj_artykul():
                 okub=okub, oban_okan=oban_okan, ofol_1=ofol_1, ofol_2=ofol_2,
                 mhd_max=mhd_val, partia_gora_zrodlo=partia_gora_zrodlo, partia_dol_zrodlo=partia_dol_zrodlo
             ))
+        if indeks_wg:
+            kat_w = KompletacjaKatalogWModel.query.get(indeks_wg)
+            if not kat_w:
+                db.session.add(KompletacjaKatalogWModel(
+                    indeks_w=indeks_wg, nazwa_w=nazwa_wg or nazwa, jm="szt.",
+                    indeks_luzu=indeks_luzu, updated_at=teraz_pl().isoformat()
+                ))
+            else:
+                if nazwa_wg or nazwa:
+                    kat_w.nazwa_w = nazwa_wg or nazwa
+                if indeks_luzu:
+                    kat_w.indeks_luzu = indeks_luzu
         db.session.commit()
     return redirect(url_for('index', linia='db_art'))
 
@@ -4515,7 +4384,44 @@ def generate():
     fill_header = PatternFill(start_color="1F497D", end_color="1F497D", fill_type="solid")
     thin_border = Border(left=Side(style='thin', color='D9D9D9'), right=Side(style='thin', color='D9D9D9'), top=Side(style='thin', color='D9D9D9'), bottom=Side(style='thin', color='D9D9D9'))
 
-    if typ_raportu == 'postep_realizacja':
+    if typ_raportu == 'kompletacja_historia':
+        ws_k = wb.active
+        ws_k.title = "Historia Kompletacji"
+        ws_k.views.sheetView[0].showGridLines = True
+        ws_k['A1'] = f"RAPORT HISTORII KOMPLETACJI (STOŁY 1–3 / PALETY MIX) - {wybrana_data}"
+        ws_k['A1'].font = font_title
+        ws_k.row_dimensions[3].height = 26
+        headers_k = [
+            "Data", "Godz.", "Zmiana", "Stół", "Nr zlecenia", "Klient", "Oddział klienta",
+            "ID wyrobu (W)", "Nazwa W", "Zamówiono", "Spakowano", "j.m.",
+            "Data minimalna", "Data spakowana", "Nr partii", "Paleta MIX", "Operator", "Uwagi"
+        ]
+        for c_idx, h_text in enumerate(headers_k, start=1):
+            c = ws_k.cell(row=3, column=c_idx, value=h_text)
+            c.font, c.fill, c.alignment, c.border = font_header, fill_header, Alignment(horizontal="center", vertical="center", wrap_text=True), thin_border
+
+        hist_rows = KompletacjaHistoriaModel.query.filter_by(data_kompletacji=wybrana_data).order_by(KompletacjaHistoriaModel.id.asc()).all()
+        rk = 4
+        for h in hist_rows:
+            vals = [
+                h.data_kompletacji, h.godzina, f"Zmiana {h.zmiana}", f"Stół {h.stol_nr}",
+                h.nr_zlecenia, h.klient, h.oddzial_klienta, h.indeks_w, h.nazwa_w,
+                int(h.ilosc_zamowiona or 0), int(h.ilosc_spakowana or 0), h.jm,
+                h.data_minimalna, h.data_przydatnosci_spakowana, h.numer_partii,
+                h.paleta_mix, h.operator, h.uwagi
+            ]
+            for c_idx, val in enumerate(vals, start=1):
+                cell = ws_k.cell(row=rk, column=c_idx, value=val)
+                cell.font = font_bold if c_idx in [4, 8, 11, 15, 16] else font_normal
+                cell.border = thin_border
+                cell.alignment = Alignment(horizontal="left" if c_idx in [6, 7, 9, 18] else "center", vertical="center")
+            rk += 1
+
+        for col in ws_k.columns:
+            ws_k.column_dimensions[openpyxl.utils.get_column_letter(col[0].column)].width = max(max(len(str(cell.value or '')) for cell in col) + 4, 14)
+        download_name = f"Raport_Kompletacja_Historia_{wybrana_data}.xlsx"
+
+    elif typ_raportu == 'postep_realizacja':
         ws_p = wb.active
         ws_p.title = "Postęp Realizacji"
         ws_p.views.sheetView[0].showGridLines = True
@@ -4669,55 +4575,36 @@ def generate():
                 cell.font, cell.border, cell.alignment = font_normal, thin_border, Alignment(horizontal="center", vertical="center")
             rm += 1
 
-        # --- ARKUSZ 2: CZASY PRACOWNIKÓW (ZDARZENIA + SUMA NA PRACOWNIKA + ŁĄCZNA SUMA NA ZMIANY Z BOKU) ---
         ws_emp = wb.create_sheet(title="Czasy Pracowników")
         ws_emp.views.sheetView[0].showGridLines = True
         ws_emp['A1'] = f"CZASY PRACY PRACOWNIKÓW NA LINIACH - {wybrana_data}"
         ws_emp['A1'].font = font_title
-
         ws_emp.row_dimensions[3].height = 24
         for c_idx, h_text in enumerate(["ID Pracownika", "Pracownik", "Stanowisko", "Linia", "Zmiana", "Rozpoczęcie", "Zakończenie", "Czas (HH:MM:SS)", "Czas (rbh)"], start=1):
             c = ws_emp.cell(row=3, column=c_idx, value=h_text)
             c.font, c.fill, c.alignment, c.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
-
         ws_emp['K2'] = "SUMA CZASU PRACY KAŻDEGO PRACOWNIKA"
         ws_emp['K2'].font = Font(name="Calibri", size=11, bold=True, color="1F497D")
         for idx_p, h_p_text in enumerate(["ID Pracownika", "Pracownik", "Stanowisko", "Zmiana 1 (HH:MM:SS)", "Zmiana 2 (HH:MM:SS)", "Łącznie (HH:MM:SS) / rbh"], start=11):
             cp = ws_emp.cell(row=3, column=idx_p, value=h_p_text)
             cp.font, cp.fill, cp.alignment, cp.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
-
         ws_emp['R2'] = "ŁĄCZNA SUMA CZASU PRACOWNIKÓW WG ZMIAN"
         ws_emp['R2'].font = Font(name="Calibri", size=11, bold=True, color="1F497D")
         for idx_z, h_z_text in enumerate(["Zmiana", "Łączny czas (HH:MM:SS)", "Łączny czas (rbh)"], start=18):
             cz = ws_emp.cell(row=3, column=idx_z, value=h_z_text)
             cz.font, cz.fill, cz.alignment, cz.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
 
-        emp_totals = {}
-        shift_totals_sec = {"1": 0, "2": 0}
-
+        emp_totals, shift_totals_sec = {}, {"1": 0, "2": 0}
         re_row = 4
         for s in sesje_hist:
             dur_s = int(s.duration_sec or 0)
             zm_s = s.zmiana or '1'
-            if zm_s not in shift_totals_sec:
-                shift_totals_sec[zm_s] = 0
-            shift_totals_sec[zm_s] += dur_s
-
+            shift_totals_sec[zm_s] = shift_totals_sec.get(zm_s, 0) + dur_s
             if s.emp_id not in emp_totals:
-                emp_totals[s.emp_id] = {
-                    "emp_id": s.emp_id,
-                    "emp_name": s.emp_name,
-                    "stanowisko": prac_meta.get(s.emp_id) or "-",
-                    "z1_sec": 0,
-                    "z2_sec": 0,
-                    "total_sec": 0
-                }
-            if zm_s == '1':
-                emp_totals[s.emp_id]["z1_sec"] += dur_s
-            elif zm_s == '2':
-                emp_totals[s.emp_id]["z2_sec"] += dur_s
+                emp_totals[s.emp_id] = {"emp_id": s.emp_id, "emp_name": s.emp_name, "stanowisko": prac_meta.get(s.emp_id) or "-", "z1_sec": 0, "z2_sec": 0, "total_sec": 0}
+            if zm_s == '1': emp_totals[s.emp_id]["z1_sec"] += dur_s
+            elif zm_s == '2': emp_totals[s.emp_id]["z2_sec"] += dur_s
             emp_totals[s.emp_id]["total_sec"] += dur_s
-
             for c_idx, val in enumerate([s.emp_id, s.emp_name, prac_meta.get(s.emp_id) or "-", f"Linia {s.line_id}", f"Zmiana {zm_s}", s.start_time_iso, s.end_time_iso, format_sec_hhmmss(dur_s), round(dur_s / 3600.0, 2)], start=1):
                 cell = ws_emp.cell(row=re_row, column=c_idx, value=val)
                 cell.font, cell.border, cell.alignment = font_normal, thin_border, Alignment(horizontal="center", vertical="center")
@@ -4727,15 +4614,7 @@ def generate():
         for emp_k in sorted(emp_totals.keys()):
             et = emp_totals[emp_k]
             tot_rbh = round(et["total_sec"] / 3600.0, 2)
-            row_vals = [
-                et["emp_id"],
-                et["emp_name"],
-                et["stanowisko"],
-                format_sec_hhmmss(et["z1_sec"]),
-                format_sec_hhmmss(et["z2_sec"]),
-                f"{format_sec_hhmmss(et['total_sec'])} ({tot_rbh} rbh)"
-            ]
-            for offset_p, val_p in enumerate(row_vals):
+            for offset_p, val_p in enumerate([et["emp_id"], et["emp_name"], et["stanowisko"], format_sec_hhmmss(et["z1_sec"]), format_sec_hhmmss(et["z2_sec"]), f"{format_sec_hhmmss(et['total_sec'])} ({tot_rbh} rbh)"]):
                 cell_p = ws_emp.cell(row=rp_row, column=11 + offset_p, value=val_p)
                 cell_p.font, cell_p.border, cell_p.alignment = font_bold if offset_p in [0, 5] else font_normal, thin_border, Alignment(horizontal="center", vertical="center")
             rp_row += 1
@@ -4743,15 +4622,12 @@ def generate():
         rz_row = 4
         for zm_key in ["1", "2"]:
             sec_z = shift_totals_sec.get(zm_key, 0)
-            rbh_z = round(sec_z / 3600.0, 2)
-            for offset_z, val_z in enumerate([f"Zmiana {zm_key}", format_sec_hhmmss(sec_z), rbh_z]):
+            for offset_z, val_z in enumerate([f"Zmiana {zm_key}", format_sec_hhmmss(sec_z), round(sec_z / 3600.0, 2)]):
                 cell_z = ws_emp.cell(row=rz_row, column=18 + offset_z, value=val_z)
                 cell_z.font, cell_z.border, cell_z.alignment = font_bold, thin_border, Alignment(horizontal="center", vertical="center")
             rz_row += 1
-
         razem_sec = sum(shift_totals_sec.values())
-        razem_rbh = round(razem_sec / 3600.0, 2)
-        for offset_z, val_z in enumerate(["RAZEM ZMIANA 1 + 2", format_sec_hhmmss(razem_sec), razem_rbh]):
+        for offset_z, val_z in enumerate(["RAZEM ZMIANA 1 + 2", format_sec_hhmmss(razem_sec), round(razem_sec / 3600.0, 2)]):
             cell_z = ws_emp.cell(row=rz_row, column=18 + offset_z, value=val_z)
             cell_z.font, cell_z.border, cell_z.alignment = font_bold, thin_border, Alignment(horizontal="center", vertical="center")
 
