@@ -4191,36 +4191,86 @@ KOMPLETACJA_TEMPLATE = """
             {% endif %}
         </div>
 
-    {% elif aktywna_karta == 'zlecenia' %}
+{% elif aktywna_karta == 'zlecenia' %}
         <div class="sec-box">
-            <h3>➕ Dodaj zlecenie klienta do kompletacji</h3>
-            <form method="POST" action="/kompletacja/dodaj-zlecenie" class="row">
+            <h3>📋 Wklej listę zleceń z Excela (tak jak plan produkcji)</h3>
+            <p style="font-size:12.5px; color:#475569; margin-top:-4px; margin-bottom:10px;">
+                Wybierz datę zlecenia, ustaw domyślnego klienta / nr zlecenia / stół (lub podaj je w kolumnach z Excela), a następnie wklej wiersze oddzielone tabulatorem:
+                <code>Indeks W [Tab] Ilość</code> (opcjonalnie dalej: <code>[Tab] Klient [Tab] Oddział [Tab] Nr zlecenia [Tab] Min. MHD (RRRR-MM-DD) [Tab] Stół (1-3)</code>).
+            </p>
+            <form method="POST" action="/kompletacja/wklej-zlecenia">
                 <input type="hidden" name="data_zlecenia" value="{{ wybrana_data }}">
-                <div><label>Nr zlecenia / zamówienia:</label><input type="text" name="nr_zlecenia" placeholder="np. ZAM-2026-104"></div>
-                <div><label>Klient:</label><input type="text" name="klient" placeholder="np. Lidl DE / Aldi" required></div>
-                <div><label>Oddział / magazyn klienta:</label><input type="text" name="oddzial_klienta" placeholder="np. Magazyn Centralny"></div>
+                <div class="row" style="margin-bottom:10px;">
+                    <div><label>Domyślny nr zlecenia:</label><input type="text" name="domyslny_nr_zlecenia" placeholder="np. ZAM-2026-104"></div>
+                    <div><label>Domyślny klient:</label><input type="text" name="domyslny_klient" placeholder="np. Lidl DE / Aldi"></div>
+                    <div><label>Domyślny oddział klienta:</label><input type="text" name="domyslny_oddzial" placeholder="np. Magazyn Centralny"></div>
+                    <div><label>Domyślna min. data MHD:</label><input type="date" name="domyslna_data_minimalna"></div>
+                    <div>
+                        <label>Domyślny stół:</label>
+                        <select name="domyslny_stol_nr">
+                            <option value="">-- Nieprzypisane --</option>
+                            <option value="1">Stół 1</option>
+                            <option value="2">Stół 2</option>
+                            <option value="3">Stół 3</option>
+                        </select>
+                    </div>
+                </div>
+                <textarea name="surowe_zlecenia" rows="7" placeholder="Wklej skopiowane kolumny z Excela, np.:&#10;WWRA-0400-0038&#9;720&#10;WWRA-0400-0041&#9;360" style="font-family: monospace; font-size: 13px;"></textarea>
+                <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+                    <button type="submit" class="btn-nav btn-purple" style="padding:10px 20px; font-size:14px;">📥 Zapisz wklejoną listę zleceń ({{ wybrana_data }})</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="sec-box">
+            <h3>➕ Dodaj zlecenie klienta do kompletacji (pojedynczo, każde osobno)</h3>
+            <p style="font-size:12.5px; color:#475569; margin-top:-4px; margin-bottom:10px;">Wypełnij dane i kliknij <b>Dodaj zlecenie</b>, aby dodać pojedyncze zlecenie na listę dnia <b>{{ wybrana_data }}</b>. Kolejne zlecenie dodasz w ten sam sposób jedno po drugim.</p>
+            <form id="formDodajZlecenie" method="POST" action="/kompletacja/dodaj-zlecenie" class="row">
+                <input type="hidden" name="data_zlecenia" value="{{ wybrana_data }}">
+                <div><label>Nr zlecenia / zamówienia:</label><input type="text" id="zlec_nr" name="nr_zlecenia" value="{{ sticky_nr_zlecenia or '' }}" placeholder="np. ZAM-2026-104"></div>
+                <div><label>Klient:</label><input type="text" id="zlec_klient" name="klient" value="{{ sticky_klient or '' }}" placeholder="np. Lidl DE / Aldi" required></div>
+                <div><label>Oddział / magazyn klienta:</label><input type="text" id="zlec_oddzial" name="oddzial_klienta" value="{{ sticky_oddzial or '' }}" placeholder="np. Magazyn Centralny"></div>
                 <div style="flex: 1.5;">
                     <label>Wyrób gotowy (W):</label>
-                    <select name="indeks_w" required>
+                    <select id="zlec_indeks_w" name="indeks_w" required>
                         <option value="">-- Wybierz wyrób W z katalogu --</option>
                         {% for kw in katalog_w %}
                         <option value="{{ kw.indeks_w }}">{{ kw.indeks_w }} — {{ kw.nazwa_w }}</option>
                         {% endfor %}
                     </select>
                 </div>
-                <div><label>Ilość W (szt.):</label><input type="number" name="ilosc_w" min="1" placeholder="np. 720" required></div>
-                <div><label>Min. data MHD klienta:</label><input type="date" name="data_minimalna"></div>
+                <div><label>Ilość W (szt.):</label><input type="number" id="zlec_ilosc_w" name="ilosc_w" min="1" placeholder="np. 720" required></div>
+                <div><label>Min. data MHD klienta:</label><input type="date" id="zlec_mhd" name="data_minimalna" value="{{ sticky_mhd or '' }}"></div>
                 <div>
                     <label>Przypisz od razu do stołu:</label>
-                    <select name="stol_nr">
-                        <option value="">-- Nieprzypisane --</option>
-                        <option value="1">Stół 1</option>
-                        <option value="2">Stół 2</option>
-                        <option value="3">Stół 3</option>
+                    <select id="zlec_stol" name="stol_nr">
+                        <option value="" {{ 'selected' if not sticky_stol else '' }}>-- Nieprzypisane --</option>
+                        <option value="1" {{ 'selected' if sticky_stol == '1' else '' }}>Stół 1</option>
+                        <option value="2" {{ 'selected' if sticky_stol == '2' else '' }}>Stół 2</option>
+                        <option value="3" {{ 'selected' if sticky_stol == '3' else '' }}>Stół 3</option>
                     </select>
                 </div>
-                <div style="flex:0 0 auto;"><button type="submit" class="btn-nav btn-purple" style="padding:9px 18px;">💾 Dodaj zlecenie</button></div>
+                <div style="width:100%; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:6px;">
+                    <label style="display:inline-flex; align-items:center; gap:6px; margin:0; font-weight:normal; font-size:12.5px; cursor:pointer;">
+                        <input type="checkbox" name="zachowaj_naglowek" value="1" {{ 'checked' if sticky_zachowaj else '' }} style="width:auto; margin:0;">
+                        Zachowaj nr zlecenia, klienta, oddział i MHD przy dodawaniu kolejnego osobnego wpisu
+                    </label>
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" onclick="wyczyscFormularzZlecenia()" class="btn-nav" style="background:#e2e8f0; color:#334155; padding:9px 14px;">Wyczyść pola</button>
+                        <button type="submit" class="btn-nav btn-purple" style="padding:9px 18px;">💾 Dodaj zlecenie</button>
+                    </div>
+                </div>
             </form>
+            <script>
+                function wyczyscFormularzZlecenia() {
+                    ['zlec_nr', 'zlec_klient', 'zlec_oddzial', 'zlec_indeks_w', 'zlec_ilosc_w', 'zlec_mhd'].forEach(id => {
+                        const el = document.getElementById(id);
+                        if (el) el.value = '';
+                    });
+                    const st = document.getElementById('zlec_stol');
+                    if (st) st.value = '';
+                }
+            </script>
         </div>
 
         <div class="sec-box">
@@ -4934,6 +4984,12 @@ def kompletacja_view():
         sugerowane_kartony=sugerowane_kartony, sugerowane_wieczka=sugerowane_wieczka,
         can_access_koncowki=czy_ma_dostep_do_modulu(dostep_lista, rola, 'koncowki'),
         can_access_produkcja=czy_ma_dostep_do_modulu(dostep_lista, rola, 'produkcja'),
+        sticky_nr_zlecenia=session.pop('komp_sticky_nr', ''),
+        sticky_klient=session.pop('komp_sticky_klient', ''),
+        sticky_oddzial=session.pop('komp_sticky_oddzial', ''),
+        sticky_mhd=session.pop('komp_sticky_mhd', ''),
+        sticky_stol=session.pop('komp_sticky_stol', ''),
+        sticky_zachowaj=session.pop('komp_sticky_zachowaj', False),
         komunikat=komunikat, blad=blad
     )
 
@@ -5033,6 +5089,85 @@ def kompletacja_zapisz_edycje_w():
     db.session.commit()
     return redirect(url_for('kompletacja_view', tab='katalog', data=data_powrotu, edit_w=indeks_w, komunikat=f"Zapisano paletyzację oraz skład L dla {indeks_w}."))
 
+@app.route('/kompletacja/wklej-zlecenia', methods=['POST'])
+def kompletacja_wklej_zlecenia():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_zlecenia = (request.form.get('data_zlecenia') or teraz_pl().strftime('%Y-%m-%d')).strip()
+    dom_nr = (request.form.get('domyslny_nr_zlecenia') or '').strip()
+    dom_klient = (request.form.get('domyslny_klient') or '').strip()
+    dom_oddzial = (request.form.get('domyslny_oddzial') or '').strip()
+    dom_mhd = (request.form.get('domyslna_data_minimalna') or '').strip()
+    dom_stol = (request.form.get('domyslny_stol_nr') or '').strip()
+    surowe = request.form.get('surowe_zlecenia') or ''
+
+    if not surowe.strip():
+        return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_zlecenia, blad="Brak wklejonych wierszy zleceń."))
+
+    dodano = 0
+    operator_login = session.get('pelna_nazwa') or session.get('user')
+    now_iso = teraz_pl().isoformat()
+
+    for linia_txt in surowe.splitlines():
+        raw_line = linia_txt.replace('\xa0', ' ').strip()
+        if not raw_line:
+            continue
+        czesci = raw_line.split('\t') if '\t' in raw_line else re.split(r'\s{2,}|;', raw_line)
+        czesci = [re.sub(r'\s+', ' ', c).strip() for c in czesci]
+        if len(czesci) < 2:
+            continue
+
+        ind_w = czesci[0]
+        ilosc_raw = re.sub(r'[^0-9-]', '', czesci[1])
+        try:
+            ilosc_w = int(ilosc_raw)
+        except ValueError:
+            continue
+        if not ind_w or ilosc_w <= 0:
+            continue
+
+        klient_w = czesci[2] if len(czesci) >= 3 and czesci[2] else dom_klient
+        oddzial_w = czesci[3] if len(czesci) >= 4 and czesci[3] else dom_oddzial
+        nr_w = czesci[4] if len(czesci) >= 5 and czesci[4] else dom_nr
+        mhd_w = czesci[5] if len(czesci) >= 6 and czesci[5] else dom_mhd
+        stol_w = czesci[6] if len(czesci) >= 7 and czesci[6] in ['1', '2', '3'] else dom_stol
+
+        kw = KompletacjaKatalogWModel.query.get(ind_w)
+        if not kw:
+            art = ArtykulModel.query.filter_by(indeks_wg=ind_w).first() or ArtykulModel.query.get(ind_w)
+            nazwa_auto = (art.nazwa_wg or art.nazwa) if art else ind_w
+            luz_auto = (art.indeks_luzu or '') if art else ''
+            kw = KompletacjaKatalogWModel(
+                indeks_w=ind_w, nazwa_w=nazwa_auto, jm="szt.",
+                indeks_luzu=luz_auto, updated_at=now_iso
+            )
+            db.session.add(kw)
+            if luz_auto:
+                _zapewnij_luz_w_katalogu_w(ind_w, luz_auto, art.nazwa if art else "", "szt.")
+            db.session.flush()
+
+        db.session.add(KompletacjaZamowienieModel(
+            data_zlecenia=data_zlecenia,
+            nr_zlecenia=nr_w,
+            klient=klient_w,
+            oddzial_klienta=oddzial_w,
+            indeks_w=kw.indeks_w,
+            nazwa_w=kw.nazwa_w,
+            ilosc_w=ilosc_w,
+            jm=kw.jm or "szt.",
+            data_minimalna=mhd_w,
+            stol_nr=stol_w,
+            status="PRZYPISANE" if stol_w else "NOWE",
+            created_by=operator_login,
+            created_at=now_iso
+        ))
+        dodano += 1
+
+    if dodano > 0:
+        db.session.commit()
+        return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_zlecenia, komunikat=f"Zaimportowano {dodano} zleceń z wklejonej listy."))
+    return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_zlecenia, blad="Nie rozpoznano żadnych prawidłowych wierszy (Indeks W [Tab] Ilość)."))
+
 @app.route('/kompletacja/dodaj-zlecenie', methods=['POST'])
 def kompletacja_dodaj_zlecenie():
     if 'user' not in session:
@@ -5045,6 +5180,7 @@ def kompletacja_dodaj_zlecenie():
     ilosc_w = max(1, int(request.form.get('ilosc_w') or 0))
     data_minimalna = (request.form.get('data_minimalna') or '').strip()
     stol_nr = (request.form.get('stol_nr') or '').strip()
+    zachowaj = bool(request.form.get('zachowaj_naglowek'))
 
     kw = KompletacjaKatalogWModel.query.get(indeks_w)
     if kw and ilosc_w > 0:
@@ -5064,6 +5200,13 @@ def kompletacja_dodaj_zlecenie():
             created_at=teraz_pl().isoformat()
         ))
         db.session.commit()
+        if zachowaj:
+            session['komp_sticky_nr'] = nr_zlecenia
+            session['komp_sticky_klient'] = klient
+            session['komp_sticky_oddzial'] = oddzial_klienta
+            session['komp_sticky_mhd'] = data_minimalna
+            session['komp_sticky_stol'] = stol_nr
+            session['komp_sticky_zachowaj'] = True
     return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_zlecenia, komunikat="Dodano zlecenie klienta."))
 
 @app.route('/kompletacja/przypisz-stol', methods=['POST'])
