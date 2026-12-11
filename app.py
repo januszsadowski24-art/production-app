@@ -5120,7 +5120,7 @@ def _czysc_komorke_wklej(val):
     s = re.sub(r'\s+', ' ', s).strip()
     if len(s) >= 2 and ((s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'"))):
         s = s[1:-1].strip()
-    return s
+    return s.strip('"').strip()
 
 def _normalizuj_date_wklej(val, fallback_iso):
     s = _czysc_komorke_wklej(val)
@@ -5147,27 +5147,30 @@ def kompletacja_wklej_zlecenia():
 
         dodano = 0
         pierwsza_data = None
+        daty_dodane = []
         operator_login = session.get('pelna_nazwa') or session.get('user')
         now_iso = teraz_pl().isoformat()
 
-        if '\t' in surowe:
-            reader = csv.reader(io.StringIO(surowe.replace('\xa0', ' ')), delimiter='\t', quotechar='"')
-            rows_parsed = list(reader)
-        else:
-            rows_parsed = [
-                re.split(r'\s{2,}|;', ln.replace('\xa0', ' ').strip())
-                for ln in surowe.splitlines()
-                if ln.replace('\xa0', ' ').strip()
-            ]
+        # Dzielimy linia po linii (bez csv.reader, który potrafi połknąć kolejne wiersze przy pojedynczym cudzysłowie)
+        for linia_raw in surowe.splitlines():
+            linia_clean = linia_raw.replace('\xa0', ' ').strip()
+            if not linia_clean:
+                continue
 
-        for czesci in rows_parsed:
+            if '\t' in linia_clean:
+                czesci = linia_clean.split('\t')
+            elif ';' in linia_clean:
+                czesci = linia_clean.split(';')
+            else:
+                czesci = re.split(r'\s{2,}', linia_clean)
+
             czesci = [_czysc_komorke_wklej(c) for c in czesci]
             if not any(czesci):
                 continue
 
             col0_low = (czesci[0] if len(czesci) >= 1 else '').lower()
             col1_low = (czesci[1] if len(czesci) >= 2 else '').lower()
-            if col0_low in ['id zamówienia', 'id zamowienia', 'nr zlecenia', 'zamówienie', 'zamowienie'] or 'data wysyłki' in col1_low or 'data wysylki' in col1_low:
+            if col0_low in ['id zamówienia', 'id zamowienia', 'nr zlecenia', 'zamówienie', 'zamowienie', 'zlecenie'] or 'data wysyłki' in col1_low or 'data wysylki' in col1_low:
                 continue
 
             if len(czesci) < 6:
@@ -5181,10 +5184,10 @@ def kompletacja_wklej_zlecenia():
             ind_w = czesci[5] if len(czesci) >= 6 else ''
             opis_w = czesci[6] if len(czesci) >= 7 else ''
 
-            ilosc_raw_cell = czesci[7] if len(czesci) >= 8 else ''
-            ilosc_raw = re.sub(r'[^0-9-]', '', ilosc_raw_cell)
+            ilosc_raw_cell = (czesci[7] if len(czesci) >= 8 else '').replace(' ', '').replace(',', '.')
+            ilosc_num_str = re.sub(r'[^0-9.-]', '', ilosc_raw_cell)
             try:
-                ilosc_w = int(ilosc_raw)
+                ilosc_w = int(float(ilosc_num_str))
             except ValueError:
                 continue
             if not ind_w or ilosc_w <= 0:
@@ -5195,6 +5198,8 @@ def kompletacja_wklej_zlecenia():
 
             if not pierwsza_data:
                 pierwsza_data = data_wysylki
+            if data_wysylki not in daty_dodane:
+                daty_dodane.append(data_wysylki)
 
             kw = KompletacjaKatalogWModel.query.get(ind_w)
             if not kw:
@@ -5234,7 +5239,8 @@ def kompletacja_wklej_zlecenia():
         data_powrotu = pierwsza_data or data_domyslna
         if dodano > 0:
             db.session.commit()
-            return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat=f"Zaimportowano {dodano} zleceń (pełny komplet kolumn)."))
+            info_daty = ", ".join(daty_dodane)
+            return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat=f"Zaimportowano {dodano} zleceń (daty wysyłki: {info_daty})."))
         return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, blad="Nie rozpoznano poprawnych wierszy zleceń."))
     except Exception as exc:
         db.session.rollback()
