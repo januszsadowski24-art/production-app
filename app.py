@@ -4990,7 +4990,6 @@ def api_pracownicy_usun():
 
 # --- TRASY MODUŁU KOMPLETACJI (STOŁY 1-3 / PALETYZACJA / KATALOG W / ZLECENIA / HISTORIA / EXCEL) ---
 
-@app.route('/kompletacja')
 def _oblicz_miejsca_paletowe_w(kw, ilosc_w, jm):
     if not kw:
         return None, 0, "brak_paletyzacji"
@@ -5015,6 +5014,7 @@ def _oblicz_miejsca_paletowe_w(kw, ilosc_w, jm):
     return miejsca, kartony_zlec, "jednorodna"
 
 
+@app.route('/kompletacja')
 def kompletacja_view():
     if 'user' not in session:
         return redirect(url_for('login'))
