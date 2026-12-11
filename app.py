@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import os
 import re
 import json
+import math
 import csv
 import io
 from flask_sqlalchemy import SQLAlchemy
@@ -189,6 +190,7 @@ class KompletacjaKatalogWModel(db.Model):
     wieczko_okaw = db.Column(db.String(100), nullable=False, default="")
     typ_palety = db.Column(db.String(30), nullable=False, default="EUR")
     rodzaj_kompletacji = db.Column(db.String(30), nullable=False, default="JEDNORODNE")
+    tryb_palety = db.Column(db.String(30), nullable=False, default="TYLKO_JEDNORODNA")
     updated_at = db.Column(db.String(50), nullable=True)
 
 class KompletacjaKatalogWLuzyModel(db.Model):
@@ -619,6 +621,7 @@ with app.app_context():
                 "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS firma_transportowa VARCHAR(150) DEFAULT ''",
                 "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS firma_transportowa VARCHAR(150) DEFAULT ''",
                 "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'",
+                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS tryb_palety VARCHAR(30) DEFAULT 'TYLKO_JEDNORODNA'",
                 "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'",
                 "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'"
             ]:
@@ -4291,6 +4294,47 @@ KOMPLETACJA_TEMPLATE = """
         </div>
 
         <div class="sec-box">
+            <h3>🚛 Liczba miejsc paletowych wg daty wysyłki i przewoźnika ({{ wybrana_data }})</h3>
+            <p style="font-size:12.5px; color:#475569; margin-top:-4px; margin-bottom:10px;">
+                Wyliczenie dotyczy wyrobów oznaczonych w Katalogu W jako <b>Tylko paleta jednorodna</b> z wypełnioną paletyzacją (kartony na warstwie × warstwy). Pozycje oznaczone jako <b>Można łączyć</b> są wykazane osobno do dalszej logiki mixów paletowych.
+            </p>
+            {% if podsumowanie_wysylek %}
+            <div style="overflow-x:auto;">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Data wysyłki</th>
+                        <th>Przewoźnik / Firma transportowa</th>
+                        <th>Miejsca paletowe (jednorodne)</th>
+                        <th>Kartony łącznie</th>
+                        <th>Pozycje mix / bez paletyzacji</th>
+                        <th>Szczegóły W na wysyłce</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for pw in podsumowanie_wysylek %}
+                    <tr>
+                        <td><b>{{ pw.data_wysylki }}</b></td>
+                        <td><b>{{ pw.przewoznik }}</b></td>
+                        <td><span class="badge b-green" style="font-size:13px;">{{ pw.miejsca_jednorodne }} palet</span></td>
+                        <td><b>{{ pw.kartony_razem }} kt</b></td>
+                        <td>{% if pw.pozycje_mix_lub_brak > 0 %}<span class="badge b-amber">{{ pw.pozycje_mix_lub_brak }} poz. (mix / brak)</span>{% else %}<span class="badge b-slate">0</span>{% endif %}</td>
+                        <td style="font-size:11.5px;">
+                            {% for wl in pw.wyroby_lista %}
+                                <div>• <b>{{ wl.indeks_w }}</b>: {{ wl.kartony }} kt → {% if wl.tryb_palety == 'TYLKO_JEDNORODNA' and wl.ma_paletyzacje %}<b>{{ wl.miejsca }} pal.</b> (jednorodna){% elif wl.tryb_palety == 'MOZNA_LACZYC' %}<i>mix paletowy (później)</i>{% else %}<i>brak paletyzacji</i>{% endif %}</div>
+                            {% endfor %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            {% else %}
+            <p style="color:#64748b;">Brak danych wysyłkowych dla daty {{ wybrana_data }}.</p>
+            {% endif %}
+        </div>
+
+        <div class="sec-box">
             <h3>📋 Lista zleceń na dzień {{ wybrana_data }} ({{ zamowienia_dnia|length }})</h3>
             {% if zamowienia_dnia %}
             <div style="overflow-x:auto;">
@@ -4298,7 +4342,7 @@ KOMPLETACJA_TEMPLATE = """
                 <thead>
                     <tr>
                         <th>ID zlecenia / Wysyłka</th><th>Klient / Oddział / Transport</th><th>Wyrób W / Opis</th><th>Składniki L</th>
-                        <th>Ilość (Spak. / Zam.)</th><th>Min. MHD</th><th>Status</th><th>Przypisany stół</th><th>Akcja</th>
+                        <th>Ilość (Spak. / Zam.)</th><th>Miejsca paletowe</th><th>Min. MHD</th><th>Status</th><th>Przypisany stół</th><th>Akcja</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -4316,6 +4360,18 @@ KOMPLETACJA_TEMPLATE = """
                             {% endfor %}
                         </td>
                         <td><b>{{ z.ilosc_spakowana }} / {{ z.ilosc_w }} {{ z.jm }}</b></td>
+                        <td>
+                            {% set mp = miejsca_po_zam_id.get(z.id) %}
+                            {% if mp and mp.kategoria == 'jednorodna' %}
+                                <span class="badge b-green">{{ mp.miejsca }} pal.</span>
+                                <div style="font-size:11px; color:#64748b;">({{ mp.kartony }} kt)</div>
+                            {% elif mp and mp.kategoria == 'mix_paletowy' %}
+                                <span class="badge b-amber">MIX (później)</span>
+                                <div style="font-size:11px; color:#64748b;">({{ mp.kartony }} kt)</div>
+                            {% else %}
+                                <span class="badge b-slate">Brak paletyzacji</span>
+                            {% endif %}
+                        </td>
                         <td>{{ z.data_minimalna or '-' }}</td>
                         <td><span class="badge {{ 'b-green' if z.status == 'ZAKONCZONE' else ('b-purple' if z.stol_nr else 'b-amber') }}">{{ z.status }}</span></td>
                         <td>
@@ -4391,6 +4447,7 @@ KOMPLETACJA_TEMPLATE = """
                                 <span style="color:#94a3b8;">Nie skonfigurowano</span>
                             {% endif %}
                             {% if kw.karton_okar %} | OKAR: <b>{{ kw.karton_okar }}</b>{% endif %}
+                            <br><span class="badge {{ 'b-amber' if kw.tryb_palety == 'MOZNA_LACZYC' else 'b-green' }}">{{ 'Można łączyć (mix)' if kw.tryb_palety == 'MOZNA_LACZYC' else 'Tylko jednorodna' }}</span>
                             {% if kw.wieczko_okaw %} | OKAW: <b>{{ kw.wieczko_okaw }}</b>{% endif %}
                         </td>
                         <td>
@@ -4481,6 +4538,14 @@ KOMPLETACJA_TEMPLATE = """
                                     <select name="rodzaj_kompletacji">
                                         <option value="JEDNORODNE" {{ 'selected' if rkomp == 'JEDNORODNE' else '' }}>Jednorodne (1 luz w kartonie)</option>
                                         <option value="MIX_LUZOW" {{ 'selected' if rkomp == 'MIX_LUZOW' else '' }}>MIX luzów w kartonie</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label>Wysyłka na palecie (W):</label>
+                                    {% set tpal_mode = edytowany_w.tryb_palety or 'TYLKO_JEDNORODNA' %}
+                                    <select name="tryb_palety">
+                                        <option value="TYLKO_JEDNORODNA" {{ 'selected' if tpal_mode == 'TYLKO_JEDNORODNA' else '' }}>Tylko paleta jednorodna (1 W / paleta)</option>
+                                        <option value="MOZNA_LACZYC" {{ 'selected' if tpal_mode == 'MOZNA_LACZYC' else '' }}>Można łączyć na palecie (mix / wkrótce)</option>
                                     </select>
                                 </div>
                             </div>
@@ -4926,6 +4991,30 @@ def api_pracownicy_usun():
 # --- TRASY MODUŁU KOMPLETACJI (STOŁY 1-3 / PALETYZACJA / KATALOG W / ZLECENIA / HISTORIA / EXCEL) ---
 
 @app.route('/kompletacja')
+def _oblicz_miejsca_paletowe_w(kw, ilosc_w, jm):
+    if not kw:
+        return None, 0, "brak_paletyzacji"
+    k_war = int(kw.kartony_na_warstwie or 0)
+    war = int(kw.ilosc_warstw or 0)
+    max_kart = k_war * war
+    szt_w_kart = max(1, int(kw.ilosc_luzu_w_kartonie or 1))
+    jm_low = (jm or "").strip().lower()
+    if jm_low in ["kt", "kart", "karton", "kartony"]:
+        kartony_zlec = int(ilosc_w or 0)
+    else:
+        kartony_zlec = math.ceil(int(ilosc_w or 0) / szt_w_kart) if szt_w_kart > 1 else int(ilosc_w or 0)
+
+    if max_kart <= 0:
+        return None, kartony_zlec, "brak_paletyzacji"
+
+    tryb = (kw.tryb_palety or "TYLKO_JEDNORODNA").strip()
+    if tryb != "TYLKO_JEDNORODNA":
+        return None, kartony_zlec, "mix_paletowy"
+
+    miejsca = math.ceil(kartony_zlec / max_kart) if kartony_zlec > 0 else 0
+    return miejsca, kartony_zlec, "jednorodna"
+
+
 def kompletacja_view():
     if 'user' not in session:
         return redirect(url_for('login'))
@@ -4966,6 +5055,55 @@ def kompletacja_view():
     edytowane_luzy_w = luzy_dla_w_map.get(edit_w_id, []) if edytowany_w else []
 
     zamowienia_dnia = KompletacjaZamowienieModel.query.filter_by(data_zlecenia=wybrana_data).order_by(KompletacjaZamowienieModel.id.asc()).all()
+    miejsca_po_zam_id = {}
+    podsumowanie_wysylek_map = {}
+    for z in zamowienia_dnia:
+        kw_z = katalog_w_map.get(z.indeks_w)
+        miejsca_z, kartony_z, kat_miejsca = _oblicz_miejsca_paletowe_w(kw_z, z.ilosc_w, z.jm)
+        miejsca_po_zam_id[z.id] = {
+            "miejsca": miejsca_z,
+            "kartony": kartony_z,
+            "kategoria": kat_miejsca,
+            "tryb_palety": (kw_z.tryb_palety if kw_z else "TYLKO_JEDNORODNA")
+        }
+        klucz_w = (z.data_zlecenia or wybrana_data, (z.firma_transportowa or "").strip() or "Brak przewoźnika")
+        if klucz_w not in podsumowanie_wysylek_map:
+            podsumowanie_wysylek_map[klucz_w] = {
+                "data_wysylki": klucz_w[0],
+                "przewoznik": klucz_w[1],
+                "miejsca_jednorodne": 0,
+                "pozycje_mix_lub_brak": 0,
+                "kartony_razem": 0,
+                "liczba_zlecen": 0,
+                "wyroby": {}
+            }
+        grp_w = podsumowanie_wysylek_map[klucz_w]
+        grp_w["liczba_zlecen"] += 1
+        grp_w["kartony_razem"] += kartony_z
+        if kat_miejsca == "jednorodna" and miejsca_z is not None:
+            grp_w["miejsca_jednorodne"] += miejsca_z
+        else:
+            grp_w["pozycje_mix_lub_brak"] += 1
+        w_key = z.indeks_w
+        if w_key not in grp_w["wyroby"]:
+            grp_w["wyroby"][w_key] = {
+                "indeks_w": w_key,
+                "nazwa_w": z.nazwa_w,
+                "kartony": 0,
+                "miejsca": 0,
+                "tryb_palety": (kw_z.tryb_palety if kw_z else "TYLKO_JEDNORODNA"),
+                "ma_paletyzacje": bool(kw_z and (kw_z.kartony_na_warstwie or 0) * (kw_z.ilosc_warstw or 0) > 0)
+            }
+        grp_w["wyroby"][w_key]["kartony"] += kartony_z
+        if kat_miejsca == "jednorodna" and miejsca_z is not None:
+            grp_w["wyroby"][w_key]["miejsca"] += miejsca_z
+
+    podsumowanie_wysylek = []
+    for k_w in sorted(podsumowanie_wysylek_map.keys()):
+        item_w = podsumowanie_wysylek_map[k_w]
+        item_w["wyroby_lista"] = sorted(item_w["wyroby"].values(), key=lambda x: x["indeks_w"])
+        podsumowanie_wysylek.append(item_w)
+
     zlecenia_na_stolach = {'1': [], '2': [], '3': []}
     for z in zamowienia_dnia:
         if z.stol_nr in zlecenia_na_stolach:
@@ -5015,6 +5153,8 @@ def kompletacja_view():
         sticky_mhd=session.pop('komp_sticky_mhd', ''),
         sticky_stol=session.pop('komp_sticky_stol', ''),
         sticky_zachowaj=session.pop('komp_sticky_zachowaj', False),
+        miejsca_po_zam_id=miejsca_po_zam_id,
+        podsumowanie_wysylek=podsumowanie_wysylek,
         komunikat=komunikat, blad=blad
     )
 
@@ -5085,6 +5225,7 @@ def kompletacja_zapisz_edycje_w():
     kw.wieczko_okaw = wieczko_okaw
     kw.typ_palety = typ_palety
     kw.rodzaj_kompletacji = (request.form.get("rodzaj_kompletacji") or ("MIX_LUZOW" if len([x for x in l_indeksy if (x or "").strip()]) > 1 else "JEDNORODNE")).strip()
+    kw.tryb_palety = (request.form.get("tryb_palety") or "TYLKO_JEDNORODNA").strip()
     kw.updated_at = teraz_pl().isoformat()
 
     l_indeksy = request.form.getlist('l_indeks[]')
@@ -5219,10 +5360,18 @@ def kompletacja_wklej_zlecenia():
             return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_domyslna, blad="Brak wklejonych wierszy zleceń."))
 
         dodano = 0
+        pominieto_duplikaty = []
         pierwsza_data = None
         daty_dodane = []
         operator_login = session.get('pelna_nazwa') or session.get('user')
         now_iso = teraz_pl().isoformat()
+
+        # Zbiór par (nr_zlecenia, indeks_w) już istniejących w bazie oraz dodawanych w tej paczce
+        istniejace_pary = {
+            (str(z.nr_zlecenia or '').strip(), str(z.indeks_w or '').strip())
+            for z in KompletacjaZamowienieModel.query.all()
+            if str(z.nr_zlecenia or '').strip() and str(z.indeks_w or '').strip()
+        }
 
         for linia_clean in _wyodrebnij_wiersze_wklej(surowe):
             czesci = _podziel_wiersz_na_kolumny(linia_clean)
@@ -5252,6 +5401,13 @@ def kompletacja_wklej_zlecenia():
             except ValueError:
                 continue
             if not ind_w or ilosc_w <= 0:
+                continue
+
+            para_klucz = (nr_zlecenia.strip(), ind_w.strip())
+            if nr_zlecenia.strip() and para_klucz in istniejace_pary:
+                pominieto_duplikaty.append(f"{nr_zlecenia} / {ind_w}")
+                if not pierwsza_data:
+                    pierwsza_data = data_wysylki
                 continue
 
             jm_w = (czesci[8] if len(czesci) >= 9 and czesci[8] else 'szt.')
@@ -5295,13 +5451,20 @@ def kompletacja_wklej_zlecenia():
                 created_by=operator_login,
                 created_at=now_iso
             ))
+            if nr_zlecenia.strip():
+                istniejace_pary.add(para_klucz)
             dodano += 1
 
         data_powrotu = pierwsza_data or data_domyslna
         if dodano > 0:
             db.session.commit()
             info_daty = ", ".join(daty_dodane)
-            return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat=f"Zaimportowano {dodano} zleceń (daty wysyłki: {info_daty})."))
+            msg = f"Zaimportowano {dodano} zleceń (daty wysyłki: {info_daty})."
+            if pominieto_duplikaty:
+                msg += f" Pominięto duplikaty ({len(pominieto_duplikaty)}): {', '.join(pominieto_duplikaty[:8])}."
+            return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat=msg))
+        if pominieto_duplikaty:
+            return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, blad=f"Zablokowano duplikaty — te pary (nr zlecenia + indeks W) już istnieją w systemie: {', '.join(pominieto_duplikaty[:10])}."))
         return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, blad="Nie rozpoznano poprawnych wierszy zleceń."))
     except Exception as exc:
         db.session.rollback()
@@ -5321,6 +5484,22 @@ def kompletacja_dodaj_zlecenie():
     stol_nr = (request.form.get('stol_nr') or '').strip()
     zachowaj = bool(request.form.get('zachowaj_naglowek'))
 
+    if zachowaj:
+        session['komp_sticky_nr'] = nr_zlecenia
+        session['komp_sticky_klient'] = klient
+        session['komp_sticky_oddzial'] = oddzial_klienta
+        session['komp_sticky_mhd'] = data_minimalna
+        session['komp_sticky_stol'] = stol_nr
+        session['komp_sticky_zachowaj'] = True
+
+    if nr_zlecenia and indeks_w:
+        duplikat = KompletacjaZamowienieModel.query.filter_by(nr_zlecenia=nr_zlecenia, indeks_w=indeks_w).first()
+        if duplikat:
+            return redirect(url_for(
+                'kompletacja_view', tab='zlecenia', data=data_zlecenia,
+                blad=f"Zablokowano duplikat: zlecenie nr {nr_zlecenia} na indeks {indeks_w} zostało już wcześniej dodane (data wysyłki: {duplikat.data_zlecenia})."
+            ))
+
     kw = KompletacjaKatalogWModel.query.get(indeks_w)
     if kw and ilosc_w > 0:
         db.session.add(KompletacjaZamowienieModel(
@@ -5339,14 +5518,7 @@ def kompletacja_dodaj_zlecenie():
             created_at=teraz_pl().isoformat()
         ))
         db.session.commit()
-        if zachowaj:
-            session['komp_sticky_nr'] = nr_zlecenia
-            session['komp_sticky_klient'] = klient
-            session['komp_sticky_oddzial'] = oddzial_klienta
-            session['komp_sticky_mhd'] = data_minimalna
-            session['komp_sticky_stol'] = stol_nr
-            session['komp_sticky_zachowaj'] = True
-    return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_zlecenia, komunikat="Dodano zlecenie klienta."))
+    return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_zlecenia, komunikat=f"Dodano zlecenie {nr_zlecenia} ({indeks_w})."))
 
 @app.route('/kompletacja/przypisz-stol', methods=['POST'])
 def kompletacja_przypisz_stol():
