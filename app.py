@@ -5133,6 +5133,79 @@ def _normalizuj_date_wklej(val, fallback_iso):
             continue
     return s
 
+def _wyodrebnij_wiersze_wklej(surowe_txt):
+    """Rozbija wklejony tekst z Excela na wiersze (również gdy tekst jest wklejony w jednym ciągu bez twardych nowych linii lub z rozłącznymi kolumnami)."""
+    txt = surowe_txt.replace('\r\n', '\n').replace('\r', '\n').replace('\xa0', ' ')
+    raw_lines = [ln.strip() for ln in txt.split('\n') if ln.strip()]
+
+    # Jeśli użytkownik wkleił wszystko w jednej linii (np. sklejone wiersze ID + data), rozbijamy przed 6-cyfrowym ID zlecenia
+    if len(raw_lines) == 1:
+        one_line = raw_lines[0]
+        matches = list(re.finditer(r'(?:^|\s)(?=\d{5,8}(?:\t|\s{2,}|\s+20\d{2}-\d{2}-\d{2}|\s+\d{2}\.\d{2}\.\d{4}))', one_line))
+        if len(matches) > 1:
+            split_lines = []
+            for idx_m, m in enumerate(matches):
+                start_p = m.start()
+                end_p = matches[idx_m + 1].start() if idx_m + 1 < len(matches) else len(one_line)
+                chunk = one_line[start_p:end_p].strip()
+                if chunk:
+                    split_lines.append(chunk)
+            if len(split_lines) > 1:
+                raw_lines = split_lines
+
+    return raw_lines
+
+def _podziel_wiersz_na_kolumny(linia_clean):
+    """Rozbija pojedynczy wiersz zlecenia na kolumny (obsługuje tabulatory, średniki, wielokrotne spacje oraz pojedyncze spacje)."""
+    if '\t' in linia_clean:
+        parts = [_czysc_komorke_wklej(c) for c in linia_clean.split('\t')]
+        parts = [p for p in parts if p != '']
+        if len(parts) >= 6:
+            return parts
+
+    if ';' in linia_clean:
+        parts = [_czysc_komorke_wklej(c) for c in linia_clean.split(';')]
+        parts = [p for p in parts if p != '']
+        if len(parts) >= 6:
+            return parts
+
+    parts_multi = [_czysc_komorke_wklej(c) for c in re.split(r'\s{2,}', linia_clean) if _czysc_komorke_wklej(c)]
+    if len(parts_multi) >= 6:
+        return parts_multi
+
+    # Awaryjny parser dla wierszy rozdzielonych pojedynczą spacją:
+    # format: <nr_zlecenia> <data_wysylki> <klient...> <indeks_W> <opis_W...> <ilosc> <jm> <mhd>
+    m_date = re.search(r'\b(20\d{2}-\d{2}-\d{2}|\d{2}\.\d{2}\.\d{4})\b', linia_clean)
+    m_w = re.search(r'\b([A-Z]{2,6}-\d{3,6}-\d{2,6})\b', linia_clean)
+    m_mhd = re.search(r'\b(20\d{2}-\d{2}-\d{2}|\d{2}\.\d{2}\.\d{4})\b', linia_clean[m_date.end():]) if m_date else None
+    if m_date and m_w:
+        nr_z = _czysc_komorke_wklej(linia_clean[:m_date.start()])
+        dt_w = _czysc_komorke_wklej(m_date.group(1))
+        mid_txt = _czysc_komorke_wklej(linia_clean[m_date.end():m_w.start()])
+        w_code = _czysc_komorke_wklej(m_w.group(1))
+        tail_txt = _czysc_komorke_wklej(linia_clean[m_w.end():])
+
+        # W tail_txt szukamy ilości oraz jednostki (np. "98 kt 2026-12-28")
+        m_qty = re.search(r'(?:^|\s)(\d+(?:[.,]\d+)?)\s+(kt|szt|pal|op|kg)(?=\s|$)', tail_txt, re.IGNORECASE)
+        if m_qty:
+            opis_w = _czysc_komorke_wklej(tail_txt[:m_qty.start()])
+            ilosc_s = _czysc_komorke_wklej(m_qty.group(1))
+            jm_s = _czysc_komorke_wklej(m_qty.group(2))
+            after_qty = _czysc_komorke_wklej(tail_txt[m_qty.end():])
+            mhd_s = after_qty.split()[0] if after_qty else ''
+            # W mid_txt często występuje np. "ALDI PL ALDI Sp. z o.o. FRESH LOGISTICS CHEP"
+            klient_s = mid_txt
+            oddzial_s = ''
+            transport_s = ''
+            m_sp = re.search(r'\bSp\.\s*z\s*o\.\s*o\.?', mid_txt, re.IGNORECASE)
+            if m_sp:
+                klient_s = _czysc_komorke_wklej(mid_txt[:m_sp.start()])
+                oddzial_s = _czysc_komorke_wklej(mid_txt[:m_sp.end()])
+                transport_s = _czysc_komorke_wklej(mid_txt[m_sp.end():])
+            return [nr_z, dt_w, klient_s, oddzial_s, transport_s, w_code, opis_w, ilosc_s, jm_s, mhd_s]
+
+    return parts_multi
+
 @app.route('/kompletacja/wklej-zlecenia', methods=['POST'])
 def kompletacja_wklej_zlecenia():
     if 'user' not in session:
@@ -5151,21 +5224,9 @@ def kompletacja_wklej_zlecenia():
         operator_login = session.get('pelna_nazwa') or session.get('user')
         now_iso = teraz_pl().isoformat()
 
-        # Dzielimy linia po linii (bez csv.reader, który potrafi połknąć kolejne wiersze przy pojedynczym cudzysłowie)
-        for linia_raw in surowe.splitlines():
-            linia_clean = linia_raw.replace('\xa0', ' ').strip()
-            if not linia_clean:
-                continue
-
-            if '\t' in linia_clean:
-                czesci = linia_clean.split('\t')
-            elif ';' in linia_clean:
-                czesci = linia_clean.split(';')
-            else:
-                czesci = re.split(r'\s{2,}', linia_clean)
-
-            czesci = [_czysc_komorke_wklej(c) for c in czesci]
-            if not any(czesci):
+        for linia_clean in _wyodrebnij_wiersze_wklej(surowe):
+            czesci = _podziel_wiersz_na_kolumny(linia_clean)
+            if not czesci:
                 continue
 
             col0_low = (czesci[0] if len(czesci) >= 1 else '').lower()
