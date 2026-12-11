@@ -173,6 +173,80 @@ class LiniaPlanStanModel(db.Model):
     updated_by = db.Column(db.String(80), nullable=True)
     updated_at = db.Column(db.String(50), nullable=True)
 
+# --- MODELE MODUŁU KOMPLETACJI (KATALOG W + PALETYZACJA + WIELE L + ZAMÓWIENIA + HISTORIA) ---
+
+class KompletacjaKatalogWModel(db.Model):
+    __tablename__ = 'kompletacja_katalog_w'
+    indeks_w = db.Column(db.String(80), primary_key=True)
+    nazwa_w = db.Column(db.String(250), nullable=False, default="")
+    jm = db.Column(db.String(20), nullable=False, default="szt.")
+    indeks_luzu = db.Column(db.String(80), nullable=True, default="")
+    kartony_na_warstwie = db.Column(db.Integer, nullable=False, default=0)
+    ilosc_warstw = db.Column(db.Integer, nullable=False, default=0)
+    ilosc_luzu_w_kartonie = db.Column(db.Integer, nullable=False, default=1)
+    karton_okar = db.Column(db.String(100), nullable=False, default="")
+    wieczko_okaw = db.Column(db.String(100), nullable=False, default="")
+    typ_palety = db.Column(db.String(30), nullable=False, default="EUR")
+    updated_at = db.Column(db.String(50), nullable=True)
+
+class KompletacjaKatalogWLuzyModel(db.Model):
+    __tablename__ = 'kompletacja_katalog_w_luzy'
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    indeks_w = db.Column(db.String(80), nullable=False)
+    indeks_luzu = db.Column(db.String(80), nullable=False)
+    nazwa_luzu = db.Column(db.String(250), nullable=False, default="")
+    ilosc_na_w = db.Column(db.Integer, nullable=False, default=1)
+    jm = db.Column(db.String(20), nullable=False, default="szt.")
+    kolejnosc = db.Column(db.Integer, nullable=False, default=0)
+
+class KompletacjaZamowienieModel(db.Model):
+    __tablename__ = 'kompletacja_zamowienia'
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    data_zlecenia = db.Column(db.String(20), nullable=False)
+    nr_zlecenia = db.Column(db.String(80), nullable=False, default="")
+    klient = db.Column(db.String(150), nullable=False, default="")
+    oddzial_klienta = db.Column(db.String(150), nullable=False, default="")
+    indeks_w = db.Column(db.String(80), nullable=False)
+    nazwa_w = db.Column(db.String(250), nullable=False, default="")
+    ilosc_w = db.Column(db.Integer, nullable=False, default=0)
+    jm = db.Column(db.String(20), nullable=False, default="szt.")
+    data_minimalna = db.Column(db.String(20), nullable=False, default="")
+    stol_nr = db.Column(db.String(10), nullable=False, default="")
+    ilosc_spakowana = db.Column(db.Integer, nullable=False, default=0)
+    status = db.Column(db.String(30), nullable=False, default="NOWE")
+    created_by = db.Column(db.String(80), nullable=True)
+    created_at = db.Column(db.String(50), nullable=True)
+
+class KompletacjaHistoriaModel(db.Model):
+    __tablename__ = 'kompletacja_historia'
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    zamowienie_id = db.Column(db.Integer, nullable=True)
+    grupa_pakowania_id = db.Column(db.String(60), nullable=False, default="")
+    data_kompletacji = db.Column(db.String(20), nullable=False)
+    godzina = db.Column(db.String(10), nullable=False, default="")
+    zmiana = db.Column(db.String(10), nullable=False, default="1")
+    stol_nr = db.Column(db.String(10), nullable=False, default="1")
+    nr_zlecenia = db.Column(db.String(80), nullable=False, default="")
+    klient = db.Column(db.String(150), nullable=False, default="")
+    oddzial_klienta = db.Column(db.String(150), nullable=False, default="")
+    indeks_w = db.Column(db.String(80), nullable=False)
+    nazwa_w = db.Column(db.String(250), nullable=False, default="")
+    indeks_luzu = db.Column(db.String(80), nullable=False, default="")
+    nazwa_luzu = db.Column(db.String(250), nullable=False, default="")
+    ilosc_luzu_spakowana = db.Column(db.Integer, nullable=False, default=0)
+    ilosc_zamowiona = db.Column(db.Integer, nullable=False, default=0)
+    ilosc_spakowana = db.Column(db.Integer, nullable=False, default=0)
+    jm = db.Column(db.String(20), nullable=False, default="szt.")
+    data_minimalna = db.Column(db.String(20), nullable=False, default="")
+    data_przydatnosci_spakowana = db.Column(db.String(20), nullable=False, default="")
+    numer_partii = db.Column(db.String(100), nullable=False, default="")
+    paleta_mix = db.Column(db.String(80), nullable=False, default="")
+    karton_okar = db.Column(db.String(100), nullable=False, default="")
+    wieczko_okaw = db.Column(db.String(100), nullable=False, default="")
+    typ_palety = db.Column(db.String(30), nullable=False, default="")
+    operator = db.Column(db.String(100), nullable=False, default="")
+    uwagi = db.Column(db.String(250), nullable=False, default="")
+
 DEFAULT_EMPLOYEES_LIST = [
     ("EMPO070", "Giraldo Parra Diana Marcela"),
     ("EMPO037", "Logreira Marriaga Emanuel David"),
@@ -361,6 +435,25 @@ def _czysc_kod_ean(val):
     s = str(val).replace("\xa0", " ")
     return re.sub(r"\s+", " ", s).strip()
 
+def _zapewnij_luz_w_katalogu_w(indeks_w, indeks_luzu, nazwa_luzu="", jm="szt."):
+    idx_w = (indeks_w or "").strip()
+    idx_l = (indeks_luzu or "").strip()
+    if not idx_w or not idx_l:
+        return
+    istn = KompletacjaKatalogWLuzyModel.query.filter_by(indeks_w=idx_w, indeks_luzu=idx_l).first()
+    if not istn:
+        max_k = db.session.query(db.func.max(KompletacjaKatalogWLuzyModel.kolejnosc)).filter_by(indeks_w=idx_w).scalar() or 0
+        db.session.add(KompletacjaKatalogWLuzyModel(
+            indeks_w=idx_w,
+            indeks_luzu=idx_l,
+            nazwa_luzu=(nazwa_luzu or "").strip(),
+            ilosc_na_w=1,
+            jm=jm or "szt.",
+            kolejnosc=max_k + 1
+        ))
+    elif nazwa_luzu and not istn.nazwa_luzu:
+        istn.nazwa_luzu = nazwa_luzu.strip()
+
 def importuj_baze_z_excela(sciezka="zestawienie do planu.xlsx"):
     if not os.path.exists(sciezka):
         return 0, f"Nie znaleziono pliku: {sciezka}"
@@ -413,10 +506,65 @@ def importuj_baze_z_excela(sciezka="zestawienie do planu.xlsx"):
                 oety_1=oety_1, oety_2=oety_2, okub=okub, oban_okan=oban_okan,
                 ofol_1=ofol_1, ofol_2=ofol_2, mhd_max=mhd_val
             ))
+        if indeks_wg:
+            kat_w = KompletacjaKatalogWModel.query.get(indeks_wg)
+            if not kat_w:
+                db.session.add(KompletacjaKatalogWModel(
+                    indeks_w=indeks_wg,
+                    nazwa_w=nazwa_wg or nazwa,
+                    jm="szt.",
+                    indeks_luzu=indeks_luzu,
+                    karton_okar=oban_okan or "",
+                    updated_at=teraz_pl().isoformat()
+                ))
+            else:
+                if nazwa_wg or nazwa:
+                    kat_w.nazwa_w = nazwa_wg or nazwa
+                if indeks_luzu:
+                    kat_w.indeks_luzu = indeks_luzu
+                if oban_okan and not kat_w.karton_okar:
+                    kat_w.karton_okar = oban_okan
+            if indeks_luzu:
+                _zapewnij_luz_w_katalogu_w(indeks_wg, indeks_luzu, nazwa, "szt.")
         zaimportowano += 1
 
     db.session.commit()
     return zaimportowano, f"Zaimportowano/zaktualizowano {zaimportowano} artykułów z pliku {sciezka}."
+
+def synchronizuj_katalog_w_z_produktow():
+    now_iso = teraz_pl().isoformat()
+    zmiana = False
+    for art in ArtykulModel.query.all():
+        idx_w = (art.indeks_wg or "").strip()
+        if not idx_w:
+            continue
+        kat = KompletacjaKatalogWModel.query.get(idx_w)
+        if not kat:
+            db.session.add(KompletacjaKatalogWModel(
+                indeks_w=idx_w,
+                nazwa_w=(art.nazwa_wg or art.nazwa or "").strip(),
+                jm="szt.",
+                indeks_luzu=(art.indeks_luzu or "").strip(),
+                karton_okar=(art.oban_okan or "").strip(),
+                updated_at=now_iso
+            ))
+            zmiana = True
+        else:
+            if not kat.nazwa_w and (art.nazwa_wg or art.nazwa):
+                kat.nazwa_w = (art.nazwa_wg or art.nazwa).strip()
+                zmiana = True
+            if not kat.indeks_luzu and art.indeks_luzu:
+                kat.indeks_luzu = art.indeks_luzu.strip()
+                zmiana = True
+        if art.indeks_luzu:
+            _zapewnij_luz_w_katalogu_w(idx_w, art.indeks_luzu, art.nazwa, "szt.")
+            zmiana = True
+    for kw in KompletacjaKatalogWModel.query.all():
+        if kw.indeks_luzu:
+            _zapewnij_luz_w_katalogu_w(kw.indeks_w, kw.indeks_luzu, "", kw.jm or "szt.")
+            zmiana = True
+    if zmiana:
+        db.session.commit()
 
 with app.app_context():
     db.create_all()
@@ -447,7 +595,20 @@ with app.app_context():
                 "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS linia VARCHAR(10) DEFAULT ''",
                 "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT ''",
                 "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS uwagi VARCHAR(250) DEFAULT ''",
-                "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS przyczyna_rozbieznosci VARCHAR(250) DEFAULT ''"
+                "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS przyczyna_rozbieznosci VARCHAR(250) DEFAULT ''",
+                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS kartony_na_warstwie INTEGER DEFAULT 0",
+                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS ilosc_warstw INTEGER DEFAULT 0",
+                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS ilosc_luzu_w_kartonie INTEGER DEFAULT 1",
+                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS karton_okar VARCHAR(100) DEFAULT ''",
+                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS wieczko_okaw VARCHAR(100) DEFAULT ''",
+                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS typ_palety VARCHAR(30) DEFAULT 'EUR'",
+                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS grupa_pakowania_id VARCHAR(60) DEFAULT ''",
+                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS indeks_luzu VARCHAR(80) DEFAULT ''",
+                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS nazwa_luzu VARCHAR(250) DEFAULT ''",
+                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS ilosc_luzu_spakowana INTEGER DEFAULT 0",
+                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS karton_okar VARCHAR(100) DEFAULT ''",
+                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS wieczko_okaw VARCHAR(100) DEFAULT ''",
+                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS typ_palety VARCHAR(30) DEFAULT ''"
             ]:
                 conn.execute(text(col_sql))
     except Exception:
@@ -456,7 +617,7 @@ with app.app_context():
     admin_user = UzytkownikModel.query.filter_by(username="admin").first()
     if admin_user:
         dostepy = json.loads(admin_user.dostep)
-        for req_perm in ["raporty", "mod_koncowki", "mod_produkcja", "magazyn_opak", "magazyn_luz"]:
+        for req_perm in ["raporty", "mod_koncowki", "mod_produkcja", "mod_kompletacja", "magazyn_opak", "magazyn_luz"]:
             if req_perm not in dostepy:
                 dostepy.append(req_perm)
         admin_user.dostep = json.dumps(dostepy)
@@ -468,19 +629,19 @@ with app.app_context():
                 "haslo": "admin123",
                 "rola": "admin",
                 "pelna_nazwa": "Administrator Systemu",
-                "dostep": ["mod_koncowki", "mod_produkcja", "1", "2", "3", "4", "plan", "progress", "wydajnosc", "raporty", "db_art", "magazyn_opak", "magazyn_luz", "admin"]
+                "dostep": ["mod_koncowki", "mod_produkcja", "mod_kompletacja", "1", "2", "3", "4", "plan", "progress", "wydajnosc", "raporty", "db_art", "magazyn_opak", "magazyn_luz", "admin"]
             },
             "tetiana": {
                 "haslo": "operator123",
                 "rola": "operator",
                 "pelna_nazwa": "Tetiana Kantymyr",
-                "dostep": ["mod_koncowki", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak", "magazyn_luz"]
+                "dostep": ["mod_koncowki", "mod_kompletacja", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak", "magazyn_luz"]
             },
             "iryna": {
                 "haslo": "operator123",
                 "rola": "operator",
                 "pelna_nazwa": "Poberezhna Iryna",
-                "dostep": ["mod_koncowki", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak", "magazyn_luz"]
+                "dostep": ["mod_koncowki", "mod_kompletacja", "1", "2", "3", "4", "progress", "wydajnosc", "raporty", "magazyn_opak", "magazyn_luz"]
             }
         }
         for usr, info in domyslni_uzyt.items():
@@ -506,6 +667,7 @@ with app.app_context():
                 updated_by=None, updated_at=None
             ))
     db.session.commit()
+    synchronizuj_katalog_w_z_produktow()
 
 def pobierz_posortowane_produkty():
     posortowane = sorted(ArtykulModel.query.all(), key=lambda p: klucz_sortowania_kodu(p.kod))
@@ -713,6 +875,8 @@ def czy_ma_dostep_do_modulu(dostep_lista, rola, modul):
         return 'mod_koncowki' in dostep_lista or any(k in dostep_lista for k in ['1', '2', '3', '4'])
     if modul == 'produkcja':
         return 'mod_produkcja' in dostep_lista
+    if modul == 'kompletacja':
+        return 'mod_kompletacja' in dostep_lista
     return False
 
 def parse_iso_dt(iso_str):
@@ -873,6 +1037,7 @@ T = {
         "logowanie_tytul": "Logowanie do Systemu Produkcyjnego", "wybierz_modul_lbl": "Wybierz moduł systemu:",
         "mod_koncowki_nazwa": "📦 Końcówki Linii (Kompletacja / Palety / Raporty)",
         "mod_produkcja_nazwa": "⚙️ Moduł Produkcyjny (Linie 1–6 / Pracownicy / QR)",
+        "mod_kompletacja_nazwa": "🛒 Moduł Kompletacji (Stoły 1–3 / Paletyzacja / MIX)",
         "login": "Login:", "haslo": "Hasło:", "zaloguj": "Zaloguj się",
         "brak_dostepu": "Brak uprawnień do tej sekcji lub modułu!", "wyloguj": "Wyloguj",
         "zarzadzanie_uzyt": "Zarządzanie Użytkownikami i Uprawnieniami",
@@ -948,6 +1113,7 @@ T = {
         "logowanie_tytul": "Production System Login", "wybierz_modul_lbl": "Select system module:",
         "mod_koncowki_nazwa": "📦 Line Ends (Packing / Pallets / Reports)",
         "mod_produkcja_nazwa": "⚙️ Production Module (Lines 1–6 / Workers / QR)",
+        "mod_kompletacja_nazwa": "🛒 Order Picking Module (Tables 1–3 / Palletization / MIX)",
         "login": "Username:", "haslo": "Password:", "zaloguj": "Log in",
         "brak_dostepu": "No permissions for this section or module!", "wyloguj": "Log out",
         "zarzadzanie_uzyt": "Users & Permissions Management",
@@ -1023,6 +1189,7 @@ T = {
         "logowanie_tytul": "Вхід до Виробничої Системи", "wybierz_modul_lbl": "Оберіть модуль системи:",
         "mod_koncowki_nazwa": "📦 Кінці Ліній (Пакування / Палети / Звіти)",
         "mod_produkcja_nazwa": "⚙️ Виробничий Модуль (Лінії 1–6 / Працівники / QR)",
+        "mod_kompletacja_nazwa": "🛒 Модуль Комплектації (Столи 1–3 / Палетизація / MIX)",
         "login": "Логін:", "haslo": "Пароль:", "zaloguj": "Увійти",
         "brak_dostepu": "Немає прав доступу до цього розділу або модуля!", "wyloguj": "Вийти",
         "zarzadzanie_uzyt": "Керування Користувачами та Правами",
@@ -1098,6 +1265,7 @@ T = {
         "logowanie_tytul": "Inicio de Sesión del Sistema de Producción", "wybierz_modul_lbl": "Selecciona el módulo del sistema:",
         "mod_koncowki_nazwa": "📦 Finales de Línea (Empaque / Palés / Informes)",
         "mod_produkcja_nazwa": "⚙️ Módulo de Producción (Líneas 1–6 / Operarios / QR)",
+        "mod_kompletacja_nazwa": "🛒 Módulo de Preparación (Mesas 1–3 / Paletización / MIX)",
         "login": "Usuario:", "haslo": "Contraseña:", "zaloguj": "Iniciar sesión",
         "brak_dostepu": "¡Sin permisos para esta sección o módulo!", "wyloguj": "Cerrar sesión",
         "zarzadzanie_uzyt": "Gestión de Usuarios y Permisos",
@@ -1198,7 +1366,7 @@ LOGIN_TEMPLATE = """
         <label>{{ t.wybierz_modul_lbl }}</label>
         <div class="module-grid">
             <label class="module-card">
-                <input type="radio" name="modul" value="koncowki" {{ 'checked' if wybrany_modul != 'produkcja' else '' }}>
+                <input type="radio" name="modul" value="koncowki" {{ 'checked' if wybrany_modul not in ['produkcja', 'kompletacja'] else '' }}>
                 <div>
                     <div class="module-title">{{ t.mod_koncowki_nazwa }}</div>
                     <div class="module-desc">{{ t.prog_tab }} • {{ t.plan_tab }} • {{ t.raporty_tab }}</div>
@@ -1209,6 +1377,13 @@ LOGIN_TEMPLATE = """
                 <div>
                     <div class="module-title">{{ t.mod_produkcja_nazwa }}</div>
                     <div class="module-desc">{{ t.t_curr_work }} • {{ t.t_curr_stop }} • {{ t.scan_title }}</div>
+                </div>
+            </label>
+            <label class="module-card">
+                <input type="radio" name="modul" value="kompletacja" {{ 'checked' if wybrany_modul == 'kompletacja' else '' }}>
+                <div>
+                    <div class="module-title">{{ t.mod_kompletacja_nazwa }}</div>
+                    <div class="module-desc">Stoły 1–3 • Paletyzacja • Katalog W • MIX</div>
                 </div>
             </label>
         </div>
@@ -1232,7 +1407,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
   <title>{{ t.mod_produkcja_nazwa }}</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <style>
-- { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
     body { background-color: #f1f5f9; margin: 0; padding: 20px; color: #1e293b; }
     .container { max-width: 1320px; margin: auto; }
 
@@ -1256,6 +1431,8 @@ PRODUKCJA_MODULE_TEMPLATE = """
     .btn-end-shift:hover { background-color: #6d28d9; }
     .btn-switch { background-color: #16a34a; color: white; padding: 9px 14px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 0.88rem; text-decoration: none; display: inline-block; }
     .btn-switch:hover { background-color: #15803d; }
+    .btn-komp { background-color: #6d28d9; color: white; padding: 9px 14px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 0.88rem; text-decoration: none; display: inline-block; }
+    .btn-komp:hover { background-color: #5b21b6; }
     .btn-report { background-color: #ea580c; color: white; padding: 9px 14px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 0.88rem; text-decoration: none; display: inline-block; }
     .btn-report:hover { background-color: #c2410c; }
     .btn-logout { background-color: #dc2626; color: white; padding: 9px 14px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 0.88rem; text-decoration: none; display: inline-block; }
@@ -1392,6 +1569,9 @@ PRODUKCJA_MODULE_TEMPLATE = """
         {% if role == 'admin' or can_access_koncowki %}
           <a href="/przelacz-modul/koncowki" class="btn-switch">🔀 {{ t.mod_koncowki_nazwa.split('(')[0] }}</a>
         {% endif %}
+        {% if role == 'admin' or can_access_kompletacja %}
+          <a href="/przelacz-modul/kompletacja" class="btn-komp">🛒 {{ t.mod_kompletacja_nazwa.split('(')[0] }}</a>
+        {% endif %}
         <a href="/logout" class="btn-logout">🔒 {{ t.wyloguj }}</a>
       </div>
     </div>
@@ -1426,6 +1606,9 @@ PRODUKCJA_MODULE_TEMPLATE = """
         <a href="/reset-zmiana" class="btn-end-shift">⏹ {{ t.zmien_zm }}</a>
         {% if role == 'admin' or can_access_koncowki %}
           <a href="/przelacz-modul/koncowki" class="btn-switch">🔀 {{ t.mod_koncowki_nazwa.split('(')[0] }}</a>
+        {% endif %}
+        {% if role == 'admin' or can_access_kompletacja %}
+          <a href="/przelacz-modul/kompletacja" class="btn-komp">🛒 {{ t.mod_kompletacja_nazwa.split('(')[0] }}</a>
         {% endif %}
         {% if role == 'admin' or 'raporty' in dostep %}
           <a href="/przelacz-modul/koncowki?linia=raporty" class="btn-report">📈 {{ t.raporty_tab }}</a>
@@ -1575,6 +1758,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
           <div style="margin-top: 12px; display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.85rem;">
             <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_produkcja" checked style="width:auto;"> Moduł Produkcyjny</label>
             <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_koncowki" checked style="width:auto;"> Moduł Końcówki Linii</label>
+            <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_kompletacja" checked style="width:auto;"> Moduł Kompletacji</label>
             <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="1" checked style="width:auto;"> {{ t.linia_1 }}</label>
             <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="2" checked style="width:auto;"> {{ t.linia_2 }}</label>
             <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="3" checked style="width:auto;"> {{ t.linia_3 }}</label>
@@ -2989,6 +3173,9 @@ KONCOWKI_TEMPLATE = """
             {% if role == 'admin' or can_access_produkcja %}
                 <a href="/przelacz-modul/produkcja" style="background: #0284c7; color: white; padding: 6px 12px; border-radius: 4px; text-decoration: none; font-size: 13px; font-weight: bold;">🔀 {{ t.mod_produkcja_nazwa.split('(')[0] }}</a>
             {% endif %}
+            {% if role == 'admin' or can_access_kompletacja %}
+                <a href="/przelacz-modul/kompletacja" style="background: #6d28d9; color: white; padding: 6px 12px; border-radius: 4px; text-decoration: none; font-size: 13px; font-weight: bold;">🛒 {{ t.mod_kompletacja_nazwa.split('(')[0] }}</a>
+            {% endif %}
             <a href="/logout" style="background: #dc3545; color: white; padding: 6px 12px; border-radius: 4px; text-decoration: none; font-size: 13px; font-weight: bold;">{{ t.wyloguj }}</a>
         </div>
     </div>
@@ -3418,6 +3605,9 @@ KONCOWKI_TEMPLATE = """
                                 <option value="wydajnosc_rbh">⚡ {{ t.wydajnosc_tab }} (rbh — {{ t.th_linia }} 1–6 / {{ t.th_zmiana }} 1–2)</option>
                                 <option value="monitoring_linie_pracownicy">👥 {{ t.mod_produkcja_nazwa }} (Zdarzenia + Sumy pracowników + Zmiany)</option>
                             </optgroup>
+                            <optgroup label="{{ t.mod_kompletacja_nazwa }}">
+                                <option value="kompletacja_dzien">🛒 Raport Kompletacji (Stoły 1–3 / Klienci / MHD i partie L)</option>
+                            </optgroup>
                         </select>
                         <button type="submit" style="background: #fd7e14; color: white;">📥 XLSX</button>
                     </form>
@@ -3492,6 +3682,7 @@ KONCOWKI_TEMPLATE = """
                     <div style="display: flex; gap: 15px; margin-top: 5px; flex-wrap: wrap; font-size: 13px;">
                         <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_koncowki" checked style="width:auto; margin:0;"> {{ t.mod_koncowki_nazwa }}</label>
                         <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_produkcja" checked style="width:auto; margin:0;"> {{ t.mod_produkcja_nazwa }}</label>
+                        <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_kompletacja" checked style="width:auto; margin:0;"> {{ t.mod_kompletacja_nazwa }}</label>
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="1" checked style="width:auto; margin:0;"> {{ t.linia_1 }}</label>
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="2" checked style="width:auto; margin:0;"> {{ t.linia_2 }}</label>
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="3" checked style="width:auto; margin:0;"> {{ t.linia_3 }}</label>
@@ -3634,6 +3825,637 @@ KONCOWKI_TEMPLATE = """
 </html>
 """
 
+KOMPLETACJA_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Moduł Kompletacji — Stoły 1–3 / Paletyzacja / Katalog W</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #f0f2f5; margin: 0; padding: 20px; color: #1e293b; }
+        .wrap { max-width: 1380px; margin: 0 auto; background: white; padding: 22px 26px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+        .header-bar { display: flex; justify-content: space-between; align-items: center; background: #ede9fe; border: 1px solid #c4b5fd; padding: 10px 15px; border-radius: 8px; margin-bottom: 18px; flex-wrap: wrap; gap: 10px; }
+        .lang-box { display: inline-flex; gap: 4px; background: white; padding: 3px 6px; border-radius: 6px; border: 1px solid #cbd5e1; }
+        .lang-btn { padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; text-decoration: none; color: #334155; }
+        .lang-btn.active { background: #6d28d9; color: white; }
+        .btn-nav { padding: 7px 13px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 13px; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+        .btn-purple { background: #6d28d9; color: white; }
+        .btn-purple:hover { background: #5b21b6; }
+        .btn-blue { background: #0284c7; color: white; }
+        .btn-green { background: #16a34a; color: white; }
+        .btn-red { background: #dc3545; color: white; }
+        .btn-outline-purple { background: white; color: #6d28d9; border: 2px solid #6d28d9; }
+        .btn-outline-purple:hover { background: #f5f3ff; }
+        .alert { padding: 11px 15px; border-radius: 7px; margin-bottom: 14px; font-weight: bold; font-size: 13px; }
+        .alert-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+        .alert-err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+        .summary-strip { background: #f8fafc; border-radius: 8px; padding: 12px 16px; border: 1px solid #cbd5e1; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 16px; }
+        .prog-track { flex: 1; min-width: 220px; height: 14px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+        .prog-fill { height: 100%; background: linear-gradient(90deg, #6d28d9, #10b981); transition: width 0.35s; }
+        .tabs { display: flex; gap: 6px; margin-bottom: 18px; border-bottom: 2px solid #ddd; padding-bottom: 10px; flex-wrap: wrap; }
+        .tabs a { padding: 10px 16px; background: #e2e6ea; color: #333; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px; }
+        .tabs a.active { background: #6d28d9; color: white; }
+        .sec-box { background: #fafafe; border: 1px solid #ddd6fe; border-radius: 8px; padding: 18px; margin-bottom: 18px; }
+        .sec-box h3 { margin-top: 0; color: #4c1d95; }
+        .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+        .row > div { flex: 1; min-width: 170px; }
+        label { font-weight: bold; display: block; margin-top: 8px; color: #334155; font-size: 12.5px; }
+        input, select { width: 100%; padding: 8px 10px; margin-top: 4px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; font-size: 13.5px; background: #fff; }
+        input[readonly] { background: #e2e8f0; font-weight: bold; color: #1e293b; }
+        table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; background: white; }
+        th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+        th { background: #f1f5f9; color: #334155; font-weight: bold; }
+        tr.selected-row td { background: #ede9fe !important; }
+        .editor-panel { background: #f5f3ff; border: 2px solid #8b5cf6; border-radius: 10px; padding: 18px; margin-top: 18px; }
+        .editor-grid { display: grid; grid-template-columns: 1fr 1.15fr; gap: 16px; margin-top: 12px; }
+        @media (max-width: 960px) { .editor-grid { grid-template-columns: 1fr; } }
+        .sub-card { background: white; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; }
+        .sub-card h4 { margin-top: 0; color: #1e293b; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
+        .pal-pills { display: flex; gap: 6px; margin-top: 4px; }
+        .pal-pill { flex: 1; text-align: center; padding: 7px; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 13px; background: #f8fafc; margin-top: 0; }
+        .pal-pill input { display: none; }
+        .pal-pill.active { background: #6d28d9; color: white; border-color: #6d28d9; }
+        .station-overlay { background: #faf5ff; border: 2px dashed #6d28d9; border-radius: 12px; padding: 30px 18px; text-align: center; margin-bottom: 18px; }
+        .station-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; max-width: 920px; margin: 16px auto 0 auto; }
+        .st-pick-btn { background: white; border: 2px solid #8b5cf6; border-radius: 10px; padding: 16px 12px; cursor: pointer; font-weight: bold; font-size: 15px; color: #3b0764; }
+        .st-pick-btn:hover { background: #6d28d9; color: white; }
+        .station-banner { background: #ede9fe; border: 1px solid #c4b5fd; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+        .tables-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(410px, 1fr)); gap: 16px; }
+        .order-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 13px; background: #f8fafc; margin-bottom: 12px; }
+        .order-card.done { background: #f0fdf4; border-color: #86efac; }
+        .l-item-box { background: white; border: 1px solid #ddd6fe; border-left: 4px solid #6d28d9; border-radius: 6px; padding: 9px 11px; margin-top: 8px; }
+        .badge { display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: bold; }
+        .b-purple { background: #ede9fe; color: #5b21b6; }
+        .b-green { background: #dcfce7; color: #166534; }
+        .b-amber { background: #fef3c7; color: #92400e; }
+        .b-slate { background: #e2e8f0; color: #334155; }
+    </style>
+    <script>
+        function przeliczPalete() {
+            const kNaW = parseInt(document.getElementById('inp_kartony_na_warstwie')?.value || '0', 10) || 0;
+            const warstw = parseInt(document.getElementById('inp_ilosc_warstw')?.value || '0', 10) || 0;
+            const luzWKart = parseInt(document.getElementById('inp_ilosc_luzu_w_kartonie')?.value || '1', 10) || 1;
+            const maksKart = kNaW * warstw;
+            const maksSzt = maksKart * luzWKart;
+            const out = document.getElementById('out_maks_paleta');
+            if (out) {
+                out.value = maksKart > 0 ? `${maksKart} kartonów / ${maksSzt} szt.` : '0 kartonów / 0 szt.';
+            }
+        }
+
+        function wybierzTypPalety(val) {
+            document.querySelectorAll('.pal-pill').forEach(el => {
+                const inp = el.querySelector('input');
+                if (inp && inp.value === val) {
+                    inp.checked = true;
+                    el.classList.add('active');
+                } else {
+                    el.classList.remove('active');
+                }
+            });
+        }
+
+        function dodajWierszLuzu() {
+            const tbody = document.getElementById('luzyWBody');
+            if (!tbody) return;
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td><input type="text" name="l_indeks[]" list="dl_luzy_katalog" placeholder="np. LKAN-0400-0002" required style="margin-top:0;"></td>
+                <td><input type="text" name="l_nazwa[]" placeholder="Nazwa indeksu luzu" style="margin-top:0;"></td>
+                <td><input type="number" name="l_ilosc_na_w[]" value="1" min="1" required style="width:80px; margin-top:0;"></td>
+                <td><input type="text" name="l_jm[]" value="szt." style="width:60px; margin-top:0;"></td>
+                <td><button type="button" onclick="this.closest('tr').remove()" style="background:#fee2e2; color:#b91c1c; border:none; padding:5px 9px; border-radius:5px; font-weight:bold; cursor:pointer;">🗑️ Usuń</button></td>
+            `;
+            tbody.appendChild(tr);
+        }
+
+        function ustawPodpowiedzLuzu(selectEl, mhdInputId, partiaInputId) {
+            const opt = selectEl.options[selectEl.selectedIndex];
+            if (!opt || !opt.value) return;
+            const d = opt.getAttribute('data-mhd') || '';
+            const p = opt.getAttribute('data-partia') || '';
+            const mhdEl = document.getElementById(mhdInputId);
+            const parEl = document.getElementById(partiaInputId);
+            if (mhdEl && d) mhdEl.value = d;
+            if (parEl && p) parEl.value = p;
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            przeliczPalete();
+        });
+    </script>
+</head>
+<body>
+<div class="wrap">
+    <div class="header-bar">
+        <div>
+            <b>🛒 {{ t.mod_kompletacja_nazwa }}</b> |
+            <b>{{ t.zalog_op }}:</b> {{ pelna_nazwa }} ({{ role }})
+            {% if aktywny_stol %}
+                | 🪑 Stanowisko: <b>{{ 'Wszystkie stoły (1–3)' if aktywny_stol == 'ALL' else 'Stół ' + aktywny_stol }}</b>
+            {% endif %}
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <div class="lang-box">
+                <a href="/set-lang/pl" class="lang-btn {{ 'active' if lang == 'pl' else '' }}">PL</a>
+                <a href="/set-lang/en" class="lang-btn {{ 'active' if lang == 'en' else '' }}">EN</a>
+                <a href="/set-lang/uk" class="lang-btn {{ 'active' if lang == 'uk' else '' }}">UK</a>
+                <a href="/set-lang/es" class="lang-btn {{ 'active' if lang == 'es' else '' }}">ES</a>
+            </div>
+            {% if role == 'admin' or can_access_koncowki %}
+                <a href="/przelacz-modul/koncowki" class="btn-nav btn-green">🔀 {{ t.mod_koncowki_nazwa.split('(')[0] }}</a>
+            {% endif %}
+            {% if role == 'admin' or can_access_produkcja %}
+                <a href="/przelacz-modul/produkcja" class="btn-nav btn-blue">🔀 {{ t.mod_produkcja_nazwa.split('(')[0] }}</a>
+            {% endif %}
+            <a href="/logout" class="btn-nav btn-red">{{ t.wyloguj }}</a>
+        </div>
+    </div>
+
+    {% if komunikat %}<div class="alert alert-ok">✅ {{ komunikat }}</div>{% endif %}
+    {% if blad %}<div class="alert alert-err">⚠️ {{ blad }}</div>{% endif %}
+
+    <div class="summary-strip">
+        <form method="GET" action="/kompletacja" style="display:flex; align-items:center; gap:10px; margin:0;">
+            <input type="hidden" name="tab" value="{{ aktywna_karta }}">
+            <label style="margin:0;">📅 Data zleceń / kompletacji:</label>
+            <input type="date" name="data" value="{{ wybrana_data }}" onchange="this.form.submit()" style="width:auto; margin:0; font-weight:bold;">
+        </form>
+        <div style="font-size:14px;">
+            📊 Postęp kompletacji (<b>{{ wybrana_data }}</b>): <b>{{ suma_spakowana }} / {{ suma_zamowiona }} szt.</b>
+        </div>
+        <div class="prog-track">
+            <div class="prog-fill" style="width: {{ [procent_kompletacji, 100]|min }}%;"></div>
+        </div>
+        <div style="font-weight:bold; color:#4c1d95;">{{ procent_kompletacji }}%</div>
+    </div>
+
+    <div class="tabs">
+        <a href="/kompletacja?tab=stoly&data={{ wybrana_data }}" class="{{ 'active' if aktywna_karta == 'stoly' else '' }}">🪑 Stoły kompletacyjne (1–3) i Historia ({{ historia_dnia|length }})</a>
+        <a href="/kompletacja?tab=zlecenia&data={{ wybrana_data }}" class="{{ 'active' if aktywna_karta == 'zlecenia' else '' }}">📋 Zlecenia klientów i Przypisywanie ({{ zamowienia_dnia|length }})</a>
+        <a href="/kompletacja?tab=katalog&data={{ wybrana_data }}" class="{{ 'active' if aktywna_karta == 'katalog' else '' }}">📚 Katalog wyrobów W ({{ katalog_w|length }})</a>
+    </div>
+
+    {% if aktywna_karta == 'stoly' %}
+        {% if not aktywny_stol %}
+        <div class="station-overlay">
+            <h2 style="margin-top:0; color:#4c1d95;">🪑 Wybierz swoje stanowisko kompletacyjne (Wariant A)</h2>
+            <p style="color:#475569; max-width:650px; margin:0 auto;">Wybierz stół, przy którym dziś pracujesz. Na ekranie zobaczysz zlecenia przypisane do Twojego stołu oraz pola do wpisania <b>daty MHD i partii dla każdego indeksu luzu (L)</b>.</p>
+            <form method="POST" action="/kompletacja/wybierz-stol" class="station-cards">
+                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                <button type="submit" name="stol_nr" value="1" class="st-pick-btn">🪑 Stół 1<div style="font-size:12px; font-weight:normal; margin-top:4px;">Stanowisko kompletacji nr 1</div></button>
+                <button type="submit" name="stol_nr" value="2" class="st-pick-btn">🪑 Stół 2<div style="font-size:12px; font-weight:normal; margin-top:4px;">Stanowisko kompletacji nr 2</div></button>
+                <button type="submit" name="stol_nr" value="3" class="st-pick-btn">🪑 Stół 3<div style="font-size:12px; font-weight:normal; margin-top:4px;">Stanowisko kompletacji nr 3</div></button>
+                <button type="submit" name="stol_nr" value="ALL" class="st-pick-btn" style="background:#f8fafc; border-color:#64748b; color:#1e293b;">👁️ Podgląd wszystkich (1–3)<div style="font-size:12px; font-weight:normal; margin-top:4px;">Widok brygadzisty / lidera</div></button>
+            </form>
+        </div>
+        {% else %}
+        <div class="station-banner">
+            <div>
+                🪑 Aktywne stanowisko: <b>{{ 'Wszystkie stoły (1–3)' if aktywny_stol == 'ALL' else 'Stół ' + aktywny_stol }}</b> |
+                👤 Operator: <b>{{ pelna_nazwa }}</b>
+            </div>
+            <form method="POST" action="/kompletacja/wybierz-stol" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:0;">
+                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                <span style="font-size:12px; font-weight:bold; color:#4c1d95;">Przełącz stół:</span>
+                <button type="submit" name="stol_nr" value="1" class="btn-nav {{ 'btn-purple' if aktywny_stol == '1' else 'btn-outline-purple' }}" style="padding:5px 10px;">Stół 1</button>
+                <button type="submit" name="stol_nr" value="2" class="btn-nav {{ 'btn-purple' if aktywny_stol == '2' else 'btn-outline-purple' }}" style="padding:5px 10px;">Stół 2</button>
+                <button type="submit" name="stol_nr" value="3" class="btn-nav {{ 'btn-purple' if aktywny_stol == '3' else 'btn-outline-purple' }}" style="padding:5px 10px;">Stół 3</button>
+                <button type="submit" name="stol_nr" value="ALL" class="btn-nav {{ 'btn-purple' if aktywny_stol == 'ALL' else 'btn-outline-purple' }}" style="padding:5px 10px;">Wszystkie (1–3)</button>
+            </form>
+        </div>
+
+        <div class="tables-grid">
+            {% set wyswietlane_stoly = ['1', '2', '3'] if aktywny_stol == 'ALL' else [aktywny_stol] %}
+            {% for snr in wyswietlane_stoly %}
+            {% set lista_z = zlecenia_na_stolach.get(snr, []) %}
+            <div class="sec-box">
+                <h3>🪑 Stół {{ snr }} <span class="badge b-purple">{{ lista_z|length }} zleceń</span></h3>
+                {% if not lista_z %}
+                    <p style="color:#64748b; font-size:13px;">Brak zleceń przypisanych do Stołu {{ snr }} na dzień {{ wybrana_data }}.</p>
+                {% else %}
+                    {% for z in lista_z %}
+                    {% set kw = katalog_w_map.get(z.indeks_w) %}
+                    {% set luzy_w = luzy_dla_w_map.get(z.indeks_w, []) %}
+                    {% set pozostalo_z = [z.ilosc_w - z.ilosc_spakowana, 0]|max %}
+                    <div class="order-card {{ 'done' if z.status == 'ZAKONCZONE' else '' }}">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+                            <div>
+                                <div style="font-size:14.5px; font-weight:bold; color:#1e1b4b;">{{ z.indeks_w }} — {{ z.nazwa_w }}</div>
+                                <div style="font-size:12px; color:#475569; margin-top:2px;">
+                                    Zlecenie: <b>{{ z.nr_zlecenia or '-' }}</b> | Klient: <b>{{ z.klient }}</b> ({{ z.oddzial_klienta or '-' }})
+                                </div>
+                            </div>
+                            <div style="text-align:right;">
+                                <span class="badge {{ 'b-green' if z.status == 'ZAKONCZONE' else 'b-amber' }}">{{ z.status }}</span>
+                                <div style="font-size:13px; font-weight:bold; margin-top:3px;">Spakowano: {{ z.ilosc_spakowana }} / {{ z.ilosc_w }} {{ z.jm }}</div>
+                            </div>
+                        </div>
+
+                        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+                            <span class="badge b-slate">Min. MHD klienta: {{ z.data_minimalna or 'Brak' }}</span>
+                            {% if kw %}
+                                {% set maks_k = (kw.kartony_na_warstwie or 0) * (kw.ilosc_warstw or 0) %}
+                                <span class="badge b-purple">Paleta: {{ kw.typ_palety or 'EUR' }} | {{ kw.kartony_na_warstwie }}×{{ kw.ilosc_warstw }} ({{ maks_k }} kart.)</span>
+                                {% if kw.karton_okar %}<span class="badge b-slate">OKAR: {{ kw.karton_okar }}</span>{% endif %}
+                                {% if kw.wieczko_okaw %}<span class="badge b-slate">OKAW: {{ kw.wieczko_okaw }}</span>{% endif %}
+                                <span class="badge b-slate">Szt. w kartonie: {{ kw.ilosc_luzu_w_kartonie }}</span>
+                            {% endif %}
+                        </div>
+
+                        {% if z.status != 'ZAKONCZONE' %}
+                        <form method="POST" action="/kompletacja/zatwierdz-pakowanie" style="margin-top:10px; border-top:1px solid #cbd5e1; padding-top:8px;">
+                            <input type="hidden" name="zamowienie_id" value="{{ z.id }}">
+                            <input type="hidden" name="stol_nr" value="{{ snr }}">
+                            <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+
+                            <div class="row">
+                                <div>
+                                    <label>Ilość pakowana teraz ({{ z.jm }} W):</label>
+                                    <input type="number" name="ilosc_pakowana" value="{{ pozostalo_z if pozostalo_z > 0 else z.ilosc_w }}" min="1" required>
+                                </div>
+                                <div>
+                                    <label>Zmiana:</label>
+                                    <select name="zmiana">
+                                        <option value="1" {{ 'selected' if wypr_zmiana != '2' else '' }}>Zmiana 1</option>
+                                        <option value="2" {{ 'selected' if wypr_zmiana == '2' else '' }}>Zmiana 2</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label>Paleta MIX / Nr nośnika:</label>
+                                    <input type="text" name="paleta_mix" placeholder="np. MIX-01 lub puste">
+                                </div>
+                            </div>
+
+                            <div style="font-size:12px; font-weight:bold; color:#4c1d95; margin-top:10px;">
+                                🔗 Skład luzu (L) — wpisz datę MHD i partię dla każdego spakowanego L ({{ luzy_w|length }} pozycji):
+                            </div>
+
+                            {% for lw in luzy_w %}
+                            {% set dostepne_stany = stany_luzow_by_idx.get(lw.indeks_luzu, []) %}
+                            <div class="l-item-box">
+                                <input type="hidden" name="l_indeks[]" value="{{ lw.indeks_luzu }}">
+                                <input type="hidden" name="l_nazwa[]" value="{{ lw.nazwa_luzu }}">
+                                <input type="hidden" name="l_przelicznik[]" value="{{ lw.ilosc_na_w }}">
+                                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
+                                    <div style="font-size:12.5px;">
+                                        <b>{{ lw.indeks_luzu }}</b> — {{ lw.nazwa_luzu or 'Indeks luzu' }}
+                                        <span class="badge b-purple">Przelicznik: {{ lw.ilosc_na_w }} {{ lw.jm }} / 1 W</span>
+                                    </div>
+                                    {% if dostepne_stany %}
+                                    <select onchange="ustawPodpowiedzLuzu(this, 'mhd_{{ z.id }}_{{ loop.index }}', 'partia_{{ z.id }}_{{ loop.index }}')" style="font-size:11px; padding:4px 6px; margin:0; max-width:250px;">
+                                        <option value="">-- Podpowiedź z mag. luzów ({{ dostepne_stany|length }}) --</option>
+                                        {% for st in dostepne_stany %}
+                                        <option value="{{ st.id }}" data-mhd="{{ st.data_przyjecia }}" data-partia="{{ st.partia }}">Partia: {{ st.partia or '-' }} | Data: {{ st.data_przyjecia }} ({{ st.ilosc }} szt.)</option>
+                                        {% endfor %}
+                                    </select>
+                                    {% endif %}
+                                </div>
+                                <div class="row">
+                                    <div>
+                                        <label>Spakowana data MHD (L):</label>
+                                        <input type="date" id="mhd_{{ z.id }}_{{ loop.index }}" name="l_mhd[]" value="{{ z.data_minimalna }}" required>
+                                    </div>
+                                    <div>
+                                        <label>Spakowany numer partii (L):</label>
+                                        <input type="text" id="partia_{{ z.id }}_{{ loop.index }}" name="l_partia[]" placeholder="np. L26345" required>
+                                    </div>
+                                    <div>
+                                        <label>Ilość tego L (opcjonalnie):</label>
+                                        <input type="number" name="l_ilosc_reczna[]" min="1" placeholder="Auto: {{ (pozostalo_z if pozostalo_z > 0 else z.ilosc_w) * lw.ilosc_na_w }}">
+                                    </div>
+                                </div>
+                            </div>
+                            {% endfor %}
+
+                            <div style="margin-top:8px;">
+                                <label>Uwagi operatora (opcjonalnie):</label>
+                                <input type="text" name="uwagi" placeholder="np. Pełna paleta EUR, etykiety OK">
+                            </div>
+
+                            <button type="submit" class="btn-nav btn-green" style="width:100%; justify-content:center; padding:10px; margin-top:10px; font-size:14px;">
+                                ✅ Zatwierdź spakowanie na Stole {{ snr }}
+                            </button>
+                        </form>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="sec-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <h3 style="margin:0;">📜 Historia kompletacji ({{ wybrana_data }})</h3>
+                <a href="/kompletacja/raport/{{ wybrana_data }}" class="btn-nav btn-green">📥 Pobierz Raport Excel Kompletacji ({{ wybrana_data }})</a>
+            </div>
+            {% if historia_dnia %}
+            <div style="overflow-x:auto;">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Godz.</th><th>Stół</th><th>Zlecenie / Klient</th><th>Wyrób W</th><th>Ilość W</th>
+                        <th>Składnik Luzu (L)</th><th>Ilość L</th><th>Spakowane MHD</th><th>Partia L</th>
+                        <th>Opakowania / Paleta</th><th>MIX</th><th>Operator</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for h in historia_dnia %}
+                    <tr>
+                        <td>{{ h.godzina }}</td>
+                        <td><b>Stół {{ h.stol_nr }}</b></td>
+                        <td><b>{{ h.nr_zlecenia or '-' }}</b><br><span style="font-size:11px; color:#64748b;">{{ h.klient }} {{ h.oddzial_klienta }}</span></td>
+                        <td><b>{{ h.indeks_w }}</b><br><span style="font-size:11px;">{{ h.nazwa_w }}</span></td>
+                        <td><b>{{ h.ilosc_spakowana }} {{ h.jm }}</b></td>
+                        <td><b>{{ h.indeks_luzu }}</b><br><span style="font-size:11px;">{{ h.nazwa_luzu }}</span></td>
+                        <td><b>{{ h.ilosc_luzu_spakowana }} szt.</b></td>
+                        <td><b>{{ h.data_przydatnosci_spakowana }}</b></td>
+                        <td><b>{{ h.numer_partii }}</b></td>
+                        <td style="font-size:11px;">
+                            Paleta: <b>{{ h.typ_palety or '-' }}</b>
+                            {% if h.karton_okar %}<br>OKAR: {{ h.karton_okar }}{% endif %}
+                            {% if h.wieczko_okaw %}<br>OKAW: {{ h.wieczko_okaw }}{% endif %}
+                        </td>
+                        <td>{{ h.paleta_mix or '-' }}</td>
+                        <td>{{ h.operator }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            {% else %}
+            <p style="color:#64748b; margin-top:10px;">Brak zapisanych kompletacji dla daty {{ wybrana_data }}.</p>
+            {% endif %}
+        </div>
+
+    {% elif aktywna_karta == 'zlecenia' %}
+        <div class="sec-box">
+            <h3>➕ Dodaj zlecenie klienta do kompletacji</h3>
+            <form method="POST" action="/kompletacja/dodaj-zlecenie" class="row">
+                <input type="hidden" name="data_zlecenia" value="{{ wybrana_data }}">
+                <div><label>Nr zlecenia / zamówienia:</label><input type="text" name="nr_zlecenia" placeholder="np. ZAM-2026-104"></div>
+                <div><label>Klient:</label><input type="text" name="klient" placeholder="np. Lidl DE / Aldi" required></div>
+                <div><label>Oddział / magazyn klienta:</label><input type="text" name="oddzial_klienta" placeholder="np. Magazyn Centralny"></div>
+                <div style="flex: 1.5;">
+                    <label>Wyrób gotowy (W):</label>
+                    <select name="indeks_w" required>
+                        <option value="">-- Wybierz wyrób W z katalogu --</option>
+                        {% for kw in katalog_w %}
+                        <option value="{{ kw.indeks_w }}">{{ kw.indeks_w }} — {{ kw.nazwa_w }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div><label>Ilość W (szt.):</label><input type="number" name="ilosc_w" min="1" placeholder="np. 720" required></div>
+                <div><label>Min. data MHD klienta:</label><input type="date" name="data_minimalna"></div>
+                <div>
+                    <label>Przypisz od razu do stołu:</label>
+                    <select name="stol_nr">
+                        <option value="">-- Nieprzypisane --</option>
+                        <option value="1">Stół 1</option>
+                        <option value="2">Stół 2</option>
+                        <option value="3">Stół 3</option>
+                    </select>
+                </div>
+                <div style="flex:0 0 auto;"><button type="submit" class="btn-nav btn-purple" style="padding:9px 18px;">💾 Dodaj zlecenie</button></div>
+            </form>
+        </div>
+
+        <div class="sec-box">
+            <h3>📋 Lista zleceń na dzień {{ wybrana_data }} ({{ zamowienia_dnia|length }})</h3>
+            {% if zamowienia_dnia %}
+            <div style="overflow-x:auto;">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Nr zlecenia</th><th>Klient / Oddział</th><th>Wyrób W</th><th>Składniki L</th>
+                        <th>Ilość (Spak. / Zam.)</th><th>Min. MHD</th><th>Status</th><th>Przypisany stół</th><th>Akcja</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for z in zamowienia_dnia %}
+                    {% set luzy_w = luzy_dla_w_map.get(z.indeks_w, []) %}
+                    <tr>
+                        <td><b>{{ z.nr_zlecenia or '-' }}</b></td>
+                        <td><b>{{ z.klient }}</b><br><span style="font-size:11px; color:#64748b;">{{ z.oddzial_klienta or '-' }}</span></td>
+                        <td><b>{{ z.indeks_w }}</b><br><span style="font-size:12px;">{{ z.nazwa_w }}</span></td>
+                        <td style="font-size:11.5px;">
+                            {% for lw in luzy_w %}
+                                <div>• <b>{{ lw.indeks_luzu }}</b> (×{{ lw.ilosc_na_w }})</div>
+                            {% else %}
+                                <span style="color:#94a3b8;">Brak L</span>
+                            {% endfor %}
+                        </td>
+                        <td><b>{{ z.ilosc_spakowana }} / {{ z.ilosc_w }} {{ z.jm }}</b></td>
+                        <td>{{ z.data_minimalna or '-' }}</td>
+                        <td><span class="badge {{ 'b-green' if z.status == 'ZAKONCZONE' else ('b-purple' if z.stol_nr else 'b-amber') }}">{{ z.status }}</span></td>
+                        <td>
+                            <form method="POST" action="/kompletacja/przypisz-stol" style="display:flex; gap:6px; align-items:center; margin:0;">
+                                <input type="hidden" name="zamowienie_id" value="{{ z.id }}">
+                                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                                <select name="stol_nr" onchange="this.form.submit()" style="margin:0; padding:5px 8px; font-weight:bold;">
+                                    <option value="" {{ 'selected' if not z.stol_nr else '' }}>-- Brak --</option>
+                                    <option value="1" {{ 'selected' if z.stol_nr == '1' else '' }}>Stół 1</option>
+                                    <option value="2" {{ 'selected' if z.stol_nr == '2' else '' }}>Stół 2</option>
+                                    <option value="3" {{ 'selected' if z.stol_nr == '3' else '' }}>Stół 3</option>
+                                </select>
+                            </form>
+                        </td>
+                        <td>
+                            <a href="/kompletacja/usun-zlecenie/{{ z.id }}?data={{ wybrana_data }}" style="color:#dc2626; font-weight:bold; text-decoration:none;" onclick="return confirm('Usunąć zlecenie?')">[Usuń]</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            {% else %}
+            <p style="color:#64748b;">Brak zleceń dla daty {{ wybrana_data }}.</p>
+            {% endif %}
+        </div>
+
+    {% elif aktywna_karta == 'katalog' %}
+        <div class="sec-box">
+            <h3>📚 Katalog wyrobów gotowych (W)</h3>
+            <form method="POST" action="/kompletacja/zapisz-w" class="row">
+                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                <div><label>ID wyrobu (W):</label><input type="text" name="indeks_w" placeholder="np. WWRA-0400-0038" required></div>
+                <div style="flex:2;"><label>Nazwa wyrobu W:</label><input type="text" name="nazwa_w" placeholder="Pełna nazwa wyrobu" required></div>
+                <div><label>j.m.:</label><input type="text" name="jm" value="szt."></div>
+                <div><label>Powiązany indeks luzu (podstawowy):</label><input type="text" name="indeks_luzu" placeholder="np. LWRA-0400-0064"></div>
+                <div style="flex:0 0 auto;"><button type="submit" class="btn-nav btn-purple" style="padding:9px 18px;">💾 Zapisz w katalogu</button></div>
+            </form>
+
+            <div style="overflow-x:auto; max-height:360px; overflow-y:auto; margin-top:14px; border:1px solid #cbd5e1; border-radius:6px;">
+            <table style="margin-top:0;">
+                <thead>
+                    <tr>
+                        <th>ID wyrobu (W)</th>
+                        <th>Nazwa wyrobu</th>
+                        <th>j.m.</th>
+                        <th>Indeks luzu (L)</th>
+                        <th>Paletyzacja / Opakowania</th>
+                        <th>Akcja</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for kw in katalog_w %}
+                    {% set luzy_tej_w = luzy_dla_w_map.get(kw.indeks_w, []) %}
+                    {% set maks_kart = (kw.kartony_na_warstwie or 0) * (kw.ilosc_warstw or 0) %}
+                    <tr class="{{ 'selected-row' if edytowany_w and edytowany_w.indeks_w == kw.indeks_w else '' }}">
+                        <td><b>{{ kw.indeks_w }}</b></td>
+                        <td>{{ kw.nazwa_w }}</td>
+                        <td>{{ kw.jm }}</td>
+                        <td>
+                            {% if luzy_tej_w|length > 1 %}
+                                <span class="badge b-purple">Wielokrotny / Lista L ({{ luzy_tej_w|length }})</span>
+                            {% elif luzy_tej_w|length == 1 %}
+                                <b>{{ luzy_tej_w[0].indeks_luzu }}</b>
+                            {% else %}
+                                {{ kw.indeks_luzu or '-' }}
+                            {% endif %}
+                        </td>
+                        <td style="font-size:12px;">
+                            {% if maks_kart > 0 %}
+                                {{ kw.typ_palety or 'EUR' }}: {{ kw.kartony_na_warstwie }}×{{ kw.ilosc_warstw }} = <b>{{ maks_kart }} kart.</b> ({{ maks_kart * (kw.ilosc_luzu_w_kartonie or 1) }} szt.)
+                            {% else %}
+                                <span style="color:#94a3b8;">Nie skonfigurowano</span>
+                            {% endif %}
+                            {% if kw.karton_okar %} | OKAR: <b>{{ kw.karton_okar }}</b>{% endif %}
+                            {% if kw.wieczko_okaw %} | OKAW: <b>{{ kw.wieczko_okaw }}</b>{% endif %}
+                        </td>
+                        <td>
+                            <a href="/kompletacja?tab=katalog&data={{ wybrana_data }}&edit_w={{ kw.indeks_w }}#panel-edycji-w" class="btn-nav btn-outline-purple" style="padding:4px 10px; font-size:12px;">✏️ Edytuj paletyzację i L</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+
+            {% if edytowany_w %}
+            <datalist id="dl_luzy_katalog">
+                {% for lz in magazyn_luzy %}
+                <option value="{{ lz.indeks_luzu }}">{{ lz.nazwa_luzu }}</option>
+                {% endfor %}
+            </datalist>
+
+            <div class="editor-panel" id="panel-edycji-w">
+                <h3 style="margin-top:0; color:#4c1d95;">Edycja wyrobu: {{ edytowany_w.indeks_w }} — {{ edytowany_w.nazwa_w }}</h3>
+                <form method="POST" action="/kompletacja/zapisz-edycje-w">
+                    <input type="hidden" name="indeks_w" value="{{ edytowany_w.indeks_w }}">
+                    <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+
+                    <div class="row" style="margin-bottom:12px;">
+                        <div style="flex:2;">
+                            <label>Nazwa wyrobu W:</label>
+                            <input type="text" name="nazwa_w" value="{{ edytowany_w.nazwa_w }}" required>
+                        </div>
+                        <div>
+                            <label>j.m.:</label>
+                            <input type="text" name="jm" value="{{ edytowany_w.jm or 'szt.' }}">
+                        </div>
+                    </div>
+
+                    <div class="editor-grid">
+                        <div class="sub-card">
+                            <h4>📦 Paletyzacja i opakowania (Karton, Wieczko, Paleta)</h4>
+                            <div class="row" style="margin-bottom:10px;">
+                                <div>
+                                    <label>Ilość kartonów na warstwie</label>
+                                    <input type="number" id="inp_kartony_na_warstwie" name="kartony_na_warstwie" min="0" value="{{ edytowany_w.kartony_na_warstwie or 0 }}" oninput="przeliczPalete()">
+                                </div>
+                                <div>
+                                    <label>Ilość warstw</label>
+                                    <input type="number" id="inp_ilosc_warstw" name="ilosc_warstw" min="0" value="{{ edytowany_w.ilosc_warstw or 0 }}" oninput="przeliczPalete()">
+                                </div>
+                                <div>
+                                    <label>Maks. ilość na palecie</label>
+                                    <input type="text" id="out_maks_paleta" readonly value="0 kartonów / 0 szt.">
+                                </div>
+                            </div>
+
+                            <div class="row" style="margin-bottom:10px;">
+                                <div>
+                                    <label>Karton zbiorczy (OKAR)</label>
+                                    <input type="text" name="karton_okar" list="dl_okar_list" value="{{ edytowany_w.karton_okar or '' }}" placeholder="np. OKAR-0400-001">
+                                    <datalist id="dl_okar_list">
+                                        {% for k_op in sugerowane_kartony %}<option value="{{ k_op }}">{% endfor %}
+                                    </datalist>
+                                </div>
+                                <div>
+                                    <label>Wieczko (OKAW)</label>
+                                    <input type="text" name="wieczko_okaw" list="dl_okaw_list" value="{{ edytowany_w.wieczko_okaw or '' }}" placeholder="np. OKAW-0400-001">
+                                    <datalist id="dl_okaw_list">
+                                        {% for w_op in sugerowane_wieczka %}<option value="{{ w_op }}">{% endfor %}
+                                    </datalist>
+                                </div>
+                                <div>
+                                    <label>Typ palety</label>
+                                    {% set tpal = edytowany_w.typ_palety or 'EUR' %}
+                                    <div class="pal-pills">
+                                        <label class="pal-pill {{ 'active' if tpal == 'EUR' else '' }}" onclick="wybierzTypPalety('EUR')"><input type="radio" name="typ_palety" value="EUR" {{ 'checked' if tpal == 'EUR' else '' }}>EUR</label>
+                                        <label class="pal-pill {{ 'active' if tpal == 'CHEP' else '' }}" onclick="wybierzTypPalety('CHEP')"><input type="radio" name="typ_palety" value="CHEP" {{ 'checked' if tpal == 'CHEP' else '' }}>CHEP</label>
+                                        <label class="pal-pill {{ 'active' if tpal == 'Inna' else '' }}" onclick="wybierzTypPalety('Inna')"><input type="radio" name="typ_palety" value="Inna" {{ 'checked' if tpal == 'Inna' else '' }}>Inna</label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="row">
+                                <div>
+                                    <label>Ilość szt. luzu w kartonie</label>
+                                    <input type="number" id="inp_ilosc_luzu_w_kartonie" name="ilosc_luzu_w_kartonie" min="1" value="{{ edytowany_w.ilosc_luzu_w_kartonie or 1 }}" oninput="przeliczPalete()">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="sub-card">
+                            <h4>🔗 Powiązane indeksy luzu (L) dla W — Relacja 1 W = wiele L</h4>
+                            <p style="font-size:12px; color:#64748b; margin-top:0;">Zdefiniuj indeksy luzu wchodzące w skład wyrobu gotowego W:</p>
+                            <div style="overflow-x:auto;">
+                            <table style="margin-top:6px;">
+                                <thead>
+                                    <tr>
+                                        <th>Indeks luzu (L)</th>
+                                        <th>Nazwa indeksu luzu</th>
+                                        <th>Ilość na 1 szt. W</th>
+                                        <th>j.m.</th>
+                                        <th>Akcje</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="luzyWBody">
+                                    {% for lw in edytowane_luzy_w %}
+                                    <tr>
+                                        <td><input type="text" name="l_indeks[]" list="dl_luzy_katalog" value="{{ lw.indeks_luzu }}" required style="margin-top:0;"></td>
+                                        <td><input type="text" name="l_nazwa[]" value="{{ lw.nazwa_luzu }}" style="margin-top:0;"></td>
+                                        <td><input type="number" name="l_ilosc_na_w[]" value="{{ lw.ilosc_na_w }}" min="1" required style="width:80px; margin-top:0;"></td>
+                                        <td><input type="text" name="l_jm[]" value="{{ lw.jm or 'szt.' }}" style="width:60px; margin-top:0;"></td>
+                                        <td><button type="button" onclick="this.closest('tr').remove()" style="background:#fee2e2; color:#b91c1c; border:none; padding:5px 9px; border-radius:5px; font-weight:bold; cursor:pointer;">🗑️ Usuń</button></td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                            </div>
+                            <button type="button" onclick="dodajWierszLuzu()" class="btn-nav btn-outline-purple" style="margin-top:10px;">+ Dodaj powiązany indeks L</button>
+                        </div>
+                    </div>
+
+                    <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:14px;">
+                        <a href="/kompletacja?tab=katalog&data={{ wybrana_data }}" class="btn-nav" style="background:#e2e8f0; color:#334155; padding:9px 16px;">Anuluj</a>
+                        <button type="submit" class="btn-nav btn-purple" style="padding:9px 20px; font-size:14px;">💾 Zapisz zmiany i paletyzację</button>
+                    </div>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+    {% endif %}
+</div>
+</body>
+</html>
+"""
+
 @app.route('/set-lang/<lang_code>')
 def set_lang(lang_code):
     if lang_code in T:
@@ -3643,6 +4465,8 @@ def set_lang(lang_code):
         return redirect(referer)
     if session.get('modul') == 'produkcja':
         return redirect(url_for('produkcja_view'))
+    if session.get('modul') == 'kompletacja':
+        return redirect(url_for('kompletacja_view'))
     return redirect(url_for('index'))
 
 @app.route('/login', methods=['GET', 'POST'])
@@ -3658,7 +4482,12 @@ def login():
             return render_template_string(LOGIN_TEMPLATE, t=t, lang=lang, wybrany_modul=modul, error="Nieprawidłowy login lub hasło!")
         dostep_lista = json.loads(user_db.dostep)
         if not czy_ma_dostep_do_modulu(dostep_lista, user_db.rola, modul):
-            nazwa_m = t["mod_produkcja_nazwa"] if modul == "produkcja" else t["mod_koncowki_nazwa"]
+            if modul == "produkcja":
+                nazwa_m = t["mod_produkcja_nazwa"]
+            elif modul == "kompletacja":
+                nazwa_m = t["mod_kompletacja_nazwa"]
+            else:
+                nazwa_m = t["mod_koncowki_nazwa"]
             return render_template_string(LOGIN_TEMPLATE, t=t, lang=lang, wybrany_modul=modul, error=f"{t['brak_dostepu']} ({nazwa_m})")
         zachowany_lang = session.get('lang', lang)
         session.clear()
@@ -3668,14 +4497,18 @@ def login():
         session['pelna_nazwa'] = user_db.pelna_nazwa
         session['dostep'] = dostep_lista
         session['modul'] = modul
-        return redirect(url_for('produkcja_view' if modul == 'produkcja' else 'index'))
+        if modul == 'produkcja':
+            return redirect(url_for('produkcja_view'))
+        if modul == 'kompletacja':
+            return redirect(url_for('kompletacja_view'))
+        return redirect(url_for('index'))
     return render_template_string(LOGIN_TEMPLATE, t=t, lang=lang, wybrany_modul=wybrany_modul, error=None)
 
 @app.route('/przelacz-modul/<modul>')
 def przelacz_modul(modul):
     if 'user' not in session:
         return redirect(url_for('login'))
-    if modul not in ['koncowki', 'produkcja']:
+    if modul not in ['koncowki', 'produkcja', 'kompletacja']:
         return redirect(url_for('index'))
     dostep_lista = session.get('dostep', [])
     rola = session.get('rola')
@@ -3684,6 +4517,8 @@ def przelacz_modul(modul):
     session['modul'] = modul
     if modul == 'produkcja':
         return redirect(url_for('produkcja_view'))
+    if modul == 'kompletacja':
+        return redirect(url_for('kompletacja_view'))
     target_linia = request.args.get('linia')
     if target_linia:
         session['aktywna_linia'] = target_linia
@@ -3734,7 +4569,9 @@ def produkcja_view():
     }
     return render_template_string(
         PRODUKCJA_MODULE_TEMPLATE, t=t, lang=lang, pelna_nazwa=session.get('pelna_nazwa'),
-        role=rola, dostep=dostep_lista, can_access_koncowki=czy_ma_dostep_do_modulu(dostep_lista, rola, 'koncowki'),
+        role=rola, dostep=dostep_lista,
+        can_access_koncowki=czy_ma_dostep_do_modulu(dostep_lista, rola, 'koncowki'),
+        can_access_kompletacja=czy_ma_dostep_do_modulu(dostep_lista, rola, 'kompletacja'),
         wypr_zmiana_prod=wypr_zmiana_prod, employees_json=json.dumps(employees_dict),
         initial_snapshot_json=json.dumps(snapshot), plan_dzis_lista=plan_dzis_lista,
         plan_dzis_lista_json=json.dumps(plan_dzis_lista), plan_data_dzis=dzis,
@@ -4011,24 +4848,397 @@ def api_pracownicy_usun():
         db.session.rollback()
         return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
 
+# --- TRASY MODUŁU KOMPLETACJI (STOŁY 1-3 / PALETYZACJA / KATALOG W / ZLECENIA / HISTORIA / EXCEL) ---
+
+@app.route('/kompletacja')
+def kompletacja_view():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    dostep_lista = session.get('dostep', [])
+    rola = session.get('rola')
+    if not czy_ma_dostep_do_modulu(dostep_lista, rola, 'kompletacja'):
+        return "Brak uprawnień do Modułu Kompletacji!", 403
+    session['modul'] = 'kompletacja'
+    t, lang = get_lang_dict()
+
+    wybrana_data = request.args.get('data', teraz_pl().strftime('%Y-%m-%d'))
+    aktywna_karta = request.args.get('tab', 'stoly')
+    if aktywna_karta not in ['stoly', 'zlecenia', 'katalog']:
+        aktywna_karta = 'stoly'
+    edit_w_id = (request.args.get('edit_w') or '').strip()
+    komunikat = request.args.get('komunikat')
+    blad = request.args.get('blad')
+
+    katalog_w = KompletacjaKatalogWModel.query.order_by(KompletacjaKatalogWModel.indeks_w.asc()).all()
+    katalog_w_map = {kw.indeks_w: kw for kw in katalog_w}
+
+    wszystkie_luzy_w = KompletacjaKatalogWLuzyModel.query.order_by(
+        KompletacjaKatalogWLuzyModel.indeks_w.asc(),
+        KompletacjaKatalogWLuzyModel.kolejnosc.asc(),
+        KompletacjaKatalogWLuzyModel.id.asc()
+    ).all()
+    luzy_dla_w_map = {}
+    for lw in wszystkie_luzy_w:
+        luzy_dla_w_map.setdefault(lw.indeks_w, []).append(lw)
+
+    for kw in katalog_w:
+        if kw.indeks_w not in luzy_dla_w_map and kw.indeks_luzu:
+            luzy_dla_w_map[kw.indeks_w] = [KompletacjaKatalogWLuzyModel(
+                indeks_w=kw.indeks_w, indeks_luzu=kw.indeks_luzu, nazwa_luzu="", ilosc_na_w=1, jm=kw.jm or "szt."
+            )]
+
+    edytowany_w = katalog_w_map.get(edit_w_id) if edit_w_id else None
+    edytowane_luzy_w = luzy_dla_w_map.get(edit_w_id, []) if edytowany_w else []
+
+    zamowienia_dnia = KompletacjaZamowienieModel.query.filter_by(data_zlecenia=wybrana_data).order_by(KompletacjaZamowienieModel.id.asc()).all()
+    zlecenia_na_stolach = {'1': [], '2': [], '3': []}
+    for z in zamowienia_dnia:
+        if z.stol_nr in zlecenia_na_stolach:
+            zlecenia_na_stolach[z.stol_nr].append(z)
+
+    historia_dnia = KompletacjaHistoriaModel.query.filter_by(data_kompletacji=wybrana_data).order_by(KompletacjaHistoriaModel.id.desc()).all()
+
+    suma_zamowiona = sum(int(z.ilosc_w or 0) for z in zamowienia_dnia)
+    suma_spakowana = sum(int(z.ilosc_spakowana or 0) for z in zamowienia_dnia)
+    procent_kompletacji = round((suma_spakowana / suma_zamowiona) * 100, 1) if suma_zamowiona > 0 else 0
+
+    produkty_baza, _ = pobierz_posortowane_produkty()
+    magazyn_luzy, _ = pobierz_liste_luzow_i_stany(produkty_baza)
+    stany_luzow_by_idx = {}
+    for st in LuzStanModel.query.filter(LuzStanModel.ilosc > 0).order_by(LuzStanModel.data_przyjecia.asc(), LuzStanModel.id.asc()).all():
+        stany_luzow_by_idx.setdefault(st.indeks_luzu, []).append(st)
+
+    sugerowane_kartony = sorted(list({
+        kw.karton_okar for kw in katalog_w if kw.karton_okar
+    } | {
+        art.oban_okan for art in ArtykulModel.query.all() if art.oban_okan
+    }))
+    sugerowane_wieczka = sorted(list({
+        kw.wieczko_okaw for kw in katalog_w if kw.wieczko_okaw
+    }))
+
+    return render_template_string(
+        KOMPLETACJA_TEMPLATE,
+        t=t, lang=lang, pelna_nazwa=session.get('pelna_nazwa'), role=rola,
+        wypr_zmiana=session.get('wybrana_zmiana', '1'),
+        aktywny_stol=session.get('aktywny_stol'),
+        wybrana_data=wybrana_data, aktywna_karta=aktywna_karta,
+        katalog_w=katalog_w, katalog_w_map=katalog_w_map,
+        luzy_dla_w_map=luzy_dla_w_map,
+        edytowany_w=edytowany_w, edytowane_luzy_w=edytowane_luzy_w,
+        zamowienia_dnia=zamowienia_dnia, zlecenia_na_stolach=zlecenia_na_stolach,
+        historia_dnia=historia_dnia,
+        suma_zamowiona=suma_zamowiona, suma_spakowana=suma_spakowana,
+        procent_kompletacji=procent_kompletacji,
+        magazyn_luzy=magazyn_luzy, stany_luzow_by_idx=stany_luzow_by_idx,
+        sugerowane_kartony=sugerowane_kartony, sugerowane_wieczka=sugerowane_wieczka,
+        can_access_koncowki=czy_ma_dostep_do_modulu(dostep_lista, rola, 'koncowki'),
+        can_access_produkcja=czy_ma_dostep_do_modulu(dostep_lista, rola, 'produkcja'),
+        komunikat=komunikat, blad=blad
+    )
+
+@app.route('/kompletacja/wybierz-stol', methods=['POST'])
+def kompletacja_wybierz_stol():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    stol_nr = (request.form.get('stol_nr') or '').strip()
+    data_powrotu = request.form.get('data_powrotu', teraz_pl().strftime('%Y-%m-%d'))
+    if stol_nr in ['1', '2', '3', 'ALL']:
+        session['aktywny_stol'] = stol_nr
+    return redirect(url_for('kompletacja_view', tab='stoly', data=data_powrotu))
+
+@app.route('/kompletacja/zapisz-w', methods=['POST'])
+def kompletacja_zapisz_w():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    indeks_w = (request.form.get('indeks_w') or '').strip()
+    nazwa_w = (request.form.get('nazwa_w') or '').strip()
+    jm = (request.form.get('jm') or 'szt.').strip()
+    indeks_luzu = (request.form.get('indeks_luzu') or '').strip()
+    data_powrotu = request.form.get('data_powrotu', teraz_pl().strftime('%Y-%m-%d'))
+
+    if indeks_w and nazwa_w:
+        kw = KompletacjaKatalogWModel.query.get(indeks_w)
+        if kw:
+            kw.nazwa_w = nazwa_w
+            kw.jm = jm
+            if indeks_luzu:
+                kw.indeks_luzu = indeks_luzu
+            kw.updated_at = teraz_pl().isoformat()
+        else:
+            db.session.add(KompletacjaKatalogWModel(
+                indeks_w=indeks_w, nazwa_w=nazwa_w, jm=jm,
+                indeks_luzu=indeks_luzu, updated_at=teraz_pl().isoformat()
+            ))
+        if indeks_luzu:
+            _zapewnij_luz_w_katalogu_w(indeks_w, indeks_luzu, "", jm)
+        db.session.commit()
+    return redirect(url_for('kompletacja_view', tab='katalog', data=data_powrotu, edit_w=indeks_w, komunikat=f"Zapisano wyrób {indeks_w} w katalogu W."))
+
+@app.route('/kompletacja/zapisz-edycje-w', methods=['POST'])
+def kompletacja_zapisz_edycje_w():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    indeks_w = (request.form.get('indeks_w') or '').strip()
+    nazwa_w = (request.form.get('nazwa_w') or '').strip()
+    jm = (request.form.get('jm') or 'szt.').strip()
+    data_powrotu = request.form.get('data_powrotu', teraz_pl().strftime('%Y-%m-%d'))
+
+    kartony_na_warstwie = max(0, int(request.form.get('kartony_na_warstwie') or 0))
+    ilosc_warstw = max(0, int(request.form.get('ilosc_warstw') or 0))
+    ilosc_luzu_w_kartonie = max(1, int(request.form.get('ilosc_luzu_w_kartonie') or 1))
+    karton_okar = (request.form.get('karton_okar') or '').strip()
+    wieczko_okaw = (request.form.get('wieczko_okaw') or '').strip()
+    typ_palety = (request.form.get('typ_palety') or 'EUR').strip()
+
+    kw = KompletacjaKatalogWModel.query.get(indeks_w)
+    if not kw:
+        return redirect(url_for('kompletacja_view', tab='katalog', data=data_powrotu, blad="Nie znaleziono wyrobu W."))
+
+    kw.nazwa_w = nazwa_w or kw.nazwa_w
+    kw.jm = jm or kw.jm
+    kw.kartony_na_warstwie = kartony_na_warstwie
+    kw.ilosc_warstw = ilosc_warstw
+    kw.ilosc_luzu_w_kartonie = ilosc_luzu_w_kartonie
+    kw.karton_okar = karton_okar
+    kw.wieczko_okaw = wieczko_okaw
+    kw.typ_palety = typ_palety
+    kw.updated_at = teraz_pl().isoformat()
+
+    l_indeksy = request.form.getlist('l_indeks[]')
+    l_nazwy = request.form.getlist('l_nazwa[]')
+    l_ilosci = request.form.getlist('l_ilosc_na_w[]')
+    l_jmy = request.form.getlist('l_jm[]')
+
+    KompletacjaKatalogWLuzyModel.query.filter_by(indeks_w=indeks_w).delete()
+    pierwszy_l = ""
+    for idx_i, raw_l in enumerate(l_indeksy):
+        code_l = (raw_l or '').strip()
+        if not code_l:
+            continue
+        if not pierwszy_l:
+            pierwszy_l = code_l
+        name_l = (l_nazwy[idx_i] if idx_i < len(l_nazwy) else '').strip()
+        try:
+            qty_l = max(1, int(l_ilosci[idx_i]))
+        except (ValueError, IndexError):
+            qty_l = 1
+        jm_l = (l_jmy[idx_i] if idx_i < len(l_jmy) else 'szt.').strip() or 'szt.'
+        db.session.add(KompletacjaKatalogWLuzyModel(
+            indeks_w=indeks_w, indeks_luzu=code_l, nazwa_luzu=name_l,
+            ilosc_na_w=qty_l, jm=jm_l, kolejnosc=idx_i + 1
+        ))
+
+    kw.indeks_luzu = pierwszy_l
+    db.session.commit()
+    return redirect(url_for('kompletacja_view', tab='katalog', data=data_powrotu, edit_w=indeks_w, komunikat=f"Zapisano paletyzację oraz skład L dla {indeks_w}."))
+
+@app.route('/kompletacja/dodaj-zlecenie', methods=['POST'])
+def kompletacja_dodaj_zlecenie():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_zlecenia = request.form.get('data_zlecenia') or teraz_pl().strftime('%Y-%m-%d')
+    nr_zlecenia = (request.form.get('nr_zlecenia') or '').strip()
+    klient = (request.form.get('klient') or '').strip()
+    oddzial_klienta = (request.form.get('oddzial_klienta') or '').strip()
+    indeks_w = (request.form.get('indeks_w') or '').strip()
+    ilosc_w = max(1, int(request.form.get('ilosc_w') or 0))
+    data_minimalna = (request.form.get('data_minimalna') or '').strip()
+    stol_nr = (request.form.get('stol_nr') or '').strip()
+
+    kw = KompletacjaKatalogWModel.query.get(indeks_w)
+    if kw and ilosc_w > 0:
+        db.session.add(KompletacjaZamowienieModel(
+            data_zlecenia=data_zlecenia,
+            nr_zlecenia=nr_zlecenia,
+            klient=klient,
+            oddzial_klienta=oddzial_klienta,
+            indeks_w=kw.indeks_w,
+            nazwa_w=kw.nazwa_w,
+            ilosc_w=ilosc_w,
+            jm=kw.jm or "szt.",
+            data_minimalna=data_minimalna,
+            stol_nr=stol_nr,
+            status="PRZYPISANE" if stol_nr else "NOWE",
+            created_by=session.get('pelna_nazwa') or session.get('user'),
+            created_at=teraz_pl().isoformat()
+        ))
+        db.session.commit()
+    return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_zlecenia, komunikat="Dodano zlecenie klienta."))
+
+@app.route('/kompletacja/przypisz-stol', methods=['POST'])
+def kompletacja_przypisz_stol():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    zam_id = int(request.form.get('zamowienie_id') or 0)
+    stol_nr = (request.form.get('stol_nr') or '').strip()
+    data_powrotu = request.form.get('data_powrotu', teraz_pl().strftime('%Y-%m-%d'))
+    zam = KompletacjaZamowienieModel.query.get(zam_id)
+    if zam:
+        zam.stol_nr = stol_nr
+        if zam.status != 'ZAKONCZONE':
+            zam.status = 'PRZYPISANE' if stol_nr else 'NOWE'
+        db.session.commit()
+    return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat="Zaktualizowano przypisanie stołu."))
+
+@app.route('/kompletacja/usun-zlecenie/<int:zam_id>')
+def kompletacja_usun_zlecenie(zam_id):
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_powrotu = request.args.get('data', teraz_pl().strftime('%Y-%m-%d'))
+    zam = KompletacjaZamowienieModel.query.get(zam_id)
+    if zam:
+        db.session.delete(zam)
+        db.session.commit()
+    return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat="Usunięto zlecenie."))
+
+@app.route('/kompletacja/zatwierdz-pakowanie', methods=['POST'])
+def kompletacja_zatwierdz_pakowanie():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    zam_id = int(request.form.get('zamowienie_id') or 0)
+    stol_nr = (request.form.get('stol_nr') or '1').strip()
+    data_powrotu = request.form.get('data_powrotu', teraz_pl().strftime('%Y-%m-%d'))
+    ilosc_pakowana = max(1, int(request.form.get('ilosc_pakowana') or 0))
+    zmiana = (request.form.get('zmiana') or '1').strip()
+    paleta_mix = (request.form.get('paleta_mix') or '').strip()
+    uwagi = (request.form.get('uwagi') or '').strip()
+
+    zam = KompletacjaZamowienieModel.query.get(zam_id)
+    if not zam:
+        return redirect(url_for('kompletacja_view', tab='stoly', data=data_powrotu, blad="Nie znaleziono zlecenia."))
+
+    kw = KompletacjaKatalogWModel.query.get(zam.indeks_w)
+    l_indeksy = request.form.getlist('l_indeks[]')
+    l_nazwy = request.form.getlist('l_nazwa[]')
+    l_przeliczniki = request.form.getlist('l_przelicznik[]')
+    l_mhds = request.form.getlist('l_mhd[]')
+    l_partie = request.form.getlist('l_partia[]')
+    l_ilosci_reczne = request.form.getlist('l_ilosc_reczna[]')
+
+    now_dt = teraz_pl()
+    grupa_id = f"PKG-{zam.id}-{now_dt.strftime('%Y%m%d%H%M%S')}"
+    godz_str = now_dt.strftime('%H:%M')
+    operator_name = session.get('pelna_nazwa') or session.get('user')
+
+    pozycje_l = []
+    if l_indeksy:
+        for i, code_l in enumerate(l_indeksy):
+            c_l = (code_l or '').strip()
+            if not c_l:
+                continue
+            n_l = (l_nazwy[i] if i < len(l_nazwy) else '').strip()
+            try:
+                przel = max(1, int(l_przeliczniki[i]))
+            except (ValueError, IndexError):
+                przel = 1
+            reczna_raw = (l_ilosci_reczne[i] if i < len(l_ilosci_reczne) else '').strip()
+            ilosc_l = int(reczna_raw) if reczna_raw.isdigit() and int(reczna_raw) > 0 else (ilosc_pakowana * przel)
+            mhd_l = (l_mhds[i] if i < len(l_mhds) else '').strip()
+            partia_l = (l_partie[i] if i < len(l_partie) else '').strip()
+            pozycje_l.append((c_l, n_l, ilosc_l, mhd_l, partia_l))
+    else:
+        pozycje_l.append((kw.indeks_luzu if kw else '', '', ilosc_pakowana, zam.data_minimalna, ''))
+
+    for c_l, n_l, ilosc_l, mhd_l, partia_l in pozycje_l:
+        db.session.add(KompletacjaHistoriaModel(
+            zamowienie_id=zam.id,
+            grupa_pakowania_id=grupa_id,
+            data_kompletacji=data_powrotu,
+            godzina=godz_str,
+            zmiana=zmiana,
+            stol_nr=stol_nr,
+            nr_zlecenia=zam.nr_zlecenia,
+            klient=zam.klient,
+            oddzial_klienta=zam.oddzial_klienta,
+            indeks_w=zam.indeks_w,
+            nazwa_w=zam.nazwa_w,
+            indeks_luzu=c_l,
+            nazwa_luzu=n_l,
+            ilosc_luzu_spakowana=ilosc_l,
+            ilosc_zamowiona=zam.ilosc_w,
+            ilosc_spakowana=ilosc_pakowana,
+            jm=zam.jm or 'szt.',
+            data_minimalna=zam.data_minimalna,
+            data_przydatnosci_spakowana=mhd_l,
+            numer_partii=partia_l,
+            paleta_mix=paleta_mix,
+            karton_okar=kw.karton_okar if kw else '',
+            wieczko_okaw=kw.wieczko_okaw if kw else '',
+            typ_palety=kw.typ_palety if kw else '',
+            operator=operator_name,
+            uwagi=uwagi
+        ))
+
+    zam.ilosc_spakowana = int(zam.ilosc_spakowana or 0) + ilosc_pakowana
+    if zam.ilosc_spakowana >= zam.ilosc_w:
+        zam.status = 'ZAKONCZONE'
+    else:
+        zam.status = 'PRZYPISANE'
+
+    db.session.commit()
+    return redirect(url_for('kompletacja_view', tab='stoly', data=data_powrotu, komunikat=f"Zatwierdzono spakowanie {ilosc_pakowana} {zam.jm} wyrobu {zam.indeks_w} na Stole {stol_nr}."))
+
+@app.route('/kompletacja/raport/<data_raportu>')
+def kompletacja_raport_excel(data_raportu):
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    wpisy = KompletacjaHistoriaModel.query.filter_by(data_kompletacji=data_raportu).order_by(KompletacjaHistoriaModel.id.asc()).all()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = f"Kompletacja_{data_raportu}"
+    headers = [
+        "LP", "Data", "Godzina", "Zmiana", "Stół", "Nr Zlecenia", "Klient", "Oddział",
+        "Indeks W", "Nazwa W", "Ilość Spakowana W", "j.m.",
+        "Indeks Luzu (L)", "Nazwa Luzu (L)", "Ilość Luzu (L)",
+        "Min. MHD Klienta", "Spakowana Data MHD (L)", "Numer Partii (L)",
+        "Typ Palety", "Karton (OKAR)", "Wieczko (OKAW)", "Paleta MIX", "Operator", "Uwagi"
+    ]
+    ws.append(headers)
+    fill_h = PatternFill(start_color="4C1D95", end_color="4C1D95", fill_type="solid")
+    font_h = Font(color="FFFFFF", bold=True)
+    for cell in ws[1]:
+        cell.fill = fill_h
+        cell.font = font_h
+        cell.alignment = Alignment(horizontal="center")
+    for idx, h in enumerate(wpisy, 1):
+        ws.append([
+            idx, h.data_kompletacji, h.godzina, h.zmiana, h.stol_nr, h.nr_zlecenia, h.klient, h.oddzial_klienta,
+            h.indeks_w, h.nazwa_w, h.ilosc_spakowana, h.jm,
+            h.indeks_luzu, h.nazwa_luzu, h.ilosc_luzu_spakowana,
+            h.data_minimalna, h.data_przydatnosci_spakowana, h.numer_partii,
+            h.typ_palety, h.karton_okar, h.wieczko_okaw, h.paleta_mix, h.operator, h.uwagi
+        ])
+    for col in ws.columns:
+        ws.column_dimensions[openpyxl.utils.get_column_letter(col[0].column)].width = max(max(len(str(cell.value or '')) for cell in col) + 4, 14)
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return send_file(buf, as_attachment=True, download_name=f"Raport_Kompletacji_{data_raportu}.xlsx", mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
 @app.route('/')
 def index():
     if 'user' not in session:
         return redirect(url_for('login'))
     dostep = session.get('dostep', [])
     role = session.get('rola')
-    if not czy_ma_dostep_do_modulu(dostep, role, 'koncowki') and czy_ma_dostep_do_modulu(dostep, role, 'produkcja'):
-        return redirect(url_for('produkcja_view'))
+    if not czy_ma_dostep_do_modulu(dostep, role, 'koncowki'):
+        if czy_ma_dostep_do_modulu(dostep, role, 'produkcja'):
+            return redirect(url_for('produkcja_view'))
+        if czy_ma_dostep_do_modulu(dostep, role, 'kompletacja'):
+            return redirect(url_for('kompletacja_view'))
     session['modul'] = 'koncowki'
     t, lang = get_lang_dict()
     user = session.get('user')
     pelna_nazwa = session.get('pelna_nazwa')
     wypr_zmiana = session.get('wybrana_zmiana')
     can_access_produkcja = czy_ma_dostep_do_modulu(dostep, role, 'produkcja')
+    can_access_kompletacja = czy_ma_dostep_do_modulu(dostep, role, 'kompletacja')
     if not wypr_zmiana:
         return render_template_string(
             KONCOWKI_TEMPLATE, t=t, lang=lang, wypr_zmiana=None, user=user, role=role,
-            pelna_nazwa=pelna_nazwa, dostep=dostep, can_access_produkcja=can_access_produkcja,
+            pelna_nazwa=pelna_nazwa, dostep=dostep,
+            can_access_produkcja=can_access_produkcja, can_access_kompletacja=can_access_kompletacja,
             produkty_json="{}", posortowane_kody=[], plan_json="{}", plan_wybrany_podglad={},
             plan_meta_wybrany={}, plan_mhd_daty={}, wykonane_dla_wybranej_daty_planu={},
             wykonane_plan_z1={}, wykonane_plan_z2={}, wykonane_prog_z1={}, wykonane_prog_z2={},
@@ -4167,7 +5377,8 @@ def index():
         procent_calkowity_prog=procent_calkowity_prog, wpisy_dla_linii=wpisy_dla_linii,
         suma_sztuk=suma_sztuk, statystyki_wydajnosci_lista=statystyki_wydajnosci_lista,
         user=user, role=role, pelna_nazwa=pelna_nazwa, dostep=dostep,
-        can_access_produkcja=can_access_produkcja, uzytkownicy_baza=uzytkownicy_baza_dict, error_msg=error_msg
+        can_access_produkcja=can_access_produkcja, can_access_kompletacja=can_access_kompletacja,
+        uzytkownicy_baza=uzytkownicy_baza_dict, error_msg=error_msg
     )
 
 @app.route('/zapisz-partie-opakowania', methods=['POST'])
@@ -4319,6 +5530,15 @@ def dodaj_artykul():
                 okub=okub, oban_okan=oban_okan, ofol_1=ofol_1, ofol_2=ofol_2,
                 mhd_max=mhd_val, partia_gora_zrodlo=partia_gora_zrodlo, partia_dol_zrodlo=partia_dol_zrodlo
             ))
+        if indeks_wg:
+            kw = KompletacjaKatalogWModel.query.get(indeks_wg)
+            if not kw:
+                db.session.add(KompletacjaKatalogWModel(
+                    indeks_w=indeks_wg, nazwa_w=nazwa_wg or nazwa, jm="szt.",
+                    indeks_luzu=indeks_luzu, karton_okar=oban_okan, updated_at=teraz_pl().isoformat()
+                ))
+            if indeks_luzu:
+                _zapewnij_luz_w_katalogu_w(indeks_wg, indeks_luzu, nazwa, "szt.")
         db.session.commit()
     return redirect(url_for('index', linia='db_art'))
 
@@ -4501,6 +5721,8 @@ def generate():
     dzis = teraz_pl().strftime('%Y-%m-%d')
     wybrana_data = request.args.get('data', dzis)
     typ_raportu = request.args.get('typ_raportu', 'rozchod_osobne_arkusze')
+    if typ_raportu == 'kompletacja_dzien':
+        return redirect(url_for('kompletacja_raport_excel', data_raportu=wybrana_data))
     wpisy_dla_dnia = [{
         "linia": w.linia, "zmiana": w.zmiana, "kod": w.kod, "nazwa": w.nazwa, "odbiorca": w.odbiorca,
         "ilosc": w.ilosc, "data_przyd": w.data_przyd, "partia_prod": w.partia_prod,
