@@ -206,6 +206,8 @@ class KompletacjaZamowienieModel(db.Model):
     nr_zlecenia = db.Column(db.String(80), nullable=False, default="")
     klient = db.Column(db.String(150), nullable=False, default="")
     oddzial_klienta = db.Column(db.String(150), nullable=False, default="")
+    firma_transportowa = db.Column(db.String(150), nullable=False, default="")
+    firma_transportowa = db.Column(db.String(150), nullable=False, default="")
     indeks_w = db.Column(db.String(80), nullable=False)
     nazwa_w = db.Column(db.String(250), nullable=False, default="")
     ilosc_w = db.Column(db.Integer, nullable=False, default=0)
@@ -608,7 +610,9 @@ with app.app_context():
                 "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS ilosc_luzu_spakowana INTEGER DEFAULT 0",
                 "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS karton_okar VARCHAR(100) DEFAULT ''",
                 "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS wieczko_okaw VARCHAR(100) DEFAULT ''",
-                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS typ_palety VARCHAR(30) DEFAULT ''"
+                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS typ_palety VARCHAR(30) DEFAULT ''",
+                "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS firma_transportowa VARCHAR(150) DEFAULT ''",
+                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS firma_transportowa VARCHAR(150) DEFAULT ''"
             ]:
                 conn.execute(text(col_sql))
     except Exception:
@@ -4044,7 +4048,7 @@ KOMPLETACJA_TEMPLATE = """
                             <div>
                                 <div style="font-size:14.5px; font-weight:bold; color:#1e1b4b;">{{ z.indeks_w }} — {{ z.nazwa_w }}</div>
                                 <div style="font-size:12px; color:#475569; margin-top:2px;">
-                                    Zlecenie: <b>{{ z.nr_zlecenia or '-' }}</b> | Klient: <b>{{ z.klient }}</b> ({{ z.oddzial_klienta or '-' }})
+                                    Zlecenie: <b>{{ z.nr_zlecenia or '-' }}</b> | Wysyłka: <b>{{ z.data_zlecenia }}</b> | Klient: <b>{{ z.klient }}</b> ({{ z.oddzial_klienta or '-' }}){% if z.firma_transportowa %} | Transport: <b>{{ z.firma_transportowa }}</b>{% endif %}
                                 </div>
                             </div>
                             <div style="text-align:right;">
@@ -4193,20 +4197,16 @@ KOMPLETACJA_TEMPLATE = """
 
 {% elif aktywna_karta == 'zlecenia' %}
         <div class="sec-box">
-            <h3>📋 Wklej listę zleceń z Excela (tak jak plan produkcji)</h3>
+            <h3>📋 Wklej listę zleceń z Excela (10 kolumn: ID zamówienia → Data minimalna)</h3>
             <p style="font-size:12.5px; color:#475569; margin-top:-4px; margin-bottom:10px;">
-                Wybierz datę zlecenia, ustaw domyślnego klienta / nr zlecenia / stół (lub podaj je w kolumnach z Excela), a następnie wklej wiersze oddzielone tabulatorem:
-                <code>Indeks W [Tab] Ilość</code> (opcjonalnie dalej: <code>[Tab] Klient [Tab] Oddział [Tab] Nr zlecenia [Tab] Min. MHD (RRRR-MM-DD) [Tab] Stół (1-3)</code>).
+                Skopiuj wiersze z Excela (z nagłówkiem lub bez) w kolejności 10 kolumn rozdzielonych tabulatorem:<br>
+                <code>ID zamówienia [Tab] data wysyłki [Tab] nazwa klienta [Tab] nazwa oddziału [Tab] nazwa firmy transportowej [Tab] ID wyrobu [Tab] opis wyrobu [Tab] ilość wyrobu [Tab] jednostka [Tab] data minimalna</code>
             </p>
             <form method="POST" action="/kompletacja/wklej-zlecenia">
                 <input type="hidden" name="data_zlecenia" value="{{ wybrana_data }}">
                 <div class="row" style="margin-bottom:10px;">
-                    <div><label>Domyślny nr zlecenia:</label><input type="text" name="domyslny_nr_zlecenia" placeholder="np. ZAM-2026-104"></div>
-                    <div><label>Domyślny klient:</label><input type="text" name="domyslny_klient" placeholder="np. Lidl DE / Aldi"></div>
-                    <div><label>Domyślny oddział klienta:</label><input type="text" name="domyslny_oddzial" placeholder="np. Magazyn Centralny"></div>
-                    <div><label>Domyślna min. data MHD:</label><input type="date" name="domyslna_data_minimalna"></div>
-                    <div>
-                        <label>Domyślny stół:</label>
+                    <div style="max-width:240px;">
+                        <label>Przypisz wklejone zlecenia do stołu:</label>
                         <select name="domyslny_stol_nr">
                             <option value="">-- Nieprzypisane --</option>
                             <option value="1">Stół 1</option>
@@ -4215,9 +4215,9 @@ KOMPLETACJA_TEMPLATE = """
                         </select>
                     </div>
                 </div>
-                <textarea name="surowe_zlecenia" rows="7" placeholder="Wklej skopiowane kolumny z Excela, np.:&#10;WWRA-0400-0038&#9;720&#10;WWRA-0400-0041&#9;360" style="font-family: monospace; font-size: 13px;"></textarea>
+                <textarea name="surowe_zlecenia" rows="8" placeholder="336556&#9;2026-12-11&#9;Lidl Węgry&#9;Lidl Magyarország&#9;JAS&#9;WWRA-0200-0024&#9;&quot;Select &amp; Go&quot; Wraps SK6 (6) 190g-PK HU&#9;200&#9;kt&#9;2026-12-27" style="font-family: monospace; font-size: 12.5px;"></textarea>
                 <div style="display:flex; justify-content:flex-end; margin-top:10px;">
-                    <button type="submit" class="btn-nav btn-purple" style="padding:10px 20px; font-size:14px;">📥 Zapisz wklejoną listę zleceń ({{ wybrana_data }})</button>
+                    <button type="submit" class="btn-nav btn-purple" style="padding:10px 20px; font-size:14px;">📥 Zapisz wklejoną listę zleceń</button>
                 </div>
             </form>
         </div>
@@ -4280,7 +4280,7 @@ KOMPLETACJA_TEMPLATE = """
             <table>
                 <thead>
                     <tr>
-                        <th>Nr zlecenia</th><th>Klient / Oddział</th><th>Wyrób W</th><th>Składniki L</th>
+                        <th>ID zlecenia / Wysyłka</th><th>Klient / Oddział / Transport</th><th>Wyrób W / Opis</th><th>Składniki L</th>
                         <th>Ilość (Spak. / Zam.)</th><th>Min. MHD</th><th>Status</th><th>Przypisany stół</th><th>Akcja</th>
                     </tr>
                 </thead>
@@ -4288,8 +4288,8 @@ KOMPLETACJA_TEMPLATE = """
                     {% for z in zamowienia_dnia %}
                     {% set luzy_w = luzy_dla_w_map.get(z.indeks_w, []) %}
                     <tr>
-                        <td><b>{{ z.nr_zlecenia or '-' }}</b></td>
-                        <td><b>{{ z.klient }}</b><br><span style="font-size:11px; color:#64748b;">{{ z.oddzial_klienta or '-' }}</span></td>
+                        <td><b>{{ z.nr_zlecenia or '-' }}</b><br><span style="font-size:11px; color:#64748b;">Wysyłka: {{ z.data_zlecenia }}</span></td>
+                        <td><b>{{ z.klient }}</b><br><span style="font-size:11px; color:#64748b;">{{ z.oddzial_klienta or '-' }}{% if z.firma_transportowa %} • {{ z.firma_transportowa }}{% endif %}</span></td>
                         <td><b>{{ z.indeks_w }}</b><br><span style="font-size:12px;">{{ z.nazwa_w }}</span></td>
                         <td style="font-size:11.5px;">
                             {% for lw in luzy_w %}
@@ -5089,22 +5089,26 @@ def kompletacja_zapisz_edycje_w():
     db.session.commit()
     return redirect(url_for('kompletacja_view', tab='katalog', data=data_powrotu, edit_w=indeks_w, komunikat=f"Zapisano paletyzację oraz skład L dla {indeks_w}."))
 
+def _czysc_komorke_wklej(val):
+    s = str(val or '').replace('\xa0', ' ')
+    s = re.sub(r'\s+', ' ', s).strip()
+    if len(s) >= 2 and ((s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'"))):
+        s = s[1:-1].strip()
+    return s
+
 @app.route('/kompletacja/wklej-zlecenia', methods=['POST'])
 def kompletacja_wklej_zlecenia():
     if 'user' not in session:
         return redirect(url_for('login'))
-    data_zlecenia = (request.form.get('data_zlecenia') or teraz_pl().strftime('%Y-%m-%d')).strip()
-    dom_nr = (request.form.get('domyslny_nr_zlecenia') or '').strip()
-    dom_klient = (request.form.get('domyslny_klient') or '').strip()
-    dom_oddzial = (request.form.get('domyslny_oddzial') or '').strip()
-    dom_mhd = (request.form.get('domyslna_data_minimalna') or '').strip()
+    data_domyslna = (request.form.get('data_zlecenia') or teraz_pl().strftime('%Y-%m-%d')).strip()
     dom_stol = (request.form.get('domyslny_stol_nr') or '').strip()
     surowe = request.form.get('surowe_zlecenia') or ''
 
     if not surowe.strip():
-        return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_zlecenia, blad="Brak wklejonych wierszy zleceń."))
+        return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_domyslna, blad="Brak wklejonych wierszy zleceń."))
 
     dodano = 0
+    pierwsza_data = None
     operator_login = session.get('pelna_nazwa') or session.get('user')
     now_iso = teraz_pl().isoformat()
 
@@ -5113,12 +5117,24 @@ def kompletacja_wklej_zlecenia():
         if not raw_line:
             continue
         czesci = raw_line.split('\t') if '\t' in raw_line else re.split(r'\s{2,}|;', raw_line)
-        czesci = [re.sub(r'\s+', ' ', c).strip() for c in czesci]
-        if len(czesci) < 2:
+        czesci = [_czysc_komorke_wklej(c) for c in czesci]
+
+        col0_low = (czesci[0] if len(czesci) >= 1 else '').lower()
+        col1_low = (czesci[1] if len(czesci) >= 2 else '').lower()
+        if col0_low in ['id zamówienia', 'id zamowienia', 'nr zlecenia', 'zamówienie', 'zamowienie'] or 'data wysyłki' in col1_low or 'data wysylki' in col1_low:
             continue
 
-        ind_w = czesci[0]
-        ilosc_raw = re.sub(r'[^0-9-]', '', czesci[1])
+        if len(czesci) < 8:
+            continue
+
+        nr_zlecenia = czesci[0]
+        data_wysylki = czesci[1] or data_domyslna
+        klient_w = czesci[2]
+        oddzial_w = czesci[3]
+        transport_w = czesci[4]
+        ind_w = czesci[5]
+        opis_w = czesci[6]
+        ilosc_raw = re.sub(r'[^0-9-]', '', czesci[7])
         try:
             ilosc_w = int(ilosc_raw)
         except ValueError:
@@ -5126,47 +5142,52 @@ def kompletacja_wklej_zlecenia():
         if not ind_w or ilosc_w <= 0:
             continue
 
-        klient_w = czesci[2] if len(czesci) >= 3 and czesci[2] else dom_klient
-        oddzial_w = czesci[3] if len(czesci) >= 4 and czesci[3] else dom_oddzial
-        nr_w = czesci[4] if len(czesci) >= 5 and czesci[4] else dom_nr
-        mhd_w = czesci[5] if len(czesci) >= 6 and czesci[5] else dom_mhd
-        stol_w = czesci[6] if len(czesci) >= 7 and czesci[6] in ['1', '2', '3'] else dom_stol
+        jm_w = (czesci[8] if len(czesci) >= 9 and czesci[8] else 'szt.')
+        mhd_w = (czesci[9] if len(czesci) >= 10 else '')
+
+        if not pierwsza_data:
+            pierwsza_data = data_wysylki
 
         kw = KompletacjaKatalogWModel.query.get(ind_w)
         if not kw:
             art = ArtykulModel.query.filter_by(indeks_wg=ind_w).first() or ArtykulModel.query.get(ind_w)
-            nazwa_auto = (art.nazwa_wg or art.nazwa) if art else ind_w
+            nazwa_auto = opis_w or ((art.nazwa_wg or art.nazwa) if art else ind_w)
             luz_auto = (art.indeks_luzu or '') if art else ''
             kw = KompletacjaKatalogWModel(
-                indeks_w=ind_w, nazwa_w=nazwa_auto, jm="szt.",
+                indeks_w=ind_w, nazwa_w=nazwa_auto, jm=jm_w,
                 indeks_luzu=luz_auto, updated_at=now_iso
             )
             db.session.add(kw)
             if luz_auto:
-                _zapewnij_luz_w_katalogu_w(ind_w, luz_auto, art.nazwa if art else "", "szt.")
+                _zapewnij_luz_w_katalogu_w(ind_w, luz_auto, art.nazwa if art else "", jm_w)
             db.session.flush()
+        else:
+            if opis_w and not kw.nazwa_w:
+                kw.nazwa_w = opis_w
 
         db.session.add(KompletacjaZamowienieModel(
-            data_zlecenia=data_zlecenia,
-            nr_zlecenia=nr_w,
+            data_zlecenia=data_wysylki,
+            nr_zlecenia=nr_zlecenia,
             klient=klient_w,
             oddzial_klienta=oddzial_w,
+            firma_transportowa=transport_w,
             indeks_w=kw.indeks_w,
-            nazwa_w=kw.nazwa_w,
+            nazwa_w=opis_w or kw.nazwa_w,
             ilosc_w=ilosc_w,
-            jm=kw.jm or "szt.",
+            jm=jm_w,
             data_minimalna=mhd_w,
-            stol_nr=stol_w,
-            status="PRZYPISANE" if stol_w else "NOWE",
+            stol_nr=dom_stol,
+            status="PRZYPISANE" if dom_stol else "NOWE",
             created_by=operator_login,
             created_at=now_iso
         ))
         dodano += 1
 
+    data_powrotu = pierwsza_data or data_domyslna
     if dodano > 0:
         db.session.commit()
-        return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_zlecenia, komunikat=f"Zaimportowano {dodano} zleceń z wklejonej listy."))
-    return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_zlecenia, blad="Nie rozpoznano żadnych prawidłowych wierszy (Indeks W [Tab] Ilość)."))
+        return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat=f"Zaimportowano {dodano} zleceń (pełny komplet 10 kolumn)."))
+    return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, blad="Nie rozpoznano poprawnych wierszy 10-kolumnowych (ID zamówienia, data wysyłki, nazwa klienta, nazwa oddziału, nazwa firmy transportowej, ID wyrobu, opis wyrobu, ilość wyrobu, jednostka, data minimalna)."))
 
 @app.route('/kompletacja/dodaj-zlecenie', methods=['POST'])
 def kompletacja_dodaj_zlecenie():
@@ -5294,6 +5315,7 @@ def kompletacja_zatwierdz_pakowanie():
             nr_zlecenia=zam.nr_zlecenia,
             klient=zam.klient,
             oddzial_klienta=zam.oddzial_klienta,
+            firma_transportowa=zam.firma_transportowa or '',
             indeks_w=zam.indeks_w,
             nazwa_w=zam.nazwa_w,
             indeks_luzu=c_l,
@@ -5331,7 +5353,7 @@ def kompletacja_raport_excel(data_raportu):
     ws = wb.active
     ws.title = f"Kompletacja_{data_raportu}"
     headers = [
-        "LP", "Data", "Godzina", "Zmiana", "Stół", "Nr Zlecenia", "Klient", "Oddział",
+        "LP", "Data", "Godzina", "Zmiana", "Stół", "Nr Zlecenia", "Klient", "Oddział", "Firma Transportowa",
         "Indeks W", "Nazwa W", "Ilość Spakowana W", "j.m.",
         "Indeks Luzu (L)", "Nazwa Luzu (L)", "Ilość Luzu (L)",
         "Min. MHD Klienta", "Spakowana Data MHD (L)", "Numer Partii (L)",
@@ -5346,7 +5368,7 @@ def kompletacja_raport_excel(data_raportu):
         cell.alignment = Alignment(horizontal="center")
     for idx, h in enumerate(wpisy, 1):
         ws.append([
-            idx, h.data_kompletacji, h.godzina, h.zmiana, h.stol_nr, h.nr_zlecenia, h.klient, h.oddzial_klienta,
+            idx, h.data_kompletacji, h.godzina, h.zmiana, h.stol_nr, h.nr_zlecenia, h.klient, h.oddzial_klienta, h.firma_transportowa,
             h.indeks_w, h.nazwa_w, h.ilosc_spakowana, h.jm,
             h.indeks_luzu, h.nazwa_luzu, h.ilosc_luzu_spakowana,
             h.data_minimalna, h.data_przydatnosci_spakowana, h.numer_partii,
