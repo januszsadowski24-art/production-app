@@ -187,6 +187,7 @@ class KompletacjaKatalogWModel(db.Model):
     karton_okar = db.Column(db.String(100), nullable=False, default="")
     wieczko_okaw = db.Column(db.String(100), nullable=False, default="")
     typ_palety = db.Column(db.String(30), nullable=False, default="EUR")
+    rodzaj_kompletacji = db.Column(db.String(30), nullable=False, default="JEDNORODNE")
     updated_at = db.Column(db.String(50), nullable=True)
 
 class KompletacjaKatalogWLuzyModel(db.Model):
@@ -207,7 +208,8 @@ class KompletacjaZamowienieModel(db.Model):
     klient = db.Column(db.String(150), nullable=False, default="")
     oddzial_klienta = db.Column(db.String(150), nullable=False, default="")
     firma_transportowa = db.Column(db.String(150), nullable=False, default="")
-    firma_transportowa = db.Column(db.String(150), nullable=False, default="")
+    rodzaj_kompletacji = db.Column(db.String(30), nullable=False, default="JEDNORODNE")
+    rodzaj_kompletacji = db.Column(db.String(30), nullable=False, default="JEDNORODNE")
     indeks_w = db.Column(db.String(80), nullable=False)
     nazwa_w = db.Column(db.String(250), nullable=False, default="")
     ilosc_w = db.Column(db.Integer, nullable=False, default=0)
@@ -612,7 +614,10 @@ with app.app_context():
                 "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS wieczko_okaw VARCHAR(100) DEFAULT ''",
                 "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS typ_palety VARCHAR(30) DEFAULT ''",
                 "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS firma_transportowa VARCHAR(150) DEFAULT ''",
-                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS firma_transportowa VARCHAR(150) DEFAULT ''"
+                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS firma_transportowa VARCHAR(150) DEFAULT ''",
+                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'",
+                "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'",
+                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'"
             ]:
                 conn.execute(text(col_sql))
     except Exception:
@@ -4057,7 +4062,9 @@ KOMPLETACJA_TEMPLATE = """
                             </div>
                         </div>
 
+                        {% set rkomp_z = z.rodzaj_kompletacji or (kw.rodzaj_kompletacji if kw else '') or ('MIX_LUZOW' if (luzy_w|length > 1) else 'JEDNORODNE') %}
                         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+                            <span class="badge {{ 'b-amber' if rkomp_z == 'MIX_LUZOW' else 'b-green' }}">{{ 'MIX luzów w kartonie' if rkomp_z == 'MIX_LUZOW' else 'Jednorodne (W)' }}</span>
                             <span class="badge b-slate">Min. MHD klienta: {{ z.data_minimalna or 'Brak' }}</span>
                             {% if kw %}
                                 {% set maks_k = (kw.kartony_na_warstwie or 0) * (kw.ilosc_warstw or 0) %}
@@ -4084,6 +4091,13 @@ KOMPLETACJA_TEMPLATE = """
                                     <select name="zmiana">
                                         <option value="1" {{ 'selected' if wypr_zmiana != '2' else '' }}>Zmiana 1</option>
                                         <option value="2" {{ 'selected' if wypr_zmiana == '2' else '' }}>Zmiana 2</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label>Karton / Wyrób:</label>
+                                    <select name="rodzaj_kompletacji">
+                                        <option value="JEDNORODNE" {{ 'selected' if rkomp_z == 'JEDNORODNE' else '' }}>Jednorodne</option>
+                                        <option value="MIX_LUZOW" {{ 'selected' if rkomp_z == 'MIX_LUZOW' else '' }}>MIX luzów w kartonie</option>
                                     </select>
                                 </div>
                                 <div>
@@ -4457,6 +4471,14 @@ KOMPLETACJA_TEMPLATE = """
                                 <div>
                                     <label>Ilość szt. luzu w kartonie</label>
                                     <input type="number" id="inp_ilosc_luzu_w_kartonie" name="ilosc_luzu_w_kartonie" min="1" value="{{ edytowany_w.ilosc_luzu_w_kartonie or 1 }}" oninput="przeliczPalete()">
+                                </div>
+                                <div>
+                                    <label>Wyrób W / Karton:</label>
+                                    {% set rkomp = edytowany_w.rodzaj_kompletacji or ('MIX_LUZOW' if (edytowane_luzy_w|length > 1) else 'JEDNORODNE') %}
+                                    <select name="rodzaj_kompletacji">
+                                        <option value="JEDNORODNE" {{ 'selected' if rkomp == 'JEDNORODNE' else '' }}>Jednorodne (1 luz w kartonie)</option>
+                                        <option value="MIX_LUZOW" {{ 'selected' if rkomp == 'MIX_LUZOW' else '' }}>MIX luzów w kartonie</option>
+                                    </select>
                                 </div>
                             </div>
                         </div>
@@ -5059,6 +5081,7 @@ def kompletacja_zapisz_edycje_w():
     kw.karton_okar = karton_okar
     kw.wieczko_okaw = wieczko_okaw
     kw.typ_palety = typ_palety
+    kw.rodzaj_kompletacji = (request.form.get("rodzaj_kompletacji") or ("MIX_LUZOW" if len([x for x in l_indeksy if (x or "").strip()]) > 1 else "JEDNORODNE")).strip()
     kw.updated_at = teraz_pl().isoformat()
 
     l_indeksy = request.form.getlist('l_indeks[]')
@@ -5260,89 +5283,96 @@ def kompletacja_usun_zlecenie(zam_id):
 def kompletacja_zatwierdz_pakowanie():
     if 'user' not in session:
         return redirect(url_for('login'))
-    zam_id = int(request.form.get('zamowienie_id') or 0)
-    stol_nr = (request.form.get('stol_nr') or '1').strip()
     data_powrotu = request.form.get('data_powrotu', teraz_pl().strftime('%Y-%m-%d'))
-    ilosc_pakowana = max(1, int(request.form.get('ilosc_pakowana') or 0))
-    zmiana = (request.form.get('zmiana') or '1').strip()
-    paleta_mix = (request.form.get('paleta_mix') or '').strip()
-    uwagi = (request.form.get('uwagi') or '').strip()
+    try:
+        zam_id = int(request.form.get('zamowienie_id') or 0)
+        stol_nr = (request.form.get('stol_nr') or '1').strip()
+        ilosc_pakowana = max(1, int(request.form.get('ilosc_pakowana') or 0))
+        zmiana = (request.form.get('zmiana') or '1').strip()
+        paleta_mix = (request.form.get('paleta_mix') or '').strip()
+        rodzaj_komp = (request.form.get('rodzaj_kompletacji') or 'JEDNORODNE').strip()
+        uwagi = (request.form.get('uwagi') or '').strip()
 
-    zam = KompletacjaZamowienieModel.query.get(zam_id)
-    if not zam:
-        return redirect(url_for('kompletacja_view', tab='stoly', data=data_powrotu, blad="Nie znaleziono zlecenia."))
+        zam = KompletacjaZamowienieModel.query.get(zam_id)
+        if not zam:
+            return redirect(url_for('kompletacja_view', tab='stoly', data=data_powrotu, blad="Nie znaleziono zlecenia."))
 
-    kw = KompletacjaKatalogWModel.query.get(zam.indeks_w)
-    l_indeksy = request.form.getlist('l_indeks[]')
-    l_nazwy = request.form.getlist('l_nazwa[]')
-    l_przeliczniki = request.form.getlist('l_przelicznik[]')
-    l_mhds = request.form.getlist('l_mhd[]')
-    l_partie = request.form.getlist('l_partia[]')
-    l_ilosci_reczne = request.form.getlist('l_ilosc_reczna[]')
+        kw = KompletacjaKatalogWModel.query.get(zam.indeks_w)
+        zam.rodzaj_kompletacji = rodzaj_komp
+        l_indeksy = request.form.getlist('l_indeks[]')
+        l_nazwy = request.form.getlist('l_nazwa[]')
+        l_przeliczniki = request.form.getlist('l_przelicznik[]')
+        l_mhds = request.form.getlist('l_mhd[]')
+        l_partie = request.form.getlist('l_partia[]')
+        l_ilosci_reczne = request.form.getlist('l_ilosc_reczna[]')
 
-    now_dt = teraz_pl()
-    grupa_id = f"PKG-{zam.id}-{now_dt.strftime('%Y%m%d%H%M%S')}"
-    godz_str = now_dt.strftime('%H:%M')
-    operator_name = session.get('pelna_nazwa') or session.get('user')
+        now_dt = teraz_pl()
+        grupa_id = f"PKG-{zam.id}-{now_dt.strftime('%Y%m%d%H%M%S')}"
+        godz_str = now_dt.strftime('%H:%M')
+        operator_name = session.get('pelna_nazwa') or session.get('user')
 
-    pozycje_l = []
-    if l_indeksy:
-        for i, code_l in enumerate(l_indeksy):
-            c_l = (code_l or '').strip()
-            if not c_l:
-                continue
-            n_l = (l_nazwy[i] if i < len(l_nazwy) else '').strip()
-            try:
-                przel = max(1, int(l_przeliczniki[i]))
-            except (ValueError, IndexError):
-                przel = 1
-            reczna_raw = (l_ilosci_reczne[i] if i < len(l_ilosci_reczne) else '').strip()
-            ilosc_l = int(reczna_raw) if reczna_raw.isdigit() and int(reczna_raw) > 0 else (ilosc_pakowana * przel)
-            mhd_l = (l_mhds[i] if i < len(l_mhds) else '').strip()
-            partia_l = (l_partie[i] if i < len(l_partie) else '').strip()
-            pozycje_l.append((c_l, n_l, ilosc_l, mhd_l, partia_l))
-    else:
-        pozycje_l.append((kw.indeks_luzu if kw else '', '', ilosc_pakowana, zam.data_minimalna, ''))
+        pozycje_l = []
+        if l_indeksy:
+            for i, code_l in enumerate(l_indeksy):
+                c_l = (code_l or '').strip()
+                if not c_l:
+                    continue
+                n_l = (l_nazwy[i] if i < len(l_nazwy) else '').strip()
+                try:
+                    przel = max(1, int(l_przeliczniki[i]))
+                except (ValueError, IndexError):
+                    przel = 1
+                reczna_raw = (l_ilosci_reczne[i] if i < len(l_ilosci_reczne) else '').strip()
+                ilosc_l = int(reczna_raw) if reczna_raw.isdigit() and int(reczna_raw) > 0 else (ilosc_pakowana * przel)
+                mhd_l = (l_mhds[i] if i < len(l_mhds) else '').strip()
+                partia_l = (l_partie[i] if i < len(l_partie) else '').strip()
+                pozycje_l.append((c_l, n_l, ilosc_l, mhd_l, partia_l))
+        else:
+            pozycje_l.append((kw.indeks_luzu if kw else '', '', ilosc_pakowana, zam.data_minimalna, ''))
 
-    for c_l, n_l, ilosc_l, mhd_l, partia_l in pozycje_l:
-        db.session.add(KompletacjaHistoriaModel(
-            zamowienie_id=zam.id,
-            grupa_pakowania_id=grupa_id,
-            data_kompletacji=data_powrotu,
-            godzina=godz_str,
-            zmiana=zmiana,
-            stol_nr=stol_nr,
-            nr_zlecenia=zam.nr_zlecenia,
-            klient=zam.klient,
-            oddzial_klienta=zam.oddzial_klienta,
-            firma_transportowa=zam.firma_transportowa or '',
-            indeks_w=zam.indeks_w,
-            nazwa_w=zam.nazwa_w,
-            indeks_luzu=c_l,
-            nazwa_luzu=n_l,
-            ilosc_luzu_spakowana=ilosc_l,
-            ilosc_zamowiona=zam.ilosc_w,
-            ilosc_spakowana=ilosc_pakowana,
-            jm=zam.jm or 'szt.',
-            data_minimalna=zam.data_minimalna,
-            data_przydatnosci_spakowana=mhd_l,
-            numer_partii=partia_l,
-            paleta_mix=paleta_mix,
-            karton_okar=kw.karton_okar if kw else '',
-            wieczko_okaw=kw.wieczko_okaw if kw else '',
-            typ_palety=kw.typ_palety if kw else '',
-            operator=operator_name,
-            uwagi=uwagi
-        ))
+        for c_l, n_l, ilosc_l, mhd_l, partia_l in pozycje_l:
+            db.session.add(KompletacjaHistoriaModel(
+                zamowienie_id=zam.id,
+                grupa_pakowania_id=grupa_id,
+                data_kompletacji=data_powrotu,
+                godzina=godz_str,
+                zmiana=zmiana,
+                stol_nr=stol_nr,
+                nr_zlecenia=zam.nr_zlecenia,
+                klient=zam.klient,
+                oddzial_klienta=zam.oddzial_klienta,
+                firma_transportowa=zam.firma_transportowa or '',
+                rodzaj_kompletacji=rodzaj_komp,
+                indeks_w=zam.indeks_w,
+                nazwa_w=zam.nazwa_w,
+                indeks_luzu=c_l,
+                nazwa_luzu=n_l,
+                ilosc_luzu_spakowana=ilosc_l,
+                ilosc_zamowiona=zam.ilosc_w,
+                ilosc_spakowana=ilosc_pakowana,
+                jm=zam.jm or 'szt.',
+                data_minimalna=zam.data_minimalna,
+                data_przydatnosci_spakowana=mhd_l,
+                numer_partii=partia_l,
+                paleta_mix=paleta_mix,
+                karton_okar=kw.karton_okar if kw else '',
+                wieczko_okaw=kw.wieczko_okaw if kw else '',
+                typ_palety=kw.typ_palety if kw else '',
+                operator=operator_name,
+                uwagi=uwagi
+            ))
 
-    zam.ilosc_spakowana = int(zam.ilosc_spakowana or 0) + ilosc_pakowana
-    if zam.ilosc_spakowana >= zam.ilosc_w:
-        zam.status = 'ZAKONCZONE'
-    else:
-        zam.status = 'PRZYPISANE'
+        zam.ilosc_spakowana = int(zam.ilosc_spakowana or 0) + ilosc_pakowana
+        if zam.ilosc_spakowana >= zam.ilosc_w:
+            zam.status = 'ZAKONCZONE'
+        else:
+            zam.status = 'PRZYPISANE'
 
-    db.session.commit()
-    return redirect(url_for('kompletacja_view', tab='stoly', data=data_powrotu, komunikat=f"Zatwierdzono spakowanie {ilosc_pakowana} {zam.jm} wyrobu {zam.indeks_w} na Stole {stol_nr}."))
+        db.session.commit()
+        return redirect(url_for('kompletacja_view', tab='stoly', data=data_powrotu, komunikat=f"Zatwierdzono spakowanie {ilosc_pakowana} {zam.jm} wyrobu {zam.indeks_w} na Stole {stol_nr}."))
+    except Exception as exc:
+        db.session.rollback()
+        return redirect(url_for('kompletacja_view', tab='stoly', data=data_powrotu, blad=f"Błąd zapisu kompletacji: {str(exc)}"))
 
 @app.route('/kompletacja/raport/<data_raportu>')
 def kompletacja_raport_excel(data_raportu):
@@ -5353,7 +5383,7 @@ def kompletacja_raport_excel(data_raportu):
     ws = wb.active
     ws.title = f"Kompletacja_{data_raportu}"
     headers = [
-        "LP", "Data", "Godzina", "Zmiana", "Stół", "Nr Zlecenia", "Klient", "Oddział", "Firma Transportowa",
+        "LP", "Data", "Godzina", "Zmiana", "Stół", "Nr Zlecenia", "Klient", "Oddział", "Firma Transportowa", "Rodzaj W/Kartonu",
         "Indeks W", "Nazwa W", "Ilość Spakowana W", "j.m.",
         "Indeks Luzu (L)", "Nazwa Luzu (L)", "Ilość Luzu (L)",
         "Min. MHD Klienta", "Spakowana Data MHD (L)", "Numer Partii (L)",
@@ -5368,7 +5398,7 @@ def kompletacja_raport_excel(data_raportu):
         cell.alignment = Alignment(horizontal="center")
     for idx, h in enumerate(wpisy, 1):
         ws.append([
-            idx, h.data_kompletacji, h.godzina, h.zmiana, h.stol_nr, h.nr_zlecenia, h.klient, h.oddzial_klienta, h.firma_transportowa,
+            idx, h.data_kompletacji, h.godzina, h.zmiana, h.stol_nr, h.nr_zlecenia, h.klient, h.oddzial_klienta, h.firma_transportowa, h.rodzaj_kompletacji,
             h.indeks_w, h.nazwa_w, h.ilosc_spakowana, h.jm,
             h.indeks_luzu, h.nazwa_luzu, h.ilosc_luzu_spakowana,
             h.data_minimalna, h.data_przydatnosci_spakowana, h.numer_partii,
