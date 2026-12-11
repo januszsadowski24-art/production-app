@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import os
 import re
 import json
+import csv
 import io
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import text
@@ -233,6 +234,8 @@ class KompletacjaHistoriaModel(db.Model):
     nr_zlecenia = db.Column(db.String(80), nullable=False, default="")
     klient = db.Column(db.String(150), nullable=False, default="")
     oddzial_klienta = db.Column(db.String(150), nullable=False, default="")
+    firma_transportowa = db.Column(db.String(150), nullable=False, default="")
+    rodzaj_kompletacji = db.Column(db.String(30), nullable=False, default="JEDNORODNE")
     indeks_w = db.Column(db.String(80), nullable=False)
     nazwa_w = db.Column(db.String(250), nullable=False, default="")
     indeks_luzu = db.Column(db.String(80), nullable=False, default="")
@@ -5120,6 +5123,18 @@ def _czysc_komorke_wklej(val):
     return s
 
 @app.route('/kompletacja/wklej-zlecenia', methods=['POST'])
+def _normalizuj_date_wklej(val, fallback_iso):
+    s = _czysc_komorke_wklej(val)
+    if not s:
+        return fallback_iso
+    for fmt in ("%Y-%m-%d", "%d.%m.%Y", "%d/%m/%Y", "%Y/%m/%d", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(s[:10], fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return s
+
+@app.route('/kompletacja/wklej-zlecenia', methods=['POST'])
 def kompletacja_wklej_zlecenia():
     if 'user' not in session:
         return redirect(url_for('login'))
@@ -5135,29 +5150,39 @@ def kompletacja_wklej_zlecenia():
     operator_login = session.get('pelna_nazwa') or session.get('user')
     now_iso = teraz_pl().isoformat()
 
-    for linia_txt in surowe.splitlines():
-        raw_line = linia_txt.replace('\xa0', ' ').strip()
-        if not raw_line:
-            continue
-        czesci = raw_line.split('\t') if '\t' in raw_line else re.split(r'\s{2,}|;', raw_line)
+    if '\t' in surowe:
+        reader = csv.reader(io.StringIO(surowe.replace('\xa0', ' ')), delimiter='\t', quotechar='"')
+        rows_parsed = list(reader)
+    else:
+        rows_parsed = [
+            re.split(r'\s{2,}|;', ln.replace('\xa0', ' ').strip())
+            for ln in surowe.splitlines()
+            if ln.replace('\xa0', ' ').strip()
+        ]
+
+    for czesci in rows_parsed:
         czesci = [_czysc_komorke_wklej(c) for c in czesci]
+        if not any(czesci):
+            continue
 
         col0_low = (czesci[0] if len(czesci) >= 1 else '').lower()
         col1_low = (czesci[1] if len(czesci) >= 2 else '').lower()
         if col0_low in ['id zamówienia', 'id zamowienia', 'nr zlecenia', 'zamówienie', 'zamowienie'] or 'data wysyłki' in col1_low or 'data wysylki' in col1_low:
             continue
 
-        if len(czesci) < 8:
+        if len(czesci) < 6:
             continue
 
         nr_zlecenia = czesci[0]
-        data_wysylki = czesci[1] or data_domyslna
-        klient_w = czesci[2]
-        oddzial_w = czesci[3]
-        transport_w = czesci[4]
-        ind_w = czesci[5]
-        opis_w = czesci[6]
-        ilosc_raw = re.sub(r'[^0-9-]', '', czesci[7])
+        data_wysylki = _normalizuj_date_wklej(czesci[1] if len(czesci) >= 2 else '', data_domyslna)
+        klient_w = czesci[2] if len(czesci) >= 3 else ''
+        oddzial_w = czesci[3] if len(czesci) >= 4 else ''
+        transport_w = czesci[4] if len(czesci) >= 5 else ''
+        ind_w = czesci[5] if len(czesci) >= 6 else ''
+        opis_w = czesci[6] if len(czesci) >= 7 else ''
+
+        ilosc_raw_cell = czesci[7] if len(czesci) >= 8 else ''
+        ilosc_raw = re.sub(r'[^0-9-]', '', ilosc_raw_cell)
         try:
             ilosc_w = int(ilosc_raw)
         except ValueError:
@@ -5166,7 +5191,7 @@ def kompletacja_wklej_zlecenia():
             continue
 
         jm_w = (czesci[8] if len(czesci) >= 9 and czesci[8] else 'szt.')
-        mhd_w = (czesci[9] if len(czesci) >= 10 else '')
+        mhd_w = _normalizuj_date_wklej(czesci[9] if len(czesci) >= 10 else '', '')
 
         if not pierwsza_data:
             pierwsza_data = data_wysylki
@@ -5209,8 +5234,8 @@ def kompletacja_wklej_zlecenia():
     data_powrotu = pierwsza_data or data_domyslna
     if dodano > 0:
         db.session.commit()
-        return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat=f"Zaimportowano {dodano} zleceń (pełny komplet 10 kolumn)."))
-    return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, blad="Nie rozpoznano poprawnych wierszy 10-kolumnowych (ID zamówienia, data wysyłki, nazwa klienta, nazwa oddziału, nazwa firmy transportowej, ID wyrobu, opis wyrobu, ilość wyrobu, jednostka, data minimalna)."))
+        return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat=f"Zaimportowano {dodano} zleceń (pełny komplet kolumn)."))
+    return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, blad="Nie rozpoznano poprawnych wierszy zleceń."))
 
 @app.route('/kompletacja/dodaj-zlecenie', methods=['POST'])
 def kompletacja_dodaj_zlecenie():
