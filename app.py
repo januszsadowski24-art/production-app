@@ -5985,15 +5985,20 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
         * {
             box-sizing: border-box;
             font-family: 'Segoe UI', Arial, sans-serif;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            background: #e2e8f0;
         }
         body {
-            margin: 0;
-            padding: 16px;
-            background: #e2e8f0;
+            padding: 14px;
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 14px;
+            gap: 12px;
         }
         .toolbar {
             display: flex;
@@ -6021,12 +6026,16 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
         .btn-pdf { background: #dc2626; color: #ffffff; }
         .btn-close { background: #cbd5e1; color: #0f172a; }
 
+        /* Dokładnie 90 mm szerokości i 100 mm wysokości */
         .label-90x100 {
             width: 90mm;
+            min-width: 90mm;
+            max-width: 90mm;
             height: 100mm;
+            min-height: 100mm;
+            max-height: 100mm;
             background: #ffffff;
             border: 0.6mm solid #0f172a;
-            border-radius: 1.5mm;
             padding: 2mm;
             display: flex;
             flex-direction: column;
@@ -6037,16 +6046,15 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
         .lbl-header {
             background: #0f172a;
             color: #ffffff;
-            padding: 1.8mm 2.5mm;
+            padding: 1.6mm 2.2mm;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            border-radius: 0.8mm;
         }
         .lbl-header-title {
             font-size: 8.5pt;
             font-weight: 800;
-            letter-spacing: 0.4px;
+            letter-spacing: 0.3px;
         }
         .lbl-header-size {
             font-size: 7pt;
@@ -6054,9 +6062,8 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
             font-weight: 700;
         }
         .box {
-            border: 0.35mm solid #94a3b8;
-            border-radius: 0.8mm;
-            padding: 1.4mm 2.2mm;
+            border: 0.35mm solid #64748b;
+            padding: 1.3mm 2mm;
             background: #ffffff;
         }
         .box-strong {
@@ -6064,55 +6071,65 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
             background: #f8fafc;
         }
         .field-cap {
-            font-size: 6.2pt;
+            font-size: 6pt;
             font-weight: 800;
             color: #475569;
             text-transform: uppercase;
-            letter-spacing: 0.3px;
-            margin-bottom: 0.5mm;
+            letter-spacing: 0.25px;
+            margin-bottom: 0.4mm;
         }
         .val-l {
-            font-size: 16pt;
+            font-size: 15.5pt;
             font-weight: 900;
             font-family: 'Courier New', monospace;
             color: #0f172a;
             text-align: center;
-            letter-spacing: 0.5px;
+            letter-spacing: 0.4px;
             line-height: 1.1;
         }
         .val-name {
-            font-size: 9pt;
+            font-size: 8.8pt;
             font-weight: 800;
             color: #0f172a;
-            line-height: 1.2;
-            max-height: 10mm;
+            line-height: 1.18;
+            max-height: 10.5mm;
             overflow: hidden;
         }
         .grid-2 {
-            display: grid;
-            grid-template-columns: 1.15fr 0.85fr;
-            gap: 1.6mm;
+            display: flex;
+            gap: 1.5mm;
+        }
+        .grid-2 > .box:first-child {
+            flex: 1.15;
+            min-width: 0;
+        }
+        .grid-2 > .box:last-child {
+            flex: 0.85;
+            min-width: 0;
         }
         .grid-2-eq {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 1.6mm;
+            display: flex;
+            gap: 1.5mm;
+        }
+        .grid-2-eq > .box {
+            flex: 1;
+            min-width: 0;
         }
         .val-country {
-            font-size: 8.8pt;
+            font-size: 8.5pt;
             font-weight: 800;
             color: #0f172a;
             line-height: 1.15;
         }
         .val-qty {
-            font-size: 13.5pt;
+            font-size: 13pt;
             font-weight: 900;
             color: #0f172a;
             text-align: center;
             line-height: 1.1;
         }
         .val-mono {
-            font-size: 11.5pt;
+            font-size: 11pt;
             font-weight: 900;
             font-family: 'Courier New', monospace;
             color: #0f172a;
@@ -6123,35 +6140,48 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
             display: flex;
             justify-content: space-between;
             align-items: baseline;
-            gap: 4px;
+            gap: 3px;
         }
         .val-op {
-            font-size: 8.5pt;
+            font-size: 8.2pt;
             font-weight: 800;
             color: #0f172a;
         }
         .val-meta {
-            font-size: 6.8pt;
+            font-size: 6.5pt;
             font-weight: 700;
             color: #475569;
             white-space: nowrap;
         }
 
         @media print {
-            body {
-                background: #ffffff;
-                padding: 0;
+            @page {
+                size: 90mm 100mm;
                 margin: 0;
-                display: block;
+            }
+            html, body {
+                width: 90mm !important;
+                height: 100mm !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+                display: block !important;
             }
             .toolbar {
                 display: none !important;
             }
             .label-90x100 {
-                box-shadow: none;
-                margin: 0;
-                width: 90mm;
-                height: 100mm;
+                position: fixed !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 90mm !important;
+                min-width: 90mm !important;
+                max-width: 90mm !important;
+                height: 100mm !important;
+                min-height: 100mm !important;
+                max-height: 100mm !important;
+                margin: 0 !important;
+                box-shadow: none !important;
             }
         }
     </style>
