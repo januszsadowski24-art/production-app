@@ -6376,16 +6376,25 @@ def generate():
             cz = ws_emp.cell(row=3, column=idx_z, value=h_z_text)
             cz.font, cz.fill, cz.alignment, cz.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
 
+        ws_emp['R9'] = "SUMA CZASU PRACOWNIKÓW WG LINII I ZMIAN"
+        ws_emp['R9'].font = Font(name="Calibri", size=11, bold=True, color="1F497D")
+        for idx_lz, h_lz_text in enumerate(["Linia", "Zmiana 1 (HH:MM:SS)", "Zmiana 1 (rbh)", "Zmiana 2 (HH:MM:SS)", "Zmiana 2 (rbh)", "Łącznie (HH:MM:SS)", "Łącznie (rbh)"], start=18):
+            clz = ws_emp.cell(row=10, column=idx_lz, value=h_lz_text)
+            clz.font, clz.fill, clz.alignment, clz.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
+
         emp_totals = {}
         shift_totals_sec = {"1": 0, "2": 0}
+        line_shift_emp_sec = {(lid, zm): 0 for lid in [1, 2, 3, 4, 5, 6] for zm in ["1", "2"]}
 
         re_row = 4
         for s in sesje_hist:
             dur_s = int(s.duration_sec or 0)
-            zm_s = s.zmiana or '1'
+            zm_s = str(s.zmiana or '1')
             if zm_s not in shift_totals_sec:
                 shift_totals_sec[zm_s] = 0
             shift_totals_sec[zm_s] += dur_s
+            if (s.line_id, zm_s) in line_shift_emp_sec:
+                line_shift_emp_sec[(s.line_id, zm_s)] += dur_s
 
             if s.emp_id not in emp_totals:
                 emp_totals[s.emp_id] = {
@@ -6406,6 +6415,34 @@ def generate():
                 cell = ws_emp.cell(row=re_row, column=c_idx, value=val)
                 cell.font, cell.border, cell.alignment = font_normal, thin_border, Alignment(horizontal="center", vertical="center")
             re_row += 1
+
+        # Uwzględnij również aktywne sesje z wybranej daty (jeśli zmiana jeszcze trwa)
+        for act in PracownikSesjaAktywnaModel.query.filter_by(iso_date=wybrana_data).all():
+            dt_s = parse_iso_dt(act.start_time_iso)
+            if not dt_s:
+                continue
+            dur_s = max(0, int((now_dt - dt_s).total_seconds()))
+            zm_s = str(act.zmiana or '1')
+            if zm_s not in shift_totals_sec:
+                shift_totals_sec[zm_s] = 0
+            shift_totals_sec[zm_s] += dur_s
+            if (act.line_id, zm_s) in line_shift_emp_sec:
+                line_shift_emp_sec[(act.line_id, zm_s)] += dur_s
+
+            if act.emp_id not in emp_totals:
+                emp_totals[act.emp_id] = {
+                    "emp_id": act.emp_id,
+                    "emp_name": act.emp_name,
+                    "stanowisko": prac_meta.get(act.emp_id) or "-",
+                    "z1_sec": 0,
+                    "z2_sec": 0,
+                    "total_sec": 0
+                }
+            if zm_s == '1':
+                emp_totals[act.emp_id]["z1_sec"] += dur_s
+            elif zm_s == '2':
+                emp_totals[act.emp_id]["z2_sec"] += dur_s
+            emp_totals[act.emp_id]["total_sec"] += dur_s
 
         rp_row = 4
         for emp_k in sorted(emp_totals.keys()):
@@ -6438,6 +6475,44 @@ def generate():
         for offset_z, val_z in enumerate(["RAZEM ZMIANA 1 + 2", format_sec_hhmmss(razem_sec), razem_rbh]):
             cell_z = ws_emp.cell(row=rz_row, column=18 + offset_z, value=val_z)
             cell_z.font, cell_z.border, cell_z.alignment = font_bold, thin_border, Alignment(horizontal="center", vertical="center")
+
+        rlz_row = 11
+        sum_l_z1, sum_l_z2 = 0, 0
+        for lid in [1, 2, 3, 4, 5, 6]:
+            s1 = line_shift_emp_sec[(lid, "1")]
+            s2 = line_shift_emp_sec[(lid, "2")]
+            stot = s1 + s2
+            sum_l_z1 += s1
+            sum_l_z2 += s2
+            vals_lz = [
+                f"Linia {lid}",
+                format_sec_hhmmss(s1),
+                round(s1 / 3600.0, 2),
+                format_sec_hhmmss(s2),
+                round(s2 / 3600.0, 2),
+                format_sec_hhmmss(stot),
+                round(stot / 3600.0, 2)
+            ]
+            for offset_lz, val_lz in enumerate(vals_lz):
+                cell_lz = ws_emp.cell(row=rlz_row, column=18 + offset_lz, value=val_lz)
+                cell_lz.font = font_bold if offset_lz in [0, 5, 6] else font_normal
+                cell_lz.border = thin_border
+                cell_lz.alignment = Alignment(horizontal="center", vertical="center")
+            rlz_row += 1
+
+        sum_l_tot = sum_l_z1 + sum_l_z2
+        vals_lz_sum = [
+            "RAZEM LINIE 1–6",
+            format_sec_hhmmss(sum_l_z1),
+            round(sum_l_z1 / 3600.0, 2),
+            format_sec_hhmmss(sum_l_z2),
+            round(sum_l_z2 / 3600.0, 2),
+            format_sec_hhmmss(sum_l_tot),
+            round(sum_l_tot / 3600.0, 2)
+        ]
+        for offset_lz, val_lz in enumerate(vals_lz_sum):
+            cell_lz = ws_emp.cell(row=rlz_row, column=18 + offset_lz, value=val_lz)
+            cell_lz.font, cell_lz.border, cell_lz.alignment = font_bold, thin_border, Alignment(horizontal="center", vertical="center")
 
         for sheet_curr in [ws_m, ws_emp]:
             for col in sheet_curr.columns:
