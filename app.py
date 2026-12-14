@@ -3816,18 +3816,44 @@ KONCOWKI_TEMPLATE = """
                 </form>
             {% endif %}
 
+            {% if nowa_etykieta_dane %}
+            <div id="nowaEtykietaBanner" style="background:#f0fdf4; border:2px solid #16a34a; border-radius:10px; padding:16px 18px; margin-bottom:18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                <div>
+                    <div style="font-size:15px; font-weight:bold; color:#15803d;">✅ Zarejestrowano paletę — gotowa etykieta towarowa 90×100 mm</div>
+                    <div style="font-size:13px; color:#1e293b; margin-top:4px;">
+                        Luz (L): <b>{{ nowa_etykieta_dane.indeks_luzu }}</b> | <b>{{ nowa_etykieta_dane.nazwa }}</b> |
+                        Ilość: <b>{{ nowa_etykieta_dane.ilosc }} szt.</b> | Data przyd.: <b>{{ nowa_etykieta_dane.data_przyd }}</b> | Partia: <b>{{ nowa_etykieta_dane.partia_prod }}</b>
+                    </div>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <a href="/etykieta-palety/{{ nowa_etykieta_dane.id }}?autoprint=1" target="_blank" style="background:#0f172a; color:white; padding:9px 14px; border-radius:6px; text-decoration:none; font-weight:bold; font-size:13px;">🖨️ Otwórz podgląd i drukuj (90×100 mm)</a>
+                    <a href="/etykieta-palety/{{ nowa_etykieta_dane.id }}/pdf" target="_blank" style="background:#dc2626; color:white; padding:9px 14px; border-radius:6px; text-decoration:none; font-weight:bold; font-size:13px;">📄 Otwórz załącznik PDF (90×100 mm)</a>
+                </div>
+            </div>
+            <script>
+                window.addEventListener('DOMContentLoaded', function() {
+                    const w = window.open('/etykieta-palety/{{ nowa_etykieta_dane.id }}?autoprint=1', '_blank', 'width=520,height=680');
+                    if (w) { w.focus(); }
+                });
+            </script>
+            {% endif %}
+
             <h3>📊 {{ t.realizacja_biez }} {{ t.linia_prefix }} {{ linia }} ({{ wybrana_data }})</h3>
             <table>
-                <tr><th>{{ t.tabela_nr }}</th><th>{{ t.kol_kod }}</th><th>{{ t.kol_nazwa }}</th><th>{{ t.tabela_ilosc }}</th><th>{{ t.tabela_czas }}</th><th>{{ t.tabela_bhp }}</th><th>{{ t.tabela_szczegoly }}</th><th>{{ t.kol_akcja }}</th></tr>
+                <tr><th>{{ t.tabela_nr }}</th><th>{{ t.kol_kod }}</th><th>{{ t.kol_nazwa }}</th><th>{{ t.tabela_ilosc }}</th><th>{{ t.tabela_czas }}</th><th>{{ t.tabela_bhp }}</th><th>{{ t.tabela_szczegoly }}</th><th>Etykieta 90×100 mm</th><th>{{ t.kol_akcja }}</th></tr>
                 {% for wpis in wpisy_dla_linii %}
                 <tr>
                     <td>{{ loop.index }}</td><td>{{ wpis.kod }}</td><td>{{ wpis.nazwa }}</td><td><b>{{ wpis.ilosc }}</b> szt.</td>
                     <td>{{ wpis.czas_start }} - {{ wpis.czas_koniec }}</td><td>✅ BHP</td>
                     <td>{{ wpis.data_przyd }} | {{ wpis.partia_prod }} | {{ wpis.operator }}</td>
+                    <td style="white-space:nowrap;">
+                        <a href="/etykieta-palety/{{ wpis.id }}?autoprint=1" target="_blank" style="background:#0f172a; color:white; padding:4px 8px; border-radius:4px; text-decoration:none; font-size:11.5px; font-weight:bold; margin-right:4px;">🖨️ Drukuj</a>
+                        <a href="/etykieta-palety/{{ wpis.id }}/pdf" target="_blank" style="background:#dc2626; color:white; padding:4px 8px; border-radius:4px; text-decoration:none; font-size:11.5px; font-weight:bold;">📄 PDF</a>
+                    </td>
                     <td><a href="/usun/{{ wpis.id }}?data={{ wybrana_data }}" style="color: red; text-decoration: none;">{{ t.usun }}</a></td>
                 </tr>
                 {% else %}
-                <tr><td colspan="8" style="text-align: center; color: #777;">{{ t.brak_wpisow }}</td></tr>
+                <tr><td colspan="9" style="text-align: center; color: #777;">{{ t.brak_wpisow }}</td></tr>
                 {% endfor %}
             </table>
             <div class="summary-box">{{ t.lacznie }} {{ suma_sztuk }} szt.</div>
@@ -5840,7 +5866,8 @@ def index():
         suma_sztuk=suma_sztuk, statystyki_wydajnosci_lista=statystyki_wydajnosci_lista,
         user=user, role=role, pelna_nazwa=pelna_nazwa, dostep=dostep,
         can_access_produkcja=can_access_produkcja, can_access_kompletacja=can_access_kompletacja,
-        uzytkownicy_baza=uzytkownicy_baza_dict, error_msg=error_msg
+        uzytkownicy_baza=uzytkownicy_baza_dict, error_msg=error_msg,
+        nowa_etykieta_dane=_pobierz_dane_etykiety_palety(session.pop('nowa_etykieta_id', None))
     )
 
 @app.route('/zapisz-partie-opakowania', methods=['POST'])
@@ -5911,6 +5938,459 @@ def reset_zmiana():
     session.pop('wybrana_zmiana', None)
     return redirect(url_for('index'))
 
+
+def _wyodrebnij_kraj_z_nazwy(nazwa_prod, odbiorca):
+    txt = f"{nazwa_prod or ''} {odbiorca or ''}".strip()
+    m = re.search(r'\b([A-Z]{2})\b', str(nazwa_prod or '').strip())
+    if m and m.group(1) in ['PL', 'NL', 'DE', 'HU', 'CZ', 'SK', 'AT', 'FR', 'IT', 'ES', 'GB', 'UK', 'BE', 'DK', 'SE', 'NO', 'FI', 'LT', 'LV', 'EE', 'RO', 'BG', 'HR', 'SI']:
+        return f"{m.group(1)} — {odbiorca}" if odbiorca else m.group(1)
+    return odbiorca or "-"
+
+def _pobierz_dane_etykiety_palety(wpis_id):
+    wpis = WpisProdukcyjnyModel.query.get(wpis_id)
+    if not wpis:
+        return None
+    art = ArtykulModel.query.get(wpis.kod)
+    indeks_luzu = (art.indeks_luzu or "").strip() if art else ""
+    if not indeks_luzu:
+        indeks_luzu = wpis.kod
+    kraj_odbiorca = _wyodrebnij_kraj_z_nazwy(wpis.nazwa, wpis.odbiorca)
+    return {
+        "id": wpis.id,
+        "kod": wpis.kod,
+        "indeks_luzu": indeks_luzu,
+        "nazwa": wpis.nazwa or "",
+        "odbiorca": wpis.odbiorca or "-",
+        "kraj_odbiorca": kraj_odbiorca,
+        "ilosc": int(wpis.ilosc or 0),
+        "data_przyd": wpis.data_przyd or "-",
+        "partia_prod": wpis.partia_prod or "-",
+        "operator": wpis.operator or "-",
+        "data": wpis.data or "-",
+        "linia": wpis.linia or "-",
+        "zmiana": wpis.zmiana or "-"
+    }
+
+ETYKIETA_PALETY_PRINT_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <title>Etykieta Paletowa 90x100 mm — {{ d.indeks_luzu }}</title>
+    <style>
+        @page {
+            size: 90mm 100mm;
+            margin: 0;
+        }
+        * {
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Arial, sans-serif;
+        }
+        body {
+            margin: 0;
+            padding: 16px;
+            background: #e2e8f0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+        }
+        .toolbar {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+            background: #ffffff;
+            padding: 10px 14px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+        }
+        .btn {
+            border: none;
+            border-radius: 6px;
+            padding: 9px 15px;
+            font-weight: bold;
+            font-size: 13px;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .btn-print { background: #0f172a; color: #ffffff; }
+        .btn-pdf { background: #dc2626; color: #ffffff; }
+        .btn-close { background: #cbd5e1; color: #0f172a; }
+
+        .label-90x100 {
+            width: 90mm;
+            height: 100mm;
+            background: #ffffff;
+            border: 0.6mm solid #0f172a;
+            border-radius: 1.5mm;
+            padding: 2mm;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.18);
+            overflow: hidden;
+        }
+        .lbl-header {
+            background: #0f172a;
+            color: #ffffff;
+            padding: 1.8mm 2.5mm;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-radius: 0.8mm;
+        }
+        .lbl-header-title {
+            font-size: 8.5pt;
+            font-weight: 800;
+            letter-spacing: 0.4px;
+        }
+        .lbl-header-size {
+            font-size: 7pt;
+            color: #cbd5e1;
+            font-weight: 700;
+        }
+        .box {
+            border: 0.35mm solid #94a3b8;
+            border-radius: 0.8mm;
+            padding: 1.4mm 2.2mm;
+            background: #ffffff;
+        }
+        .box-strong {
+            border: 0.55mm solid #0f172a;
+            background: #f8fafc;
+        }
+        .field-cap {
+            font-size: 6.2pt;
+            font-weight: 800;
+            color: #475569;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            margin-bottom: 0.5mm;
+        }
+        .val-l {
+            font-size: 16pt;
+            font-weight: 900;
+            font-family: 'Courier New', monospace;
+            color: #0f172a;
+            text-align: center;
+            letter-spacing: 0.5px;
+            line-height: 1.1;
+        }
+        .val-name {
+            font-size: 9pt;
+            font-weight: 800;
+            color: #0f172a;
+            line-height: 1.2;
+            max-height: 10mm;
+            overflow: hidden;
+        }
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1.15fr 0.85fr;
+            gap: 1.6mm;
+        }
+        .grid-2-eq {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.6mm;
+        }
+        .val-country {
+            font-size: 8.8pt;
+            font-weight: 800;
+            color: #0f172a;
+            line-height: 1.15;
+        }
+        .val-qty {
+            font-size: 13.5pt;
+            font-weight: 900;
+            color: #0f172a;
+            text-align: center;
+            line-height: 1.1;
+        }
+        .val-mono {
+            font-size: 11.5pt;
+            font-weight: 900;
+            font-family: 'Courier New', monospace;
+            color: #0f172a;
+            text-align: center;
+            line-height: 1.1;
+        }
+        .footer-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 4px;
+        }
+        .val-op {
+            font-size: 8.5pt;
+            font-weight: 800;
+            color: #0f172a;
+        }
+        .val-meta {
+            font-size: 6.8pt;
+            font-weight: 700;
+            color: #475569;
+            white-space: nowrap;
+        }
+
+        @media print {
+            body {
+                background: #ffffff;
+                padding: 0;
+                margin: 0;
+                display: block;
+            }
+            .toolbar {
+                display: none !important;
+            }
+            .label-90x100 {
+                box-shadow: none;
+                margin: 0;
+                width: 90mm;
+                height: 100mm;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <button type="button" class="btn btn-print" onclick="window.print()">🖨️ Drukuj etykietę (90×100 mm)</button>
+        <a href="/etykieta-palety/{{ d.id }}/pdf" class="btn btn-pdf">📄 Pobierz PDF (90×100 mm)</a>
+        <button type="button" class="btn btn-close" onclick="window.close()">✖ Zamknij okno</button>
+    </div>
+
+    <div class="label-90x100">
+        <div class="lbl-header">
+            <span class="lbl-header-title">ETYKIETA PALETOWA / LUZ</span>
+            <span class="lbl-header-size">90×100 mm</span>
+        </div>
+
+        <div class="box box-strong">
+            <div class="field-cap">Indeks luzu (Numer L):</div>
+            <div class="val-l">{{ d.indeks_luzu }}</div>
+        </div>
+
+        <div class="box">
+            <div class="field-cap">Nazwa produktu:</div>
+            <div class="val-name">{{ d.nazwa }}</div>
+        </div>
+
+        <div class="grid-2">
+            <div class="box">
+                <div class="field-cap">Kraj / Odbiorca:</div>
+                <div class="val-country">{{ d.kraj_odbiorca }}</div>
+            </div>
+            <div class="box box-strong">
+                <div class="field-cap">Ilość na palecie:</div>
+                <div class="val-qty">{{ d.ilosc }} szt.</div>
+            </div>
+        </div>
+
+        <div class="grid-2-eq">
+            <div class="box box-strong">
+                <div class="field-cap">Data przydatności:</div>
+                <div class="val-mono">{{ d.data_przyd }}</div>
+            </div>
+            <div class="box">
+                <div class="field-cap">Nr partii:</div>
+                <div class="val-mono">{{ d.partia_prod }}</div>
+            </div>
+        </div>
+
+        <div class="box" style="background:#f8fafc;">
+            <div class="field-cap">Wyprodukował (Operator):</div>
+            <div class="footer-row">
+                <span class="val-op">{{ d.operator }}</span>
+                <span class="val-meta">{{ d.data }} | L{{ d.linia }} Z{{ d.zmiana }}</span>
+            </div>
+        </div>
+    </div>
+
+    {% if auto_print %}
+    <script>
+        window.addEventListener('load', function() {
+            setTimeout(function() { window.print(); }, 250);
+        });
+    </script>
+    {% endif %}
+</body>
+</html>
+"""
+
+@app.route('/etykieta-palety/<int:wpis_id>')
+def etykieta_palety_podglad(wpis_id):
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    dane = _pobierz_dane_etykiety_palety(wpis_id)
+    if not dane:
+        return "Nie znaleziono wpisu palety!", 404
+    auto_print = request.args.get('autoprint') == '1'
+    return render_template_string(ETYKIETA_PALETY_PRINT_TEMPLATE, d=dane, auto_print=auto_print)
+
+@app.route('/etykieta-palety/<int:wpis_id>/pdf')
+def etykieta_palety_pdf(wpis_id):
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    dane = _pobierz_dane_etykiety_palety(wpis_id)
+    if not dane:
+        return "Nie znaleziono wpisu palety!", 404
+
+    from reportlab.pdfgen import canvas
+    from reportlab.lib.units import mm
+    from reportlab.lib import colors
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    font_reg = "Helvetica"
+    font_bold = "Helvetica-Bold"
+    for reg_path, bold_path in [
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf")
+    ]:
+        if os.path.exists(reg_path) and os.path.exists(bold_path):
+            try:
+                pdfmetrics.registerFont(TTFont("CustomSans", reg_path))
+                pdfmetrics.registerFont(TTFont("CustomSans-Bold", bold_path))
+                font_reg = "CustomSans"
+                font_bold = "CustomSans-Bold"
+                break
+            except Exception:
+                pass
+
+    def _ascii_fallback(txt):
+        if font_reg != "Helvetica":
+            return str(txt or "")
+        pl_map = str.maketrans("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ—", "acelnoszzACELNOSZZ-")
+        return str(txt or "").translate(pl_map)
+
+    buf = io.BytesIO()
+    W, H = 90 * mm, 100 * mm
+    c = canvas.Canvas(buf, pagesize=(W, H))
+
+    # Zewnętrzna ramka 90x100 mm
+    c.setStrokeColor(colors.HexColor("#0f172a"))
+    c.setLineWidth(1.5)
+    c.roundRect(2 * mm, 2 * mm, 86 * mm, 96 * mm, 2 * mm, stroke=1, fill=0)
+
+    # Nagłówek
+    c.setFillColor(colors.HexColor("#0f172a"))
+    c.rect(2 * mm, 88 * mm, 86 * mm, 10 * mm, stroke=0, fill=1)
+    c.setFillColor(colors.white)
+    c.setFont(font_bold, 9)
+    c.drawString(5 * mm, 91.8 * mm, "ETYKIETA PALETOWA / LUZ")
+    c.setFillColor(colors.HexColor("#cbd5e1"))
+    c.setFont(font_bold, 7)
+    c.drawRightString(85 * mm, 92 * mm, "90x100 mm")
+
+    # 1. Indeks luzu (L)
+    c.setFillColor(colors.HexColor("#f8fafc"))
+    c.setStrokeColor(colors.HexColor("#0f172a"))
+    c.setLineWidth(1.2)
+    c.rect(4 * mm, 72 * mm, 82 * mm, 14 * mm, stroke=1, fill=1)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.setFont(font_bold, 6.5)
+    c.drawString(6 * mm, 83 * mm, "INDEKS LUZU (NUMER L):")
+    c.setFillColor(colors.HexColor("#0f172a"))
+    c.setFont(font_bold, 16)
+    c.drawCentredString(45 * mm, 75.5 * mm, _ascii_fallback(dane["indeks_luzu"]))
+
+    # 2. Nazwa produktu
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#94a3b8"))
+    c.setLineWidth(0.8)
+    c.rect(4 * mm, 55 * mm, 82 * mm, 15 * mm, stroke=1, fill=1)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.setFont(font_bold, 6.5)
+    c.drawString(6 * mm, 67 * mm, "NAZWA PRODUKTU:")
+    c.setFillColor(colors.HexColor("#0f172a"))
+    c.setFont(font_bold, 8.8)
+    nazwa_txt = _ascii_fallback(dane["nazwa"])
+    if len(nazwa_txt) <= 38:
+        c.drawString(6 * mm, 61 * mm, nazwa_txt)
+    else:
+        split_at = nazwa_txt.rfind(" ", 0, 38)
+        if split_at == -1:
+            split_at = 38
+        c.drawString(6 * mm, 62.5 * mm, nazwa_txt[:split_at].strip())
+        c.drawString(6 * mm, 58 * mm, nazwa_txt[split_at:].strip()[:42])
+
+    # 3. Kraj / Odbiorca + Ilość
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#94a3b8"))
+    c.setLineWidth(0.8)
+    c.rect(4 * mm, 38 * mm, 45 * mm, 15 * mm, stroke=1, fill=1)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.setFont(font_bold, 6.5)
+    c.drawString(6 * mm, 50 * mm, "KRAJ / ODBIORCA:")
+    c.setFillColor(colors.HexColor("#0f172a"))
+    c.setFont(font_bold, 8.5)
+    kraj_txt = _ascii_fallback(dane["kraj_odbiorca"])
+    c.drawString(6 * mm, 43 * mm, kraj_txt[:26])
+
+    c.setFillColor(colors.HexColor("#f8fafc"))
+    c.setStrokeColor(colors.HexColor("#0f172a"))
+    c.setLineWidth(1.2)
+    c.rect(51 * mm, 38 * mm, 35 * mm, 15 * mm, stroke=1, fill=1)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.setFont(font_bold, 6.5)
+    c.drawString(53 * mm, 50 * mm, "ILOSC NA PALECIE:")
+    c.setFillColor(colors.HexColor("#0f172a"))
+    c.setFont(font_bold, 13.5)
+    c.drawCentredString(68.5 * mm, 42.5 * mm, f"{dane['ilosc']} szt.")
+
+    # 4. Data przydatności + Nr partii
+    c.setFillColor(colors.HexColor("#f8fafc"))
+    c.setStrokeColor(colors.HexColor("#0f172a"))
+    c.setLineWidth(1.2)
+    c.rect(4 * mm, 21 * mm, 42 * mm, 15 * mm, stroke=1, fill=1)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.setFont(font_bold, 6.5)
+    c.drawString(6 * mm, 33 * mm, "DATA PRZYDATNOSCI:")
+    c.setFillColor(colors.HexColor("#0f172a"))
+    c.setFont(font_bold, 11.5)
+    c.drawCentredString(25 * mm, 25.5 * mm, _ascii_fallback(dane["data_przyd"]))
+
+    c.setFillColor(colors.white)
+    c.setStrokeColor(colors.HexColor("#94a3b8"))
+    c.setLineWidth(0.8)
+    c.rect(48 * mm, 21 * mm, 38 * mm, 15 * mm, stroke=1, fill=1)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.setFont(font_bold, 6.5)
+    c.drawString(50 * mm, 33 * mm, "NR PARTII:")
+    c.setFillColor(colors.HexColor("#0f172a"))
+    c.setFont(font_bold, 11.5)
+    c.drawCentredString(67 * mm, 25.5 * mm, _ascii_fallback(dane["partia_prod"]))
+
+    # 5. Wyprodukował
+    c.setFillColor(colors.HexColor("#f8fafc"))
+    c.setStrokeColor(colors.HexColor("#94a3b8"))
+    c.setLineWidth(0.8)
+    c.rect(4 * mm, 4 * mm, 82 * mm, 15 * mm, stroke=1, fill=1)
+    c.setFillColor(colors.HexColor("#475569"))
+    c.setFont(font_bold, 6.5)
+    c.drawString(6 * mm, 16 * mm, "WYPRODUKOWAL (OPERATOR):")
+    c.setFillColor(colors.HexColor("#0f172a"))
+    c.setFont(font_bold, 8.8)
+    c.drawString(6 * mm, 9 * mm, _ascii_fallback(dane["operator"])[:28])
+    c.setFillColor(colors.HexColor("#475569"))
+    c.setFont(font_bold, 7)
+    c.drawRightString(84 * mm, 9 * mm, f"{dane['data']} | L{dane['linia']} Z{dane['zmiana']}")
+
+    c.showPage()
+    c.save()
+    buf.seek(0)
+    safe_l = re.sub(r'[^A-Za-z0-9_-]+', '_', dane["indeks_luzu"] or "paleta")
+    return send_file(
+        buf,
+        as_attachment=False,
+        download_name=f"Etykieta_90x100_{safe_l}_{dane['id']}.pdf",
+        mimetype="application/pdf"
+    )
+
 @app.route('/dodaj', methods=['POST'])
 def dodaj():
     if 'user' not in session: return redirect(url_for('login'))
@@ -5925,7 +6405,7 @@ def dodaj():
         return redirect(url_for('index', linia=linia, wybrana_data=data_prod))
     kod = request.form.get('kod')
     artykul = ArtykulModel.query.get(kod)
-    db.session.add(WpisProdukcyjnyModel(
+    nowy_wpis = WpisProdukcyjnyModel(
         data=data_prod, linia=linia, zmiana=session.get('wybrana_zmiana'),
         kod=kod, nazwa=artykul.nazwa if artykul else "", odbiorca=artykul.odbiorca if artykul else "",
         ilosc=int(request.form.get('ilosc')), data_przyd=request.form.get('data_przyd'),
@@ -5934,8 +6414,10 @@ def dodaj():
         potwierdzenie_kontroli=request.form.get('potwierdzenie_kontroli'),
         potwierdzenie_oczyszczenia=request.form.get('potwierdzenie_oczyszczenia'),
         operator=session.get('pelna_nazwa')
-    ))
+    )
+    db.session.add(nowy_wpis)
     db.session.commit()
+    session['nowa_etykieta_id'] = nowy_wpis.id
     return redirect(url_for('index', linia=linia, wybrana_data=data_prod))
 
 @app.route('/usun/<int:wpis_id>')
