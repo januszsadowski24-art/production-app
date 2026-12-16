@@ -957,9 +957,9 @@ def build_monitor_snapshot(target_date=None, active_shift=None):
     now_dt = teraz_pl()
     today_iso = target_date or now_dt.strftime('%Y-%m-%d')
     stany_db = {s.linia_id: s for s in LiniaMonitorStanModel.query.all()}
-    zdarzenia_db = LiniaMonitorZdarzenieModel.query.filter_by(iso_date=today_iso).all()
-    aktywne_db = PracownikSesjaAktywnaModel.query.filter_by(iso_date=today_iso).all()
-    historia_emp_db = PracownikSesjaHistoriaModel.query.filter_by(iso_date=today_iso).all()
+    zdarzenia_db = LiniaMonitorZdarzenieModel.query.all()
+    aktywne_db = PracownikSesjaAktywnaModel.query.all()
+    historia_emp_db = PracownikSesjaHistoriaModel.query.all()
     line_plans = pobierz_linie_plan_info(today_iso)
 
     lines_payload = {}
@@ -5745,34 +5745,18 @@ def index():
     produkty_baza, posortowane_kody = pobierz_posortowane_produkty()
     linie_plan_info = pobierz_linie_plan_info(dzis)
     linia_plan_aktywny = linie_plan_info.get(str(linia), {})
-    # Pobieraj tylko potrzebne daty zamiast całej historii z PostgreSQL (oszczędność Egress w Supabase)
-    daty_plan_rows = db.session.query(PlanModel.data).distinct().all()
-    dostepne_daty_planu = sorted([r[0] for r in daty_plan_rows if r[0]], reverse=True)
-    wybrana_data_planu = request.args.get('wybrana_data_planu', dostepne_daty_planu[0] if dostepne_daty_planu else dzis)
-    if wybrana_data_planu not in dostepne_daty_planu and dostepne_daty_planu:
-        wybrana_data_planu = dostepne_daty_planu[0]
-
-    daty_wpisow_rows = db.session.query(WpisProdukcyjnyModel.data).distinct().all()
-    dostepne_daty_wpisow = sorted(list(set([r[0] for r in daty_wpisow_rows if r[0]] + [dzis])), reverse=True)
-    dostepne_daty_wpisow_lub_planu = sorted(list(set(dostepne_daty_planu + dostepne_daty_wpisow + [dzis])), reverse=True)
-
-    wybrana_data_progress = request.args.get('wybrana_data_progress', dzis)
-    if wybrana_data_progress not in dostepne_daty_wpisow_lub_planu and dostepne_daty_wpisow_lub_planu:
-        wybrana_data_progress = dostepne_daty_wpisow_lub_planu[0]
-    wybrana_data_wydajnosc = request.args.get('wybrana_data_wydajnosc', dzis)
-    if wybrana_data_wydajnosc not in dostepne_daty_wpisow and dostepne_daty_wpisow:
-        wybrana_data_wydajnosc = dostepne_daty_wpisow[0]
-
-    potrzebne_daty_plan = {dzis, wybrana_data_planu, wybrana_data_progress}
     plan_produkcyjny = {}
     plan_meta_all = {}
-    for pl in PlanModel.query.filter(PlanModel.data.in_(list(potrzebne_daty_plan))).all():
+    for pl in PlanModel.query.all():
         plan_produkcyjny.setdefault(pl.data, {})[pl.kod] = pl.ilosc
         plan_meta_all.setdefault(pl.data, {})[pl.kod] = {
             "linia": pl.linia or "", "zmiana": pl.zmiana or "",
             "uwagi": pl.uwagi or "", "przyczyna_rozbieznosci": pl.przyczyna_rozbieznosci or ""
         }
-
+    dostepne_daty_planu = sorted(plan_produkcyjny.keys(), reverse=True)
+    wybrana_data_planu = request.args.get('wybrana_data_planu', dostepne_daty_planu[0] if dostepne_daty_planu else dzis)
+    if wybrana_data_planu not in plan_produkcyjny and dostepne_daty_planu:
+        wybrana_data_planu = dostepne_daty_planu[0]
     filtr_linia_plan = (request.args.get('filtr_linia_plan') or '').strip()
     plan_meta_wybrany = plan_meta_all.get(wybrana_data_planu, {})
     plan_wybrany_podglad_raw = plan_produkcyjny.get(wybrana_data_planu, {})
@@ -5789,15 +5773,12 @@ def index():
     for kod_p in plan_wybrany_podglad.keys():
         mhd_dni = int(produkty_baza.get(kod_p, {}).get("mhd_max") or 0)
         plan_mhd_daty[kod_p] = (dt_plan_base + timedelta(days=mhd_dni)).strftime('%Y-%m-%d') if mhd_dni > 0 else "-"
-
-    potrzebne_daty_wpisow = {dzis, wybrana_data, wybrana_data_planu, wybrana_data_progress, wybrana_data_wydajnosc}
     wpisy_baza_wszystkie = [{
         "id": w.id, "data": w.data, "linia": w.linia, "zmiana": w.zmiana, "kod": w.kod,
         "nazwa": w.nazwa, "odbiorca": w.odbiorca, "ilosc": w.ilosc, "data_przyd": w.data_przyd,
         "partia_prod": w.partia_prod, "etykieta_gora": w.etykieta_gora, "etykieta_dol": w.etykieta_dol,
         "czas_start": w.czas_start, "czas_koniec": w.czas_koniec, "operator": w.operator
-    } for w in WpisProdukcyjnyModel.query.filter(WpisProdukcyjnyModel.data.in_(list(potrzebne_daty_wpisow))).all()]
-
+    } for w in WpisProdukcyjnyModel.query.all()]
     wykonane_dla_wybranej_daty_planu, wykonane_plan_z1, wykonane_plan_z2 = {}, {}, {}
     for w in wpisy_baza_wszystkie:
         if w['data'] == wybrana_data_planu:
@@ -5805,7 +5786,14 @@ def index():
             wykonane_dla_wybranej_daty_planu[w['kod']] = wykonane_dla_wybranej_daty_planu.get(w['kod'], 0) + il
             if str(w['zmiana']) == '1': wykonane_plan_z1[w['kod']] = wykonane_plan_z1.get(w['kod'], 0) + il
             elif str(w['zmiana']) == '2': wykonane_plan_z2[w['kod']] = wykonane_plan_z2.get(w['kod'], 0) + il
-
+    dostepne_daty_wpisow = sorted(list(set([w['data'] for w in wpisy_baza_wszystkie] + [dzis])), reverse=True)
+    dostepne_daty_wpisow_lub_planu = sorted(list(set(list(plan_produkcyjny.keys()) + [w['data'] for w in wpisy_baza_wszystkie] + [dzis])), reverse=True)
+    wybrana_data_progress = request.args.get('wybrana_data_progress', dzis)
+    if wybrana_data_progress not in dostepne_daty_wpisow_lub_planu and dostepne_daty_wpisow_lub_planu:
+        wybrana_data_progress = dostepne_daty_wpisow_lub_planu[0]
+    wybrana_data_wydajnosc = request.args.get('wybrana_data_wydajnosc', dzis)
+    if wybrana_data_wydajnosc not in dostepne_daty_wpisow and dostepne_daty_wpisow:
+        wybrana_data_wydajnosc = dostepne_daty_wpisow[0]
     zrealizowane_z_datami = {}
     for w in wpisy_baza_wszystkie:
         zrealizowane_z_datami.setdefault(w['data'], {})[w['kod']] = zrealizowane_z_datami.get(w['data'], {}).get(w['kod'], 0) + int(w['ilosc'])
