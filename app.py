@@ -6872,13 +6872,13 @@ def generate():
         ws_emp['A1'].font = font_title
 
         ws_emp.row_dimensions[3].height = 24
-        for c_idx, h_text in enumerate(["ID Pracownika", "Pracownik", "Stanowisko", "Linia", "Zmiana", "Rozpoczęcie", "Zakończenie", "Czas (HH:MM:SS)", "Czas (rbh)"], start=1):
+        for c_idx, h_text in enumerate(["ID Pracownika", "Pracownik", "Stanowisko", "Linia", "Zmiana", "Rozpoczęcie", "Zakończenie", "Czas (HH:MM:SS)", "Czas (rbh)", "Zdarzenie / Przebieg"], start=1):
             c = ws_emp.cell(row=3, column=c_idx, value=h_text)
             c.font, c.fill, c.alignment, c.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
 
-        ws_emp['K2'] = "SUMA CZASU PRACY KAŻDEGO PRACOWNIKA"
-        ws_emp['K2'].font = Font(name="Calibri", size=11, bold=True, color="1F497D")
-        for idx_p, h_p_text in enumerate(["ID Pracownika", "Pracownik", "Stanowisko", "Zmiana 1 (HH:MM:SS)", "Zmiana 2 (HH:MM:SS)", "Łącznie (HH:MM:SS) / rbh"], start=11):
+        ws_emp['L2'] = "SUMA CZASU PRACY KAŻDEGO PRACOWNIKA"
+        ws_emp['L2'].font = Font(name="Calibri", size=11, bold=True, color="1F497D")
+        for idx_p, h_p_text in enumerate(["ID Pracownika", "Pracownik", "Stanowisko", "Zmiana 1 (HH:MM:SS)", "Zmiana 2 (HH:MM:SS)", "Łącznie (HH:MM:SS) / rbh"], start=12):
             cp = ws_emp.cell(row=3, column=idx_p, value=h_p_text)
             cp.font, cp.fill, cp.alignment, cp.border = font_header, fill_header, Alignment(horizontal="center", vertical="center"), thin_border
 
@@ -6898,63 +6898,89 @@ def generate():
         shift_totals_sec = {"1": 0, "2": 0}
         line_shift_emp_sec = {(lid, zm): 0 for lid in [1, 2, 3, 4, 5, 6] for zm in ["1", "2"]}
 
-        re_row = 4
+        # Zbierz wszystkie sesje pracownika (zamknięte + aktywne) i ułóż chronologicznie, aby rozpoznać przeniesienia na inne linie oraz przerwy
+        all_emp_sessions = []
         for s in sesje_hist:
-            dur_s = int(s.duration_sec or 0)
-            zm_s = str(s.zmiana or '1')
+            all_emp_sessions.append({
+                "emp_id": s.emp_id,
+                "emp_name": s.emp_name,
+                "line_id": s.line_id,
+                "zmiana": str(s.zmiana or '1'),
+                "start_iso": str(s.start_time_iso or ''),
+                "end_iso": str(s.end_time_iso or ''),
+                "duration_sec": int(s.duration_sec or 0),
+                "is_active": False
+            })
+        for act in PracownikSesjaAktywnaModel.query.filter_by(iso_date=wybrana_data).all():
+            dt_s = parse_iso_dt(act.start_time_iso)
+            dur_act = max(0, int((now_dt - dt_s).total_seconds())) if dt_s else 0
+            all_emp_sessions.append({
+                "emp_id": act.emp_id,
+                "emp_name": act.emp_name,
+                "line_id": act.line_id,
+                "zmiana": str(act.zmiana or '1'),
+                "start_iso": str(act.start_time_iso or ''),
+                "end_iso": now_dt.isoformat(),
+                "duration_sec": dur_act,
+                "is_active": True
+            })
+
+        sessions_by_emp = {}
+        for item_s in all_emp_sessions:
+            sessions_by_emp.setdefault(item_s["emp_id"], []).append(item_s)
+
+        for emp_k, s_list in sessions_by_emp.items():
+            s_list.sort(key=lambda x: x["start_iso"])
+            for idx_ev, ev in enumerate(s_list):
+                next_ev = s_list[idx_ev + 1] if idx_ev + 1 < len(s_list) else None
+                if ev["is_active"]:
+                    ev["zdarzenie"] = "Aktywna praca na linii"
+                elif next_ev:
+                    dt_end = parse_iso_dt(ev["end_iso"])
+                    dt_next = parse_iso_dt(next_ev["start_iso"])
+                    gap_sec = max(0, int((dt_next - dt_end).total_seconds())) if (dt_end and dt_next) else 0
+                    if next_ev["line_id"] != ev["line_id"] and gap_sec <= 15:
+                        ev["zdarzenie"] = f"Przeniesienie na Linię {next_ev['line_id']}"
+                    elif next_ev["line_id"] != ev["line_id"]:
+                        ev["zdarzenie"] = f"Przerwa ({format_sec_hhmmss(gap_sec)}) → przejście na Linię {next_ev['line_id']}"
+                    else:
+                        ev["zdarzenie"] = f"Przerwa / wymeldowanie ({format_sec_hhmmss(gap_sec)}) → ponowne wejście"
+                else:
+                    ev["zdarzenie"] = "Zakończenie pracy / wymeldowanie"
+
+        re_row = 4
+        for s in sorted(all_emp_sessions, key=lambda x: x["start_iso"], reverse=True):
+            dur_s = int(s["duration_sec"] or 0)
+            zm_s = str(s["zmiana"] or '1')
             if zm_s not in shift_totals_sec:
                 shift_totals_sec[zm_s] = 0
             shift_totals_sec[zm_s] += dur_s
-            if (s.line_id, zm_s) in line_shift_emp_sec:
-                line_shift_emp_sec[(s.line_id, zm_s)] += dur_s
+            if (s["line_id"], zm_s) in line_shift_emp_sec:
+                line_shift_emp_sec[(s["line_id"], zm_s)] += dur_s
 
-            if s.emp_id not in emp_totals:
-                emp_totals[s.emp_id] = {
-                    "emp_id": s.emp_id,
-                    "emp_name": s.emp_name,
-                    "stanowisko": prac_meta.get(s.emp_id) or "-",
+            if s["emp_id"] not in emp_totals:
+                emp_totals[s["emp_id"]] = {
+                    "emp_id": s["emp_id"],
+                    "emp_name": s["emp_name"],
+                    "stanowisko": prac_meta.get(s["emp_id"]) or "-",
                     "z1_sec": 0,
                     "z2_sec": 0,
                     "total_sec": 0
                 }
             if zm_s == '1':
-                emp_totals[s.emp_id]["z1_sec"] += dur_s
+                emp_totals[s["emp_id"]]["z1_sec"] += dur_s
             elif zm_s == '2':
-                emp_totals[s.emp_id]["z2_sec"] += dur_s
-            emp_totals[s.emp_id]["total_sec"] += dur_s
+                emp_totals[s["emp_id"]]["z2_sec"] += dur_s
+            emp_totals[s["emp_id"]]["total_sec"] += dur_s
 
-            for c_idx, val in enumerate([s.emp_id, s.emp_name, prac_meta.get(s.emp_id) or "-", f"Linia {s.line_id}", f"Zmiana {zm_s}", s.start_time_iso, s.end_time_iso, format_sec_hhmmss(dur_s), round(dur_s / 3600.0, 2)], start=1):
+            for c_idx, val in enumerate([
+                s["emp_id"], s["emp_name"], prac_meta.get(s["emp_id"]) or "-",
+                f"Linia {s['line_id']}", f"Zmiana {zm_s}", s["start_iso"], s["end_iso"],
+                format_sec_hhmmss(dur_s), round(dur_s / 3600.0, 2), s.get("zdarzenie") or "-"
+            ], start=1):
                 cell = ws_emp.cell(row=re_row, column=c_idx, value=val)
                 cell.font, cell.border, cell.alignment = font_normal, thin_border, Alignment(horizontal="center", vertical="center")
             re_row += 1
-
-        # Uwzględnij również aktywne sesje z wybranej daty (jeśli zmiana jeszcze trwa)
-        for act in PracownikSesjaAktywnaModel.query.filter_by(iso_date=wybrana_data).all():
-            dt_s = parse_iso_dt(act.start_time_iso)
-            if not dt_s:
-                continue
-            dur_s = max(0, int((now_dt - dt_s).total_seconds()))
-            zm_s = str(act.zmiana or '1')
-            if zm_s not in shift_totals_sec:
-                shift_totals_sec[zm_s] = 0
-            shift_totals_sec[zm_s] += dur_s
-            if (act.line_id, zm_s) in line_shift_emp_sec:
-                line_shift_emp_sec[(act.line_id, zm_s)] += dur_s
-
-            if act.emp_id not in emp_totals:
-                emp_totals[act.emp_id] = {
-                    "emp_id": act.emp_id,
-                    "emp_name": act.emp_name,
-                    "stanowisko": prac_meta.get(act.emp_id) or "-",
-                    "z1_sec": 0,
-                    "z2_sec": 0,
-                    "total_sec": 0
-                }
-            if zm_s == '1':
-                emp_totals[act.emp_id]["z1_sec"] += dur_s
-            elif zm_s == '2':
-                emp_totals[act.emp_id]["z2_sec"] += dur_s
-            emp_totals[act.emp_id]["total_sec"] += dur_s
 
         rp_row = 4
         for emp_k in sorted(emp_totals.keys()):
@@ -6969,7 +6995,7 @@ def generate():
                 f"{format_sec_hhmmss(et['total_sec'])} ({tot_rbh} rbh)"
             ]
             for offset_p, val_p in enumerate(row_vals):
-                cell_p = ws_emp.cell(row=rp_row, column=11 + offset_p, value=val_p)
+                cell_p = ws_emp.cell(row=rp_row, column=12 + offset_p, value=val_p)
                 cell_p.font, cell_p.border, cell_p.alignment = font_bold if offset_p in [0, 5] else font_normal, thin_border, Alignment(horizontal="center", vertical="center")
             rp_row += 1
 
