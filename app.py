@@ -191,6 +191,7 @@ class KompletacjaKatalogWModel(db.Model):
     typ_palety = db.Column(db.String(30), nullable=False, default="EUR")
     rodzaj_kompletacji = db.Column(db.String(30), nullable=False, default="JEDNORODNE")
     tryb_palety = db.Column(db.String(30), nullable=False, default="TYLKO_JEDNORODNA")
+    wysokosc_warstwy_cm = db.Column(db.Float, nullable=False, default=0.0)
     updated_at = db.Column(db.String(50), nullable=True)
 
 class KompletacjaKatalogWLuzyModel(db.Model):
@@ -622,6 +623,7 @@ with app.app_context():
                 "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS firma_transportowa VARCHAR(150) DEFAULT ''",
                 "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'",
                 "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS tryb_palety VARCHAR(30) DEFAULT 'TYLKO_JEDNORODNA'",
+                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS wysokosc_warstwy_cm DOUBLE PRECISION DEFAULT 0",
                 "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'",
                 "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'"
             ]:
@@ -4473,7 +4475,8 @@ KOMPLETACJA_TEMPLATE = """
                                 <span style="color:#94a3b8;">Nie skonfigurowano</span>
                             {% endif %}
                             {% if kw.karton_okar %} | OKAR: <b>{{ kw.karton_okar }}</b>{% endif %}
-                            <br><span class="badge {{ 'b-amber' if kw.tryb_palety == 'MOZNA_LACZYC' else 'b-green' }}">{{ 'Można łączyć (mix)' if kw.tryb_palety == 'MOZNA_LACZYC' else 'Tylko jednorodna' }}</span>
+                            {% if kw.wysokosc_warstwy_cm and kw.wysokosc_warstwy_cm > 0 %} | Wys. war.: <b>{{ kw.wysokosc_warstwy_cm }} cm</b>{% endif %}
+                            <br><span class="badge {{ 'b-amber' if kw.tryb_palety == 'MOZNA_LACZYC' else 'b-green' }}">{{ 'Można łączyć (MIX)' if kw.tryb_palety == 'MOZNA_LACZYC' else 'Tylko jednorodna' }}</span>
                             {% if kw.wieczko_okaw %} | OKAW: <b>{{ kw.wieczko_okaw }}</b>{% endif %}
                         </td>
                         <td>
@@ -4559,6 +4562,10 @@ KOMPLETACJA_TEMPLATE = """
                                     <input type="number" id="inp_ilosc_luzu_w_kartonie" name="ilosc_luzu_w_kartonie" min="1" value="{{ edytowany_w.ilosc_luzu_w_kartonie or 1 }}" oninput="przeliczPalete()">
                                 </div>
                                 <div>
+                                    <label>Wysokość warstwy (cm)</label>
+                                    <input type="number" step="0.1" min="0" id="inp_wysokosc_warstwy_cm" name="wysokosc_warstwy_cm" value="{{ edytowany_w.wysokosc_warstwy_cm or 0 }}" placeholder="np. 17.5">
+                                </div>
+                                <div>
                                     <label>Wyrób W / Karton:</label>
                                     {% set rkomp = edytowany_w.rodzaj_kompletacji or ('MIX_LUZOW' if (edytowane_luzy_w|length > 1) else 'JEDNORODNE') %}
                                     <select name="rodzaj_kompletacji">
@@ -4571,7 +4578,7 @@ KOMPLETACJA_TEMPLATE = """
                                     {% set tpal_mode = edytowany_w.tryb_palety or 'TYLKO_JEDNORODNA' %}
                                     <select name="tryb_palety">
                                         <option value="TYLKO_JEDNORODNA" {{ 'selected' if tpal_mode == 'TYLKO_JEDNORODNA' else '' }}>Tylko paleta jednorodna (1 W / paleta)</option>
-                                        <option value="MOZNA_LACZYC" {{ 'selected' if tpal_mode == 'MOZNA_LACZYC' else '' }}>Można łączyć na palecie (mix / wkrótce)</option>
+                                        <option value="MOZNA_LACZYC" {{ 'selected' if tpal_mode == 'MOZNA_LACZYC' else '' }}>Można łączyć na palecie (MIX)</option>
                                     </select>
                                 </div>
                             </div>
@@ -5040,6 +5047,126 @@ def _oblicz_miejsca_paletowe_w(kw, ilosc_w, jm):
     return miejsca, kartony_zlec, "jednorodna"
 
 
+MAX_WYSOKOSC_PALETY_CM = 185.0
+WYSOKOSC_NOSNIKA_CM = {"EUR": 14.4, "CHEP": 14.4, "Inna": 14.4}
+
+def _oblicz_palety_mix_dla_zlecenia(zamowienia_w_zleceniu, katalog_w_map):
+    """
+    Oblicza liczbę miejsc paletowych MIX w obrębie jednego zlecenia klienta:
+    - Każda pozycja/blok oddzielony własnym nośnikiem (EUR/CHEP = 14.4 cm):
+      wysokość bloku = liczba_warstw * wysokosc_warstwy_cm + wysokosc_nosnika_cm
+    - Indeksy o ilości < 50% nominalnej warstwy (i tej samej wysokości warstwy) mogą być łączone na 1 wspólnej warstwie.
+    - Max wysokość miejsca paletowego: 185.0 cm.
+    Zwraca listę miejsc paletowych (słowników) z opisem bloków i łączną wysokością.
+    """
+    # Podziel na pozycje z pełną konfiguracją (kartony_na_warstwie > 0 i wysokosc_warstwy_cm > 0)
+    male_do_laczenia = []  # < 50% warstwy
+    bloki = []
+
+    for z in zamowienia_w_zleceniu:
+        kw = katalog_w_map.get(z.indeks_w)
+        if not kw or (kw.tryb_palety or "TYLKO_JEDNORODNA") != "MOZNA_LACZYC":
+            continue
+        k_war = int(kw.kartony_na_warstwie or 0)
+        h_war = float(kw.wysokosc_warstwy_cm or 0.0)
+        if k_war <= 0 or h_war <= 0.0:
+            continue
+        szt_w_kart = max(1, int(kw.ilosc_luzu_w_kartonie or 1))
+        jm_low = (z.jm or "").strip().lower()
+        kartony = int(z.ilosc_w or 0) if jm_low in ["kt", "kart", "karton", "kartony"] else math.ceil(int(z.ilosc_w or 0) / szt_w_kart)
+        if kartony <= 0:
+            continue
+        typ_pal = (kw.typ_palety or "EUR").strip()
+        h_pal = WYSOKOSC_NOSNIKA_CM.get(typ_pal, 14.4)
+
+        if kartony < (k_war * 0.5):
+            male_do_laczenia.append({
+                "indeks_w": z.indeks_w,
+                "nazwa_w": z.nazwa_w,
+                "kartony": kartony,
+                "k_war": k_war,
+                "h_war": h_war,
+                "h_pal": h_pal,
+                "typ_pal": typ_pal
+            })
+        else:
+            warstwy = math.ceil(kartony / k_war)
+            h_bloku = round(warstwy * h_war + h_pal, 1)
+            bloki.append({
+                "opis": f"{z.indeks_w} ({kartony} kt / {warstwy} war.)",
+                "wysokosc_cm": h_bloku,
+                "h_pal": h_pal,
+                "typ_pal": typ_pal
+            })
+
+    # Łączenie małych pozycji (< 50% warstwy) o zbliżonej/takiej samej wysokości warstwy na wspólnej warstwie
+    if male_do_laczenia:
+        grupy_malych = {}
+        for m in male_do_laczenia:
+            grupy_malych.setdefault((m["typ_pal"], round(m["h_war"], 1), m["k_war"]), []).append(m)
+        for (typ_pal, h_war, k_war), lista_m in grupy_malych.items():
+            h_pal = WYSOKOSC_NOSNIKA_CM.get(typ_pal, 14.4)
+            biezaca_warstwa = []
+            biezace_kt = 0
+            for m in lista_m:
+                if biezaca_warstwa and (biezace_kt + m["kartony"] > k_war):
+                    opis_w = " + ".join([f"{x['indeks_w']} ({x['kartony']} kt)" for x in biezaca_warstwa])
+                    bloki.append({
+                        "opis": f"Wspólna warstwa: {opis_w}",
+                        "wysokosc_cm": round(h_war + h_pal, 1),
+                        "h_pal": h_pal,
+                        "typ_pal": typ_pal
+                    })
+                    biezaca_warstwa = [m]
+                    biezace_kt = m["kartony"]
+                else:
+                    biezaca_warstwa.append(m)
+                    biezace_kt += m["kartony"]
+            if biezaca_warstwa:
+                opis_w = " + ".join([f"{x['indeks_w']} ({x['kartony']} kt)" for x in biezaca_warstwa])
+                if len(biezaca_warstwa) > 1:
+                    bloki.append({
+                        "opis": f"Wspólna warstwa: {opis_w}",
+                        "wysokosc_cm": round(h_war + h_pal, 1),
+                        "h_pal": h_pal,
+                        "typ_pal": typ_pal
+                    })
+                else:
+                    bloki.append({
+                        "opis": f"{biezaca_warstwa[0]['indeks_w']} ({biezaca_warstwa[0]['kartony']} kt / 1 war.)",
+                        "wysokosc_cm": round(h_war + h_pal, 1),
+                        "h_pal": h_pal,
+                        "typ_pal": typ_pal
+                    })
+
+    # Pakowanie bloków malejąco po wysokości (First-Fit Decreasing) do miejsc paletowych <= 185 cm
+    bloki.sort(key=lambda b: b["wysokosc_cm"], reverse=True)
+    miejsca_mix = []
+    for b in bloki:
+        # Jeśli pojedynczy blok przekracza MAX_WYSOKOSC_PALETY_CM, podziel na dwa równe
+        if b["wysokosc_cm"] > MAX_WYSOKOSC_PALETY_CM:
+            h_part = round(b["wysokosc_cm"] / 2.0, 1)
+            for idx_p in [1, 2]:
+                miejsca_mix.append({
+                    "wysokosc_cm": h_part,
+                    "bloki": [f"{b['opis']} [cz. {idx_p}/2]"]
+                })
+            continue
+        umieszczono = False
+        for mp in miejsca_mix:
+            if round(mp["wysokosc_cm"] + b["wysokosc_cm"], 1) <= MAX_WYSOKOSC_PALETY_CM:
+                mp["wysokosc_cm"] = round(mp["wysokosc_cm"] + b["wysokosc_cm"], 1)
+                mp["bloki"].append(b["opis"])
+                umieszczono = True
+                break
+        if not umieszczono:
+            miejsca_mix.append({
+                "wysokosc_cm": b["wysokosc_cm"],
+                "bloki": [b["opis"]]
+            })
+    return miejsca_mix
+
+
 @app.route('/kompletacja')
 def kompletacja_view():
     if 'user' not in session:
@@ -5250,6 +5377,12 @@ def kompletacja_zapisz_edycje_w():
     kw.karton_okar = karton_okar
     kw.wieczko_okaw = wieczko_okaw
     kw.typ_palety = typ_palety
+    l_indeksy = request.form.getlist('l_indeks[]')
+    try:
+        wys_w_raw = (request.form.get("wysokosc_warstwy_cm") or "0").replace(",", ".").strip()
+        kw.wysokosc_warstwy_cm = max(0.0, float(wys_w_raw))
+    except ValueError:
+        kw.wysokosc_warstwy_cm = 0.0
     kw.rodzaj_kompletacji = (request.form.get("rodzaj_kompletacji") or ("MIX_LUZOW" if len([x for x in l_indeksy if (x or "").strip()]) > 1 else "JEDNORODNE")).strip()
     kw.tryb_palety = (request.form.get("tryb_palety") or "TYLKO_JEDNORODNA").strip()
     kw.updated_at = teraz_pl().isoformat()
