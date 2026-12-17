@@ -580,58 +580,59 @@ def synchronizuj_katalog_w_z_produktow():
 with app.app_context():
     db.create_all()
 
-    try:
-        with db.engine.begin() as conn:
-            for col_sql in [
-                "ALTER TABLE linie_monitor_stan ADD COLUMN IF NOT EXISTS started_by_login VARCHAR(80)",
-                "ALTER TABLE linie_monitor_stan ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT '1'",
-                "ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS started_by_login VARCHAR(80)",
-                "ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS ended_by_login VARCHAR(80)",
-                "ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT '1'",
-                "ALTER TABLE pracownicy_sesje_aktywne ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT '1'",
-                "ALTER TABLE pracownicy_sesje_historia ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT '1'",
-                "ALTER TABLE linie_plan_stan ADD COLUMN IF NOT EXISTS wezwanie_opakowan_aktywne BOOLEAN DEFAULT FALSE",
-                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS indeks_luzu VARCHAR(80) DEFAULT ''",
-                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS indeks_wg VARCHAR(80) DEFAULT ''",
-                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS nazwa_wg VARCHAR(250) DEFAULT ''",
-                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS oety_1 VARCHAR(80) DEFAULT ''",
-                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS oety_2 VARCHAR(80) DEFAULT ''",
-                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS okub VARCHAR(80) DEFAULT ''",
-                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS oban_okan VARCHAR(80) DEFAULT ''",
-                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS ofol_1 VARCHAR(80) DEFAULT ''",
-                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS ofol_2 VARCHAR(80) DEFAULT ''",
-                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS mhd_max INTEGER DEFAULT 0",
-                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS partia_gora_zrodlo VARCHAR(30) DEFAULT 'oety_1'",
-                "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS partia_dol_zrodlo VARCHAR(30) DEFAULT 'oety_2'",
-                "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS linia VARCHAR(10) DEFAULT ''",
-                "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT ''",
-                "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS uwagi VARCHAR(250) DEFAULT ''",
-                "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS przyczyna_rozbieznosci VARCHAR(250) DEFAULT ''",
-                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS kartony_na_warstwie INTEGER DEFAULT 0",
-                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS ilosc_warstw INTEGER DEFAULT 0",
-                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS ilosc_luzu_w_kartonie INTEGER DEFAULT 1",
-                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS karton_okar VARCHAR(100) DEFAULT ''",
-                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS wieczko_okaw VARCHAR(100) DEFAULT ''",
-                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS typ_palety VARCHAR(30) DEFAULT 'EUR'",
-                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS grupa_pakowania_id VARCHAR(60) DEFAULT ''",
-                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS indeks_luzu VARCHAR(80) DEFAULT ''",
-                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS nazwa_luzu VARCHAR(250) DEFAULT ''",
-                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS ilosc_luzu_spakowana INTEGER DEFAULT 0",
-                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS karton_okar VARCHAR(100) DEFAULT ''",
-                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS wieczko_okaw VARCHAR(100) DEFAULT ''",
-                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS typ_palety VARCHAR(30) DEFAULT ''",
-                "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS firma_transportowa VARCHAR(150) DEFAULT ''",
-                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS firma_transportowa VARCHAR(150) DEFAULT ''",
-                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'",
-                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS tryb_palety VARCHAR(30) DEFAULT 'TYLKO_JEDNORODNA'",
-                "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS wysokosc_warstwy_cm DOUBLE PRECISION DEFAULT 0",
-                "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'",
-                "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS priorytet INTEGER DEFAULT 0",
-                "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'"
-            ]:
+    for col_sql in [
+        "ALTER TABLE linie_monitor_stan ADD COLUMN IF NOT EXISTS started_by_login VARCHAR(80)",
+        "ALTER TABLE linie_monitor_stan ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT '1'",
+        "ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS started_by_login VARCHAR(80)",
+        "ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS ended_by_login VARCHAR(80)",
+        "ALTER TABLE linie_monitor_zdarzenia ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT '1'",
+        "ALTER TABLE pracownicy_sesje_aktywne ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT '1'",
+        "ALTER TABLE pracownicy_sesje_historia ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT '1'",
+        "ALTER TABLE linie_plan_stan ADD COLUMN IF NOT EXISTS wezwanie_opakowan_aktywne BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS indeks_luzu VARCHAR(80) DEFAULT ''",
+        "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS indeks_wg VARCHAR(80) DEFAULT ''",
+        "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS nazwa_wg VARCHAR(250) DEFAULT ''",
+        "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS oety_1 VARCHAR(80) DEFAULT ''",
+        "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS oety_2 VARCHAR(80) DEFAULT ''",
+        "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS okub VARCHAR(80) DEFAULT ''",
+        "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS oban_okan VARCHAR(80) DEFAULT ''",
+        "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS ofol_1 VARCHAR(80) DEFAULT ''",
+        "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS ofol_2 VARCHAR(80) DEFAULT ''",
+        "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS mhd_max INTEGER DEFAULT 0",
+        "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS partia_gora_zrodlo VARCHAR(30) DEFAULT 'oety_1'",
+        "ALTER TABLE produkty_baza ADD COLUMN IF NOT EXISTS partia_dol_zrodlo VARCHAR(30) DEFAULT 'oety_2'",
+        "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS linia VARCHAR(10) DEFAULT ''",
+        "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS zmiana VARCHAR(10) DEFAULT ''",
+        "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS uwagi VARCHAR(250) DEFAULT ''",
+        "ALTER TABLE plan_produkcyjny ADD COLUMN IF NOT EXISTS przyczyna_rozbieznosci VARCHAR(250) DEFAULT ''",
+        "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS kartony_na_warstwie INTEGER DEFAULT 0",
+        "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS ilosc_warstw INTEGER DEFAULT 0",
+        "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS ilosc_luzu_w_kartonie INTEGER DEFAULT 1",
+        "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS karton_okar VARCHAR(100) DEFAULT ''",
+        "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS wieczko_okaw VARCHAR(100) DEFAULT ''",
+        "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS typ_palety VARCHAR(30) DEFAULT 'EUR'",
+        "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS grupa_pakowania_id VARCHAR(60) DEFAULT ''",
+        "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS indeks_luzu VARCHAR(80) DEFAULT ''",
+        "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS nazwa_luzu VARCHAR(250) DEFAULT ''",
+        "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS ilosc_luzu_spakowana INTEGER DEFAULT 0",
+        "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS karton_okar VARCHAR(100) DEFAULT ''",
+        "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS wieczko_okaw VARCHAR(100) DEFAULT ''",
+        "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS typ_palety VARCHAR(30) DEFAULT ''",
+        "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS firma_transportowa VARCHAR(150) DEFAULT ''",
+        "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS firma_transportowa VARCHAR(150) DEFAULT ''",
+        "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'",
+        "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS tryb_palety VARCHAR(30) DEFAULT 'TYLKO_JEDNORODNA'",
+        "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS wysokosc_warstwy_cm DOUBLE PRECISION DEFAULT 0",
+        "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'",
+        "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS priorytet INTEGER DEFAULT 0",
+        "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'"
+    ]:
+        try:
+            with db.engine.begin() as conn:
                 conn.execute(text(col_sql))
-    except Exception:
-        pass
+        except Exception as mig_err:
+            print(f'[MIGRATION WARN] {col_sql}: {mig_err}')
+
 
     admin_user = UzytkownikModel.query.filter_by(username="admin").first()
     if admin_user:
@@ -4264,11 +4265,11 @@ KOMPLETACJA_TEMPLATE = """
                                 <div style="font-size:14px; font-weight:bold; color:#334155; margin-top:2px;">{{ aktywne_z.nazwa_w }}</div>
                                 <div style="font-size:12px; color:#475569; margin-top:4px;">
                                     Klient: <b>{{ aktywne_z.klient }}</b> ({{ aktywne_z.oddzial_klienta or '-' }}) | Wysyłka: <b>{{ aktywne_z.data_zlecenia }}</b>
-                                    {% if aktywne_z.firma_transportowa %} | Transport: <b>{{ aktywne_z.firma_transportowa }}</b>{% endif %}
+                                    {% if getattr(aktywne_z, 'firma_transportowa', '') %} | Transport: <b>{{ getattr(aktywne_z, 'firma_transportowa', '') }}</b>{% endif %}
                                 </div>
                             </div>
                             <div style="text-align:right;">
-                                <span class="badge b-amber" style="font-size:12.5px;">PRIORYTET: {{ aktywne_z.priorytet or 0 }}</span>
+                                <span class="badge b-amber" style="font-size:12.5px;">PRIORYTET: {{ getattr(aktywne_z, 'priorytet', 0) or 0 }}</span>
                                 <div style="font-size:14px; font-weight:bold; margin-top:4px;">Spakowano: {{ aktywne_z.ilosc_spakowana }} / {{ aktywne_z.ilosc_w }} {{ aktywne_z.jm }}</div>
                             </div>
                         </div>
@@ -4632,12 +4633,12 @@ KOMPLETACJA_TEMPLATE = """
                     {% set pal_txt = ((mp.miejsca|string ~ ' pal.') if (mp and mp.kategoria == 'jednorodna') else ('MIX' if (mp and mp.kategoria == 'mix_paletowy') else 'Brak')) %}
                     <tr class="zlec-row"
                         data-id="{{ z.nr_zlecenia or '-' }} {{ z.data_zlecenia }}"
-                        data-klient="{{ z.klient }} {{ z.oddzial_klienta or '' }} {{ z.firma_transportowa or '' }}"
+                        data-klient="{{ z.klient }} {{ z.oddzial_klienta or '' }} {{ getattr(z, 'firma_transportowa', '') or '' }}"
                         data-w="{{ z.indeks_w }} {{ z.nazwa_w }}"
                         data-l="{{ l_texts }}"
                         data-ilosc="{{ z.ilosc_spakowana }} / {{ z.ilosc_w }} {{ z.jm }}"
                         data-pal="{{ pal_txt }}"
-                        data-prio="{{ z.priorytet or 0 }}"
+                        data-prio="{{ getattr(z, 'priorytet', 0) or 0 }}"
                         data-mhd="{{ z.data_minimalna or '-' }}"
                         data-status="{{ z.status }}"
                         data-stol="{{ 'Stół ' + z.stol_nr if z.stol_nr else 'Brak' }}">
@@ -4668,7 +4669,7 @@ KOMPLETACJA_TEMPLATE = """
                             <form method="POST" action="/kompletacja/ustaw-priorytet" style="display:flex; gap:4px; align-items:center; margin:0;">
                                 <input type="hidden" name="zamowienie_id" value="{{ z.id }}">
                                 <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
-                                <input type="number" name="priorytet" value="{{ z.priorytet or 0 }}" style="width:62px; margin:0; padding:4px 6px; font-weight:bold;">
+                                <input type="number" name="priorytet" value="{{ getattr(z, 'priorytet', 0) or 0 }}" style="width:62px; margin:0; padding:4px 6px; font-weight:bold;">
                                 <button type="submit" class="btn-nav btn-outline-purple" style="padding:4px 7px; font-size:11px;">OK</button>
                             </form>
                         </td>
@@ -5302,234 +5303,241 @@ def _oblicz_palety_mix_dla_zlecenia(zamowienia_w_zleceniu, katalog_w_map):
 
 @app.route('/kompletacja')
 def kompletacja_view():
-    if 'user' not in session:
-        return redirect(url_for('login'))
-    dostep_lista = session.get('dostep', [])
-    rola = session.get('rola')
-    if not czy_ma_dostep_do_modulu(dostep_lista, rola, 'kompletacja'):
-        return "Brak uprawnień do Modułu Kompletacji!", 403
-    session['modul'] = 'kompletacja'
-    t, lang = get_lang_dict()
+    try:
+        if 'user' not in session:
+            return redirect(url_for('login'))
+        dostep_lista = session.get('dostep', [])
+        rola = session.get('rola')
+        if not czy_ma_dostep_do_modulu(dostep_lista, rola, 'kompletacja'):
+            return "Brak uprawnień do Modułu Kompletacji!", 403
+        session['modul'] = 'kompletacja'
+        t, lang = get_lang_dict()
 
-    wybrana_data = request.args.get('data', teraz_pl().strftime('%Y-%m-%d'))
-    aktywna_karta = request.args.get('tab', 'stoly')
-    if aktywna_karta not in ['stoly', 'zlecenia', 'katalog']:
-        aktywna_karta = 'stoly'
-    edit_w_id = (request.args.get('edit_w') or '').strip()
-    komunikat = request.args.get('komunikat')
-    blad = request.args.get('blad')
+        wybrana_data = request.args.get('data', teraz_pl().strftime('%Y-%m-%d'))
+        aktywna_karta = request.args.get('tab', 'stoly')
+        if aktywna_karta not in ['stoly', 'zlecenia', 'katalog']:
+            aktywna_karta = 'stoly'
+        edit_w_id = (request.args.get('edit_w') or '').strip()
+        komunikat = request.args.get('komunikat')
+        blad = request.args.get('blad')
 
-    katalog_w = KompletacjaKatalogWModel.query.order_by(KompletacjaKatalogWModel.indeks_w.asc()).all()
-    katalog_w_map = {kw.indeks_w: kw for kw in katalog_w}
+        katalog_w = KompletacjaKatalogWModel.query.order_by(KompletacjaKatalogWModel.indeks_w.asc()).all()
+        katalog_w_map = {kw.indeks_w: kw for kw in katalog_w}
 
-    wszystkie_luzy_w = KompletacjaKatalogWLuzyModel.query.order_by(
-        KompletacjaKatalogWLuzyModel.indeks_w.asc(),
-        KompletacjaKatalogWLuzyModel.kolejnosc.asc(),
-        KompletacjaKatalogWLuzyModel.id.asc()
-    ).all()
-    luzy_dla_w_map = {}
-    for lw in wszystkie_luzy_w:
-        luzy_dla_w_map.setdefault(lw.indeks_w, []).append(lw)
+        wszystkie_luzy_w = KompletacjaKatalogWLuzyModel.query.order_by(
+            KompletacjaKatalogWLuzyModel.indeks_w.asc(),
+            KompletacjaKatalogWLuzyModel.kolejnosc.asc(),
+            KompletacjaKatalogWLuzyModel.id.asc()
+        ).all()
+        luzy_dla_w_map = {}
+        for lw in wszystkie_luzy_w:
+            luzy_dla_w_map.setdefault(lw.indeks_w, []).append(lw)
 
-    for kw in katalog_w:
-        if kw.indeks_w not in luzy_dla_w_map and kw.indeks_luzu:
-            luzy_dla_w_map[kw.indeks_w] = [KompletacjaKatalogWLuzyModel(
-                indeks_w=kw.indeks_w, indeks_luzu=kw.indeks_luzu, nazwa_luzu="", ilosc_na_w=1, jm=kw.jm or "szt."
-            )]
+        for kw in katalog_w:
+            if kw.indeks_w not in luzy_dla_w_map and kw.indeks_luzu:
+                luzy_dla_w_map[kw.indeks_w] = [KompletacjaKatalogWLuzyModel(
+                    indeks_w=kw.indeks_w, indeks_luzu=kw.indeks_luzu, nazwa_luzu="", ilosc_na_w=1, jm=kw.jm or "szt."
+                )]
 
-    edytowany_w = katalog_w_map.get(edit_w_id) if edit_w_id else None
-    edytowane_luzy_w = luzy_dla_w_map.get(edit_w_id, []) if edytowany_w else []
+        edytowany_w = katalog_w_map.get(edit_w_id) if edit_w_id else None
+        edytowane_luzy_w = luzy_dla_w_map.get(edit_w_id, []) if edytowany_w else []
 
-    zamowienia_dnia = KompletacjaZamowienieModel.query.filter_by(data_zlecenia=wybrana_data).order_by(KompletacjaZamowienieModel.id.asc()).all()
-    miejsca_po_zam_id = {}
-    podsumowanie_wysylek_map = {}
-    zamowienia_mix_po_kluczu_zlecenia = {}
+        zamowienia_dnia = KompletacjaZamowienieModel.query.filter_by(data_zlecenia=wybrana_data).order_by(KompletacjaZamowienieModel.id.asc()).all()
+        miejsca_po_zam_id = {}
+        podsumowanie_wysylek_map = {}
+        zamowienia_mix_po_kluczu_zlecenia = {}
 
-    for z in zamowienia_dnia:
-        kw_z = katalog_w_map.get(z.indeks_w)
-        miejsca_z, kartony_z, kat_miejsca = _oblicz_miejsca_paletowe_w(kw_z, z.ilosc_w, z.jm)
-        miejsca_po_zam_id[z.id] = {
-            "miejsca": miejsca_z,
-            "kartony": kartony_z,
-            "kategoria": kat_miejsca,
-            "tryb_palety": (kw_z.tryb_palety if kw_z else "TYLKO_JEDNORODNA")
-        }
-        klucz_w = (z.data_zlecenia or wybrana_data, (z.firma_transportowa or "").strip() or "Brak przewoźnika")
-        if klucz_w not in podsumowanie_wysylek_map:
-            podsumowanie_wysylek_map[klucz_w] = {
-                "data_wysylki": klucz_w[0],
-                "przewoznik": klucz_w[1],
-                "miejsca_jednorodne": 0,
-                "miejsca_mix": 0,
-                "miejsca_razem": 0,
-                "pozycje_brak_danych": 0,
-                "kartony_razem": 0,
-                "liczba_zlecen": 0,
-                "wyroby": {},
-                "palety_mix_szczegoly": []
+        for z in zamowienia_dnia:
+            kw_z = katalog_w_map.get(z.indeks_w)
+            miejsca_z, kartony_z, kat_miejsca = _oblicz_miejsca_paletowe_w(kw_z, z.ilosc_w, z.jm)
+            miejsca_po_zam_id[z.id] = {
+                "miejsca": miejsca_z,
+                "kartony": kartony_z,
+                "kategoria": kat_miejsca,
+                "tryb_palety": (kw_z.tryb_palety if kw_z else "TYLKO_JEDNORODNA")
             }
-        grp_w = podsumowanie_wysylek_map[klucz_w]
-        grp_w["liczba_zlecen"] += 1
-        grp_w["kartony_razem"] += kartony_z
-        if kat_miejsca == "jednorodna" and miejsca_z is not None:
-            grp_w["miejsca_jednorodne"] += miejsca_z
-        elif kat_miejsca == "mix_paletowy":
-            ma_h_i_k = bool(kw_z and int(kw_z.kartony_na_warstwie or 0) > 0 and float(kw_z.wysokosc_warstwy_cm or 0.0) > 0.0)
-            if ma_h_i_k:
-                nr_z_klucz = (z.nr_zlecenia or f"ID-{z.id}").strip()
-                zamowienia_mix_po_kluczu_zlecenia.setdefault((klucz_w, nr_z_klucz), []).append(z)
+            klucz_w = (z.data_zlecenia or wybrana_data, (z.firma_transportowa or "").strip() or "Brak przewoźnika")
+            if klucz_w not in podsumowanie_wysylek_map:
+                podsumowanie_wysylek_map[klucz_w] = {
+                    "data_wysylki": klucz_w[0],
+                    "przewoznik": klucz_w[1],
+                    "miejsca_jednorodne": 0,
+                    "miejsca_mix": 0,
+                    "miejsca_razem": 0,
+                    "pozycje_brak_danych": 0,
+                    "kartony_razem": 0,
+                    "liczba_zlecen": 0,
+                    "wyroby": {},
+                    "palety_mix_szczegoly": []
+                }
+            grp_w = podsumowanie_wysylek_map[klucz_w]
+            grp_w["liczba_zlecen"] += 1
+            grp_w["kartony_razem"] += kartony_z
+            if kat_miejsca == "jednorodna" and miejsca_z is not None:
+                grp_w["miejsca_jednorodne"] += miejsca_z
+            elif kat_miejsca == "mix_paletowy":
+                ma_h_i_k = bool(kw_z and int(kw_z.kartony_na_warstwie or 0) > 0 and float(kw_z.wysokosc_warstwy_cm or 0.0) > 0.0)
+                if ma_h_i_k:
+                    nr_z_klucz = (z.nr_zlecenia or f"ID-{z.id}").strip()
+                    zamowienia_mix_po_kluczu_zlecenia.setdefault((klucz_w, nr_z_klucz), []).append(z)
+                else:
+                    grp_w["pozycje_brak_danych"] += 1
             else:
                 grp_w["pozycje_brak_danych"] += 1
-        else:
-            grp_w["pozycje_brak_danych"] += 1
 
-        w_key = z.indeks_w
-        if w_key not in grp_w["wyroby"]:
-            grp_w["wyroby"][w_key] = {
-                "indeks_w": w_key,
-                "nazwa_w": z.nazwa_w,
-                "kartony": 0,
-                "miejsca": 0,
-                "tryb_palety": (kw_z.tryb_palety if kw_z else "TYLKO_JEDNORODNA"),
-                "ma_paletyzacje": bool(kw_z and (kw_z.kartony_na_warstwie or 0) * (kw_z.ilosc_warstw or 0) > 0),
-                "ma_wysokosc_mix": bool(kw_z and int(kw_z.kartony_na_warstwie or 0) > 0 and float(kw_z.wysokosc_warstwy_cm or 0.0) > 0.0)
-            }
-        grp_w["wyroby"][w_key]["kartony"] += kartony_z
-        if kat_miejsca == "jednorodna" and miejsca_z is not None:
-            grp_w["wyroby"][w_key]["miejsca"] += miejsca_z
+            w_key = z.indeks_w
+            if w_key not in grp_w["wyroby"]:
+                grp_w["wyroby"][w_key] = {
+                    "indeks_w": w_key,
+                    "nazwa_w": z.nazwa_w,
+                    "kartony": 0,
+                    "miejsca": 0,
+                    "tryb_palety": (kw_z.tryb_palety if kw_z else "TYLKO_JEDNORODNA"),
+                    "ma_paletyzacje": bool(kw_z and (kw_z.kartony_na_warstwie or 0) * (kw_z.ilosc_warstw or 0) > 0),
+                    "ma_wysokosc_mix": bool(kw_z and int(kw_z.kartony_na_warstwie or 0) > 0 and float(kw_z.wysokosc_warstwy_cm or 0.0) > 0.0)
+                }
+            grp_w["wyroby"][w_key]["kartony"] += kartony_z
+            if kat_miejsca == "jednorodna" and miejsca_z is not None:
+                grp_w["wyroby"][w_key]["miejsca"] += miejsca_z
 
-    # Wylicz palety MIX osobno w obrębie każdego zlecenia klienta (nr_zlecenia)
-    for (klucz_w, nr_z_klucz), lista_z_mix in zamowienia_mix_po_kluczu_zlecenia.items():
-        wynik_mix = _oblicz_palety_mix_dla_zlecenia(lista_z_mix, katalog_w_map)
-        grp_w = podsumowanie_wysylek_map[klucz_w]
-        grp_w["miejsca_mix"] += len(wynik_mix)
-        for idx_mp, mp in enumerate(wynik_mix, 1):
-            grp_w["palety_mix_szczegoly"].append({
-                "nr_zlecenia": nr_z_klucz,
-                "nr_palety": idx_mp,
-                "wysokosc_cm": mp["wysokosc_cm"],
-                "bloki": mp["bloki"]
+        # Wylicz palety MIX osobno w obrębie każdego zlecenia klienta (nr_zlecenia)
+        for (klucz_w, nr_z_klucz), lista_z_mix in zamowienia_mix_po_kluczu_zlecenia.items():
+            wynik_mix = _oblicz_palety_mix_dla_zlecenia(lista_z_mix, katalog_w_map)
+            grp_w = podsumowanie_wysylek_map[klucz_w]
+            grp_w["miejsca_mix"] += len(wynik_mix)
+            for idx_mp, mp in enumerate(wynik_mix, 1):
+                grp_w["palety_mix_szczegoly"].append({
+                    "nr_zlecenia": nr_z_klucz,
+                    "nr_palety": idx_mp,
+                    "wysokosc_cm": mp["wysokosc_cm"],
+                    "bloki": mp["bloki"]
+                })
+
+        podsumowanie_wysylek = []
+        for k_w in sorted(podsumowanie_wysylek_map.keys()):
+            item_w = podsumowanie_wysylek_map[k_w]
+            item_w["miejsca_razem"] = item_w["miejsca_jednorodne"] + item_w["miejsca_mix"]
+            item_w["wyroby_lista"] = sorted(item_w["wyroby"].values(), key=lambda x: x["indeks_w"])
+            podsumowanie_wysylek.append(item_w)
+
+        zlecenia_na_stolach = {'1': [], '2': [], '3': []}
+        for z in zamowienia_dnia:
+            if z.stol_nr in zlecenia_na_stolach:
+                zlecenia_na_stolach[z.stol_nr].append(z)
+
+        historia_dnia = KompletacjaHistoriaModel.query.filter_by(data_kompletacji=wybrana_data).order_by(KompletacjaHistoriaModel.id.desc()).all()
+
+        suma_zamowiona = sum(int(z.ilosc_w or 0) for z in zamowienia_dnia)
+        suma_spakowana = sum(int(z.ilosc_spakowana or 0) for z in zamowienia_dnia)
+        procent_kompletacji = round((suma_spakowana / suma_zamowiona) * 100, 1) if suma_zamowiona > 0 else 0
+
+        produkty_baza, _ = pobierz_posortowane_produkty()
+        magazyn_luzy, _ = pobierz_liste_luzow_i_stany(produkty_baza)
+        stany_luzow_by_idx = {}
+        for st in LuzStanModel.query.filter(LuzStanModel.ilosc > 0).order_by(LuzStanModel.data_przyjecia.asc(), LuzStanModel.id.asc()).all():
+            stany_luzow_by_idx.setdefault(st.indeks_luzu, []).append(st)
+
+        sugerowane_kartony = sorted(list({
+            kw.karton_okar for kw in katalog_w if kw.karton_okar
+        } | {
+            art.oban_okan for art in ArtykulModel.query.all() if art.oban_okan
+        }))
+        sugerowane_wieczka = sorted(list({
+            kw.wieczko_okaw for kw in katalog_w if kw.wieczko_okaw
+        }))
+
+        kiosk_zablokowany = bool(session.get('kiosk_stol_zablokowany')) and (session.get('aktywny_stol') in ['1', '2', '3'])
+        if kiosk_zablokowany:
+            aktywna_karta = 'stoly'
+
+        # Sortowanie zleceń na stołach wg priorytetu (wyższy priorytet wyżej) i statusu (niezakończone przed zakończonymi)
+        for snr_k in ['1', '2', '3']:
+            zlecenia_na_stolach[snr_k].sort(key=lambda item_z: (
+                1 if item_z.status == 'ZAKONCZONE' else 0,
+                -(int(getattr(item_z, 'priorytet', 0) or 0)),
+                item_z.id
+            ))
+
+        # Zbuduj karty palet MIX dla Stołu 3 pogrupowane po numerze zlecenia klienta
+        palety_mix_stol3 = []
+        zam_mix_s3_by_nr = {}
+        for z3 in zlecenia_na_stolach.get('3', []):
+            kw3 = katalog_w_map.get(z3.indeks_w)
+            if kw3 and (kw3.tryb_palety or 'TYLKO_JEDNORODNA') == 'MOZNA_LACZYC' and int(kw3.kartony_na_warstwie or 0) > 0 and float(kw3.wysokosc_warstwy_cm or 0.0) > 0.0:
+                nr_k3 = (z3.nr_zlecenia or f"ID-{z3.id}").strip()
+                zam_mix_s3_by_nr.setdefault(nr_k3, []).append(z3)
+
+        for nr_k3, grp_z3 in zam_mix_s3_by_nr.items():
+            calc_mix_list = _oblicz_palety_mix_dla_zlecenia(grp_z3, katalog_w_map)
+            prio_max3 = max(int(getattr(x, 'priorytet', 0) or 0) for x in grp_z3)
+            pierwsze3 = grp_z3[0]
+            for idx_p3, mp3 in enumerate(calc_mix_list, 1):
+                # Dopasuj zlecenia należące do tego zlecenia klienta
+                palety_mix_stol3.append({
+                    "klucz": f"{nr_k3}_{idx_p3}",
+                    "nr_zlecenia": nr_k3,
+                    "nr_palety": idx_p3,
+                    "wysokosc_cm": mp3["wysokosc_cm"],
+                    "bloki": mp3["bloki"],
+                    "klient": pierwsze3.klient,
+                    "oddzial_klienta": pierwsze3.oddzial_klienta,
+                    "data_wysylki": pierwsze3.data_zlecenia,
+                    "firma_transportowa": getattr(pierwsze3, 'firma_transportowa', ''),
+                    "priorytet": prio_max3,
+                    "pozycje": grp_z3
+                })
+
+        # Podgląd na żywo co dzieje się aktualnie na Stołach 1, 2 i 3
+        podglad_stolow_live = []
+        for snr_l in ['1', '2', '3']:
+            lz_l = zlecenia_na_stolach.get(snr_l, [])
+            aktywne_z_l = next((x for x in lz_l if x.status != 'ZAKONCZONE'), None)
+            zakonczone_cnt = sum(1 for x in lz_l if x.status == 'ZAKONCZONE')
+            ostatnie_h = next((h for h in historia_dnia if str(h.stol_nr) == snr_l), None)
+            podglad_stolow_live.append({
+                "stol_nr": snr_l,
+                "razem_zlecen": len(lz_l),
+                "zakonczone": zakonczone_cnt,
+                "aktywne_zlecenie": aktywne_z_l,
+                "ostatni_wpis": ostatnie_h
             })
 
-    podsumowanie_wysylek = []
-    for k_w in sorted(podsumowanie_wysylek_map.keys()):
-        item_w = podsumowanie_wysylek_map[k_w]
-        item_w["miejsca_razem"] = item_w["miejsca_jednorodne"] + item_w["miejsca_mix"]
-        item_w["wyroby_lista"] = sorted(item_w["wyroby"].values(), key=lambda x: x["indeks_w"])
-        podsumowanie_wysylek.append(item_w)
-
-    zlecenia_na_stolach = {'1': [], '2': [], '3': []}
-    for z in zamowienia_dnia:
-        if z.stol_nr in zlecenia_na_stolach:
-            zlecenia_na_stolach[z.stol_nr].append(z)
-
-    historia_dnia = KompletacjaHistoriaModel.query.filter_by(data_kompletacji=wybrana_data).order_by(KompletacjaHistoriaModel.id.desc()).all()
-
-    suma_zamowiona = sum(int(z.ilosc_w or 0) for z in zamowienia_dnia)
-    suma_spakowana = sum(int(z.ilosc_spakowana or 0) for z in zamowienia_dnia)
-    procent_kompletacji = round((suma_spakowana / suma_zamowiona) * 100, 1) if suma_zamowiona > 0 else 0
-
-    produkty_baza, _ = pobierz_posortowane_produkty()
-    magazyn_luzy, _ = pobierz_liste_luzow_i_stany(produkty_baza)
-    stany_luzow_by_idx = {}
-    for st in LuzStanModel.query.filter(LuzStanModel.ilosc > 0).order_by(LuzStanModel.data_przyjecia.asc(), LuzStanModel.id.asc()).all():
-        stany_luzow_by_idx.setdefault(st.indeks_luzu, []).append(st)
-
-    sugerowane_kartony = sorted(list({
-        kw.karton_okar for kw in katalog_w if kw.karton_okar
-    } | {
-        art.oban_okan for art in ArtykulModel.query.all() if art.oban_okan
-    }))
-    sugerowane_wieczka = sorted(list({
-        kw.wieczko_okaw for kw in katalog_w if kw.wieczko_okaw
-    }))
-
-    kiosk_zablokowany = bool(session.get('kiosk_stol_zablokowany')) and (session.get('aktywny_stol') in ['1', '2', '3'])
-    if kiosk_zablokowany:
-        aktywna_karta = 'stoly'
-
-    # Sortowanie zleceń na stołach wg priorytetu (wyższy priorytet wyżej) i statusu (niezakończone przed zakończonymi)
-    for snr_k in ['1', '2', '3']:
-        zlecenia_na_stolach[snr_k].sort(key=lambda item_z: (
-            1 if item_z.status == 'ZAKONCZONE' else 0,
-            -(int(item_z.priorytet or 0)),
-            item_z.id
-        ))
-
-    # Zbuduj karty palet MIX dla Stołu 3 pogrupowane po numerze zlecenia klienta
-    palety_mix_stol3 = []
-    zam_mix_s3_by_nr = {}
-    for z3 in zlecenia_na_stolach.get('3', []):
-        kw3 = katalog_w_map.get(z3.indeks_w)
-        if kw3 and (kw3.tryb_palety or 'TYLKO_JEDNORODNA') == 'MOZNA_LACZYC' and int(kw3.kartony_na_warstwie or 0) > 0 and float(kw3.wysokosc_warstwy_cm or 0.0) > 0.0:
-            nr_k3 = (z3.nr_zlecenia or f"ID-{z3.id}").strip()
-            zam_mix_s3_by_nr.setdefault(nr_k3, []).append(z3)
-
-    for nr_k3, grp_z3 in zam_mix_s3_by_nr.items():
-        calc_mix_list = _oblicz_palety_mix_dla_zlecenia(grp_z3, katalog_w_map)
-        prio_max3 = max(int(x.priorytet or 0) for x in grp_z3)
-        pierwsze3 = grp_z3[0]
-        for idx_p3, mp3 in enumerate(calc_mix_list, 1):
-            # Dopasuj zlecenia należące do tego zlecenia klienta
-            palety_mix_stol3.append({
-                "klucz": f"{nr_k3}_{idx_p3}",
-                "nr_zlecenia": nr_k3,
-                "nr_palety": idx_p3,
-                "wysokosc_cm": mp3["wysokosc_cm"],
-                "bloki": mp3["bloki"],
-                "klient": pierwsze3.klient,
-                "oddzial_klienta": pierwsze3.oddzial_klienta,
-                "data_wysylki": pierwsze3.data_zlecenia,
-                "firma_transportowa": pierwsze3.firma_transportowa,
-                "priorytet": prio_max3,
-                "pozycje": grp_z3
-            })
-
-    # Podgląd na żywo co dzieje się aktualnie na Stołach 1, 2 i 3
-    podglad_stolow_live = []
-    for snr_l in ['1', '2', '3']:
-        lz_l = zlecenia_na_stolach.get(snr_l, [])
-        aktywne_z_l = next((x for x in lz_l if x.status != 'ZAKONCZONE'), None)
-        zakonczone_cnt = sum(1 for x in lz_l if x.status == 'ZAKONCZONE')
-        ostatnie_h = next((h for h in historia_dnia if str(h.stol_nr) == snr_l), None)
-        podglad_stolow_live.append({
-            "stol_nr": snr_l,
-            "razem_zlecen": len(lz_l),
-            "zakonczone": zakonczone_cnt,
-            "aktywne_zlecenie": aktywne_z_l,
-            "ostatni_wpis": ostatnie_h
-        })
-
-    return render_template_string(
-        KOMPLETACJA_TEMPLATE,
-        t=t, lang=lang, pelna_nazwa=session.get('pelna_nazwa'), role=rola,
-        wypr_zmiana=session.get('wybrana_zmiana', '1'),
-        aktywny_stol=session.get('aktywny_stol'),
-        kiosk_zablokowany=kiosk_zablokowany,
-        podglad_stolow_live=podglad_stolow_live,
-        palety_mix_stol3=palety_mix_stol3,
-        wybrana_data=wybrana_data, aktywna_karta=aktywna_karta,
-        katalog_w=katalog_w, katalog_w_map=katalog_w_map,
-        luzy_dla_w_map=luzy_dla_w_map,
-        edytowany_w=edytowany_w, edytowane_luzy_w=edytowane_luzy_w,
-        zamowienia_dnia=zamowienia_dnia, zlecenia_na_stolach=zlecenia_na_stolach,
-        historia_dnia=historia_dnia,
-        suma_zamowiona=suma_zamowiona, suma_spakowana=suma_spakowana,
-        procent_kompletacji=procent_kompletacji,
-        magazyn_luzy=magazyn_luzy, stany_luzow_by_idx=stany_luzow_by_idx,
-        sugerowane_kartony=sugerowane_kartony, sugerowane_wieczka=sugerowane_wieczka,
-        can_access_koncowki=czy_ma_dostep_do_modulu(dostep_lista, rola, 'koncowki'),
-        can_access_produkcja=czy_ma_dostep_do_modulu(dostep_lista, rola, 'produkcja'),
-        sticky_nr_zlecenia=session.pop('komp_sticky_nr', ''),
-        sticky_klient=session.pop('komp_sticky_klient', ''),
-        sticky_oddzial=session.pop('komp_sticky_oddzial', ''),
-        sticky_mhd=session.pop('komp_sticky_mhd', ''),
-        sticky_stol=session.pop('komp_sticky_stol', ''),
-        sticky_zachowaj=session.pop('komp_sticky_zachowaj', False),
-        miejsca_po_zam_id=miejsca_po_zam_id,
-        podsumowanie_wysylek=podsumowanie_wysylek,
-        komunikat=komunikat, blad=blad
-    )
+        return render_template_string(
+            KOMPLETACJA_TEMPLATE,
+            t=t, lang=lang, pelna_nazwa=session.get('pelna_nazwa'), role=rola,
+            wypr_zmiana=session.get('wybrana_zmiana', '1'),
+            aktywny_stol=session.get('aktywny_stol'),
+            kiosk_zablokowany=kiosk_zablokowany,
+            podglad_stolow_live=podglad_stolow_live,
+            palety_mix_stol3=palety_mix_stol3,
+            wybrana_data=wybrana_data, aktywna_karta=aktywna_karta,
+            katalog_w=katalog_w, katalog_w_map=katalog_w_map,
+            luzy_dla_w_map=luzy_dla_w_map,
+            edytowany_w=edytowany_w, edytowane_luzy_w=edytowane_luzy_w,
+            zamowienia_dnia=zamowienia_dnia, zlecenia_na_stolach=zlecenia_na_stolach,
+            historia_dnia=historia_dnia,
+            suma_zamowiona=suma_zamowiona, suma_spakowana=suma_spakowana,
+            procent_kompletacji=procent_kompletacji,
+            magazyn_luzy=magazyn_luzy, stany_luzow_by_idx=stany_luzow_by_idx,
+            sugerowane_kartony=sugerowane_kartony, sugerowane_wieczka=sugerowane_wieczka,
+            can_access_koncowki=czy_ma_dostep_do_modulu(dostep_lista, rola, 'koncowki'),
+            can_access_produkcja=czy_ma_dostep_do_modulu(dostep_lista, rola, 'produkcja'),
+            sticky_nr_zlecenia=session.pop('komp_sticky_nr', ''),
+            sticky_klient=session.pop('komp_sticky_klient', ''),
+            sticky_oddzial=session.pop('komp_sticky_oddzial', ''),
+            sticky_mhd=session.pop('komp_sticky_mhd', ''),
+            sticky_stol=session.pop('komp_sticky_stol', ''),
+            sticky_zachowaj=session.pop('komp_sticky_zachowaj', False),
+            miejsca_po_zam_id=miejsca_po_zam_id,
+            podsumowanie_wysylek=podsumowanie_wysylek,
+            komunikat=komunikat, blad=blad
+        )
+    except Exception as exc:
+        import traceback
+        db.session.rollback()
+        print('[KOMPLETACJA 500 ERROR]', repr(exc))
+        traceback.print_exc()
+        return f'<h3>Błąd widoku kompletacji</h3><pre>{exc}</pre>', 500
 
 @app.route('/kompletacja/wybierz-stol', methods=['POST'])
 def kompletacja_wybierz_stol():
