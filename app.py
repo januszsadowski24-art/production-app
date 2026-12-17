@@ -4250,7 +4250,7 @@ KOMPLETACJA_TEMPLATE = """
                 <div style="max-height:560px; overflow-y:auto;">
                     {% for z_row in lista_z %}
                     {% set is_curr = aktywne_z and z_row.id == aktywne_z.id %}
-                    <div onclick="window.location.href='/kompletacja?tab=stoly&data={{ wybrana_data }}&wybierz_zlec={{ z_row.id }}'" class="order-card {{ 'done' if z_row.status == 'ZAKONCZONE' else '' }} stol-lista-{{ snr }}" data-search="{{ (z_row.nr_zlecenia or '') }} {{ z_row.klient }} {{ z_row.indeks_w }} {{ z_row.nazwa_w }} {{ z_row.status }}" style="cursor:pointer; padding:8px 10px; margin-bottom:7px; {{ 'border:2px solid #6d28d9; background:#f5f3ff;' if is_curr else '' }}">
+                    <div onclick="window.location.href='/kompletacja/aktywuj-zlecenie/{{ z_row.id }}?data={{ wybrana_data }}'" class="order-card {{ 'done' if z_row.status == 'ZAKONCZONE' else '' }} stol-lista-{{ snr }}" data-search="{{ (z_row.nr_zlecenia or '') }} {{ z_row.klient }} {{ z_row.indeks_w }} {{ z_row.nazwa_w }} {{ z_row.status }}" style="cursor:pointer; padding:8px 10px; margin-bottom:7px; {{ 'border:2px solid #6d28d9; background:#f5f3ff;' if is_curr else '' }}">
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
                             <b>Zlec. {{ z_row.nr_zlecenia or '-' }}</b>
                             <span class="badge b-amber">Prio: {{ z_row.priorytet or 0 }}</span>
@@ -4565,7 +4565,18 @@ KOMPLETACJA_TEMPLATE = """
         </div>
 
         <div class="sec-box">
-            <h3>🚛 Liczba miejsc paletowych wg daty wysyłki i przewoźnika ({{ wybrana_data }})</h3>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:8px;">
+                <h3 style="margin:0;">🚛 Liczba miejsc paletowych wg daty wysyłki i przewoźnika ({{ wybrana_data }})</h3>
+                <form method="GET" action="/kompletacja/raport-palety/{{ wybrana_data }}" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:0;">
+                    <select name="przewoznik" style="width:auto; margin:0; padding:6px 10px; font-weight:bold;">
+                        <option value="WSZYSCY">Wszyscy operatorzy</option>
+                        {% for pw in podsumowanie_wysylek %}
+                        <option value="{{ pw.przewoznik }}">{{ pw.przewoznik }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn-nav btn-green" style="margin:0; padding:7px 14px;">📥 Pobierz Excel (Miejsca paletowe)</button>
+                </form>
+            </div>
             <p style="font-size:12.5px; color:#475569; margin-top:-4px; margin-bottom:10px;">
                 <b>Palety jednorodne:</b> wyliczone z pełnej paletyzacji (kartony na warstwie × warstwy). <b>Palety MIX:</b> łączone wyłącznie w obrębie jednego zlecenia klienta (wysokość bloku = warstwy × wys. warstwy + nośnik 14,4 cm, limit <b>185 cm</b>, małe ilości &lt;50% warstwy łączone na 1 wspólnej warstwie).
             </p>
@@ -5530,6 +5541,8 @@ def kompletacja_view():
             z_sel = KompletacjaZamowienieModel.query.get(int(wybierz_z_q))
             if z_sel and z_sel.stol_nr in ['1', '2', '3']:
                 session[f'aktywne_zlec_st_{z_sel.stol_nr}'] = str(z_sel.id)
+                session.modified = True
+                return redirect(url_for('kompletacja_view', tab='stoly', data=wybrana_data))
         if aktywna_karta not in ['stoly', 'zlecenia', 'katalog']:
             aktywna_karta = 'stoly'
         edit_w_id = (request.args.get('edit_w') or '').strip()
@@ -6248,6 +6261,17 @@ def kompletacja_przypisz_stol():
         db.session.commit()
     return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat="Zaktualizowano przypisanie stołu."))
 
+@app.route('/kompletacja/aktywuj-zlecenie/<int:zam_id>')
+def kompletacja_aktywuj_zlecenie(zam_id):
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_powrotu = request.args.get('data', teraz_pl().strftime('%Y-%m-%d'))
+    zam = KompletacjaZamowienieModel.query.get(zam_id)
+    if zam and zam.stol_nr in ['1', '2', '3']:
+        session[f'aktywne_zlec_st_{zam.stol_nr}'] = str(zam.id)
+        session.modified = True
+    return redirect(url_for('kompletacja_view', tab='stoly', data=data_powrotu))
+
 @app.route('/kompletacja/usun-zlecenie/<int:zam_id>')
 def kompletacja_usun_zlecenie(zam_id):
     if 'user' not in session:
@@ -6353,6 +6377,232 @@ def kompletacja_zatwierdz_pakowanie():
     except Exception as exc:
         db.session.rollback()
         return redirect(url_for('kompletacja_view', tab='stoly', data=data_powrotu, blad=f"Błąd zapisu kompletacji: {str(exc)}"))
+
+@app.route('/kompletacja/raport-palety/<data_raportu>')
+def kompletacja_raport_palety_excel(data_raportu):
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    przewoznik_filtr = (request.args.get('przewoznik') or '').strip()
+
+    katalog_w = KompletacjaKatalogWModel.query.all()
+    katalog_w_map = {kw.indeks_w: kw for kw in katalog_w}
+    zamowienia_dnia = KompletacjaZamowienieModel.query.filter_by(data_zlecenia=data_raportu).order_by(
+        KompletacjaZamowienieModel.firma_transportowa.asc(),
+        KompletacjaZamowienieModel.nr_zlecenia.asc(),
+        KompletacjaZamowienieModel.id.asc()
+    ).all()
+
+    if przewoznik_filtr and przewoznik_filtr.upper() != 'WSZYSCY':
+        zamowienia_dnia = [
+            z for z in zamowienia_dnia
+            if ((z.firma_transportowa or '').strip() or 'Brak przewoźnika').lower() == przewoznik_filtr.lower()
+        ]
+
+    # Grupowanie per operator logistyczny oraz per (operator, nr_zlecenia)
+    ops_summary = {}
+    orders_map = {}
+
+    for z in zamowienia_dnia:
+        op_name = (z.firma_transportowa or '').strip() or 'Brak przewoźnika'
+        nr_z = (z.nr_zlecenia or f'ID-{z.id}').strip()
+        kw_z = katalog_w_map.get(z.indeks_w)
+        miejsca_z, kartony_z, kat_miejsca = _oblicz_miejsca_paletowe_w(kw_z, z.ilosc_w, z.jm)
+
+        if op_name not in ops_summary:
+            ops_summary[op_name] = {
+                'operator': op_name,
+                'zlecenia_set': set(),
+                'jednorodne': 0,
+                'mix': 0,
+                'kartony': 0,
+                'brak_danych': 0
+            }
+        op_rec = ops_summary[op_name]
+        op_rec['zlecenia_set'].add(nr_z)
+        op_rec['kartony'] += kartony_z
+
+        ord_key = (op_name, nr_z)
+        if ord_key not in orders_map:
+            orders_map[ord_key] = {
+                'data_wysylki': data_raportu,
+                'operator': op_name,
+                'nr_zlecenia': nr_z,
+                'klient': z.klient or '',
+                'oddzial': z.oddzial_klienta or '',
+                'jednorodne': 0,
+                'mix': 0,
+                'kartony': 0,
+                'brak_danych': 0,
+                'szczegoly_jedn': [],
+                'zam_mix': []
+            }
+        ord_rec = orders_map[ord_key]
+        ord_rec['kartony'] += kartony_z
+
+        if kat_miejsca == 'jednorodna' and miejsca_z is not None:
+            ord_rec['jednorodne'] += miejsca_z
+            op_rec['jednorodne'] += miejsca_z
+            typ_pal = (kw_z.typ_palety if kw_z and kw_z.typ_palety else 'EUR')
+            ord_rec['szczegoly_jedn'].append(f"{z.indeks_w}: {kartony_z} kt / {miejsca_z} pal. {typ_pal}")
+        elif kat_miejsca == 'mix_paletowy':
+            ma_h_i_k = bool(kw_z and int(kw_z.kartony_na_warstwie or 0) > 0 and float(kw_z.wysokosc_warstwy_cm or 0.0) > 0.0)
+            if ma_h_i_k:
+                ord_rec['zam_mix'].append(z)
+            else:
+                ord_rec['brak_danych'] += 1
+                op_rec['brak_danych'] += 1
+                ord_rec['szczegoly_jedn'].append(f"{z.indeks_w}: {kartony_z} kt (brak wys. warstwy MIX)")
+        else:
+            ord_rec['brak_danych'] += 1
+            op_rec['brak_danych'] += 1
+            ord_rec['szczegoly_jedn'].append(f"{z.indeks_w}: {kartony_z} kt (brak paletyzacji)")
+
+    # Oblicz palety MIX w obrębie każdego zlecenia
+    for ord_key, ord_rec in orders_map.items():
+        if ord_rec['zam_mix']:
+            wynik_mix = _oblicz_palety_mix_dla_zlecenia(ord_rec['zam_mix'], katalog_w_map)
+            ord_rec['mix'] = len(wynik_mix)
+            ops_summary[ord_rec['operator']]['mix'] += len(wynik_mix)
+            mix_lines = []
+            for idx_mp, mp in enumerate(wynik_mix, 1):
+                mix_lines.append(f"MIX #{idx_mp} ({mp['wysokosc_cm']} cm): {' + '.join(mp['bloki'])}")
+            ord_rec['szczegoly_mix'] = mix_lines
+        else:
+            ord_rec['szczegoly_mix'] = []
+
+    wb = openpyxl.Workbook()
+    ws1 = wb.active
+    ws1.title = "Podsumowanie_Operator"
+
+    fill_hdr = PatternFill(start_color="4C1D95", end_color="4C1D95", fill_type="solid")
+    fill_tot = PatternFill(start_color="EDE9FE", end_color="EDE9FE", fill_type="solid")
+    font_hdr = Font(color="FFFFFF", bold=True)
+    font_bold = Font(bold=True)
+    thin = Side(border_style="thin", color="CBD5E1")
+    border_cell = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    headers_1 = [
+        "Data wysyłki", "Operator logistyczny", "Liczba zleceń",
+        "Palety jednorodne", "Palety MIX", "Razem miejsc paletowych",
+        "Kartony łącznie", "Brak danych (poz.)"
+    ]
+    ws1.append(headers_1)
+    for c in ws1[1]:
+        c.fill = fill_hdr
+        c.font = font_hdr
+        c.alignment = Alignment(horizontal="center", vertical="center")
+        c.border = border_cell
+
+    r_idx = 2
+    for op_name in sorted(ops_summary.keys()):
+        rec = ops_summary[op_name]
+        razem_pal = rec['jednorodne'] + rec['mix']
+        ws1.append([
+            data_raportu, op_name, len(rec['zlecenia_set']),
+            rec['jednorodne'], rec['mix'], razem_pal,
+            rec['kartony'], rec['brak_danych']
+        ])
+        for col_i in range(1, 9):
+            cell = ws1.cell(row=r_idx, column=col_i)
+            cell.border = border_cell
+            if col_i >= 3:
+                cell.alignment = Alignment(horizontal="center")
+        r_idx += 1
+
+    # Wiersz sumy
+    ws1.append([
+        f"RAZEM ({data_raportu})", "Wszyscy operatorzy" if not przewoznik_filtr else przewoznik_filtr,
+        f"=SUM(C2:C{r_idx-1})" if r_idx > 2 else 0,
+        f"=SUM(D2:D{r_idx-1})" if r_idx > 2 else 0,
+        f"=SUM(E2:E{r_idx-1})" if r_idx > 2 else 0,
+        f"=SUM(F2:F{r_idx-1})" if r_idx > 2 else 0,
+        f"=SUM(G2:G{r_idx-1})" if r_idx > 2 else 0,
+        f"=SUM(H2:H{r_idx-1})" if r_idx > 2 else 0,
+    ])
+    for col_i in range(1, 9):
+        cell = ws1.cell(row=r_idx, column=col_i)
+        cell.fill = fill_tot
+        cell.font = font_bold
+        cell.border = border_cell
+        if col_i >= 3:
+            cell.alignment = Alignment(horizontal="center")
+
+    for col_l, w in [("A", 14), ("B", 28), ("C", 15), ("D", 18), ("E", 14), ("F", 22), ("G", 16), ("H", 18)]:
+        ws1.column_dimensions[col_l].width = w
+
+    # Arkusz 2: Zlecenia i Palety (Szczegóły)
+    ws2 = wb.create_sheet(title="Zlecenia_i_Palety")
+    headers_2 = [
+        "Data wysyłki", "Operator logistyczny", "Nr zlecenia", "Klient / Oddział",
+        "Rodzaj palet", "Palety jednorodne", "Palety MIX", "Palet na zlecenie (razem)",
+        "Kartony", "Szczegóły palet na zleceniu"
+    ]
+    ws2.append(headers_2)
+    for c in ws2[1]:
+        c.fill = fill_hdr
+        c.font = font_hdr
+        c.alignment = Alignment(horizontal="center", vertical="center")
+        c.border = border_cell
+
+    r2 = 2
+    for ord_key in sorted(orders_map.keys()):
+        o = orders_map[ord_key]
+        razem_o = o['jednorodne'] + o['mix']
+        if o['jednorodne'] > 0 and o['mix'] > 0:
+            rodzaj = "Jednorodna + MIX"
+        elif o['mix'] > 0:
+            rodzaj = "MIX"
+        elif o['jednorodne'] > 0:
+            rodzaj = "Jednorodna"
+        else:
+            rodzaj = "Brak danych"
+        kli_txt = f"{o['klient']} ({o['oddzial']})" if o['oddzial'] else o['klient']
+        szczegoly = "\n".join(o['szczegoly_mix'] + o['szczegoly_jedn'])
+        ws2.append([
+            o['data_wysylki'], o['operator'], o['nr_zlecenia'], kli_txt,
+            rodzaj, o['jednorodne'], o['mix'], razem_o,
+            o['kartony'], szczegoly
+        ])
+        for col_i in range(1, 11):
+            cell = ws2.cell(row=r2, column=col_i)
+            cell.border = border_cell
+            if col_i in [5, 6, 7, 8, 9]:
+                cell.alignment = Alignment(horizontal="center", vertical="top")
+            elif col_i == 10:
+                cell.alignment = Alignment(wrap_text=True, vertical="top")
+            else:
+                cell.alignment = Alignment(vertical="top")
+        r2 += 1
+
+    ws2.append([
+        f"RAZEM ({data_raportu})", "", "", "", "",
+        f"=SUM(F2:F{r2-1})" if r2 > 2 else 0,
+        f"=SUM(G2:G{r2-1})" if r2 > 2 else 0,
+        f"=SUM(H2:H{r2-1})" if r2 > 2 else 0,
+        f"=SUM(I2:I{r2-1})" if r2 > 2 else 0,
+        ""
+    ])
+    for col_i in range(1, 11):
+        cell = ws2.cell(row=r2, column=col_i)
+        cell.fill = fill_tot
+        cell.font = font_bold
+        cell.border = border_cell
+        if col_i in [6, 7, 8, 9]:
+            cell.alignment = Alignment(horizontal="center")
+
+    for col_l, w in [("A", 14), ("B", 24), ("C", 14), ("D", 32), ("E", 16), ("F", 16), ("G", 13), ("H", 22), ("I", 12), ("J", 60)]:
+        ws2.column_dimensions[col_l].width = w
+
+    out = io.BytesIO()
+    wb.save(out)
+    out.seek(0)
+    suf = f"_{re.sub(r'[^A-Za-z0-9_-]+', '_', przewoznik_filtr)}" if przewoznik_filtr and przewoznik_filtr.upper() != 'WSZYSCY' else ""
+    return send_file(
+        out,
+        as_attachment=True,
+        download_name=f"Raport_Miejsc_Paletowych_{data_raportu}{suf}.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
 
 @app.route('/kompletacja/raport/<data_raportu>')
 def kompletacja_raport_excel(data_raportu):
