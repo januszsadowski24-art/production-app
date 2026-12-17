@@ -24,6 +24,7 @@ SUPABASE_URI = os.getenv(
 app.config['SQLALCHEMY_DATABASE_URI'] = SUPABASE_URI
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 db = SQLAlchemy(app)
+app.jinja_env.globals['getattr'] = getattr
 
 TZ_PL = ZoneInfo("Europe/Warsaw")
 
@@ -4271,11 +4272,11 @@ KOMPLETACJA_TEMPLATE = """
                                 <div style="font-size:14px; font-weight:bold; color:#334155; margin-top:2px;">{{ aktywne_z.nazwa_w }}</div>
                                 <div style="font-size:12px; color:#475569; margin-top:4px;">
                                     Klient: <b>{{ aktywne_z.klient }}</b> ({{ aktywne_z.oddzial_klienta or '-' }}) | Wysyłka: <b>{{ aktywne_z.data_zlecenia }}</b>
-                                    {% if getattr(aktywne_z, 'firma_transportowa', '') %} | Transport: <b>{{ getattr(aktywne_z, 'firma_transportowa', '') }}</b>{% endif %}
+                                    {% if aktywne_z.firma_transportowa %} | Transport: <b>{{ aktywne_z.firma_transportowa }}</b>{% endif %}
                                 </div>
                             </div>
                             <div style="text-align:right;">
-                                <span class="badge b-amber" style="font-size:12.5px;">PRIORYTET: {{ getattr(aktywne_z, 'priorytet', 0) or 0 }}</span>
+                                <span class="badge b-amber" style="font-size:12.5px;">PRIORYTET: {{ (aktywne_z.priorytet or 0) }}</span>
                                 <div style="font-size:14px; font-weight:bold; margin-top:4px;">Spakowano: {{ aktywne_z.ilosc_spakowana }} / {{ aktywne_z.ilosc_w }} {{ aktywne_z.jm }}</div>
                             </div>
                         </div>
@@ -4640,12 +4641,12 @@ KOMPLETACJA_TEMPLATE = """
                     {% set pal_txt = ((mp.miejsca|string ~ ' pal.') if (mp and mp.kategoria == 'jednorodna') else ('MIX' if (mp and mp.kategoria == 'mix_paletowy') else 'Brak')) %}
                     <tr class="zlec-row"
                         data-id="{{ z.nr_zlecenia or '-' }} {{ z.data_zlecenia }}"
-                        data-klient="{{ z.klient }} {{ z.oddzial_klienta or '' }} {{ getattr(z, 'firma_transportowa', '') or '' }}"
+                        data-klient="{{ z.klient }} {{ z.oddzial_klienta or '' }} {{ z.firma_transportowa or '' }}"
                         data-w="{{ z.indeks_w }} {{ z.nazwa_w }}"
                         data-l="{{ l_texts }}"
                         data-ilosc="{{ z.ilosc_spakowana }} / {{ z.ilosc_w }} {{ z.jm }}"
                         data-pal="{{ pal_txt }}"
-                        data-prio="{{ getattr(z, 'priorytet', 0) or 0 }}"
+                        data-prio="{{ (z.priorytet or 0) }}"
                         data-mhd="{{ z.data_minimalna or '-' }}"
                         data-status="{{ z.status }}"
                         data-stol="{{ 'Stół ' + z.stol_nr if z.stol_nr else 'Brak' }}">
@@ -4676,7 +4677,7 @@ KOMPLETACJA_TEMPLATE = """
                             <form method="POST" action="/kompletacja/ustaw-priorytet" style="display:flex; gap:4px; align-items:center; margin:0;">
                                 <input type="hidden" name="zamowienie_id" value="{{ z.id }}">
                                 <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
-                                <input type="number" name="priorytet" value="{{ getattr(z, 'priorytet', 0) or 0 }}" style="width:62px; margin:0; padding:4px 6px; font-weight:bold;">
+                                <input type="number" name="priorytet" value="{{ (z.priorytet or 0) }}" style="width:62px; margin:0; padding:4px 6px; font-weight:bold;">
                                 <button type="submit" class="btn-nav btn-outline-purple" style="padding:4px 7px; font-size:11px;">OK</button>
                             </form>
                         </td>
