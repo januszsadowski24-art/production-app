@@ -4360,6 +4360,7 @@ KOMPLETACJA_TEMPLATE = """
         </div>
         {% endfor %}
         {% endif %}
+        {% endif %}
 
         {% if not kiosk_zablokowany %}
         <div class="sec-box">
