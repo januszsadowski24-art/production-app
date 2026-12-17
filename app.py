@@ -4324,7 +4324,7 @@ KOMPLETACJA_TEMPLATE = """
         <div class="sec-box">
             <h3>🚛 Liczba miejsc paletowych wg daty wysyłki i przewoźnika ({{ wybrana_data }})</h3>
             <p style="font-size:12.5px; color:#475569; margin-top:-4px; margin-bottom:10px;">
-                Wyliczenie dotyczy wyrobów oznaczonych w Katalogu W jako <b>Tylko paleta jednorodna</b> z wypełnioną paletyzacją (kartony na warstwie × warstwy). Pozycje oznaczone jako <b>Można łączyć</b> są wykazane osobno do dalszej logiki mixów paletowych.
+                <b>Palety jednorodne:</b> wyliczone z pełnej paletyzacji (kartony na warstwie × warstwy). <b>Palety MIX:</b> łączone wyłącznie w obrębie jednego zlecenia klienta (wysokość bloku = warstwy × wys. warstwy + nośnik 14,4 cm, limit <b>185 cm</b>, małe ilości &lt;50% warstwy łączone na 1 wspólnej warstwie).
             </p>
             {% if podsumowanie_wysylek %}
             <div style="overflow-x:auto;">
@@ -4333,10 +4333,12 @@ KOMPLETACJA_TEMPLATE = """
                     <tr>
                         <th>Data wysyłki</th>
                         <th>Przewoźnik / Firma transportowa</th>
-                        <th>Miejsca paletowe (jednorodne)</th>
+                        <th>Jednorodne</th>
+                        <th>Palety MIX</th>
+                        <th>Razem miejsc paletowych</th>
                         <th>Kartony łącznie</th>
-                        <th>Pozycje mix / bez paletyzacji</th>
-                        <th>Szczegóły W na wysyłce</th>
+                        <th>Brak danych (pal./wys.)</th>
+                        <th>Szczegóły palet MIX i W na wysyłce</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -4344,12 +4346,22 @@ KOMPLETACJA_TEMPLATE = """
                     <tr>
                         <td><b>{{ pw.data_wysylki }}</b></td>
                         <td><b>{{ pw.przewoznik }}</b></td>
-                        <td><span class="badge b-green" style="font-size:13px;">{{ pw.miejsca_jednorodne }} palet</span></td>
+                        <td><span class="badge b-green" style="font-size:12.5px;">{{ pw.miejsca_jednorodne }} pal.</span></td>
+                        <td><span class="badge b-purple" style="font-size:12.5px;">{{ pw.miejsca_mix }} pal. MIX</span></td>
+                        <td><span class="badge" style="background:#0f172a; color:#fff; font-size:13px;">{{ pw.miejsca_razem }} palet</span></td>
                         <td><b>{{ pw.kartony_razem }} kt</b></td>
-                        <td>{% if pw.pozycje_mix_lub_brak > 0 %}<span class="badge b-amber">{{ pw.pozycje_mix_lub_brak }} poz. (mix / brak)</span>{% else %}<span class="badge b-slate">0</span>{% endif %}</td>
+                        <td>{% if pw.pozycje_brak_danych > 0 %}<span class="badge b-amber">{{ pw.pozycje_brak_danych }} poz.</span>{% else %}<span class="badge b-slate">0</span>{% endif %}</td>
                         <td style="font-size:11.5px;">
+                            {% if pw.palety_mix_szczegoly %}
+                            <div style="margin-bottom:6px; padding:5px 7px; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:5px;">
+                                <b>Rozpisane palety MIX ({{ pw.miejsca_mix }}):</b>
+                                {% for pm in pw.palety_mix_szczegoly %}
+                                <div style="margin-top:2px;">• Zlec. <b>{{ pm.nr_zlecenia }}</b> — MIX #{{ pm.nr_palety }} (<b>{{ pm.wysokosc_cm }} cm</b>): {{ pm.bloki | join(' | ') }}</div>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
                             {% for wl in pw.wyroby_lista %}
-                                <div>• <b>{{ wl.indeks_w }}</b>: {{ wl.kartony }} kt → {% if wl.tryb_palety == 'TYLKO_JEDNORODNA' and wl.ma_paletyzacje %}<b>{{ wl.miejsca }} pal.</b> (jednorodna){% elif wl.tryb_palety == 'MOZNA_LACZYC' %}<i>mix paletowy (później)</i>{% else %}<i>brak paletyzacji</i>{% endif %}</div>
+                                <div>• <b>{{ wl.indeks_w }}</b>: {{ wl.kartony }} kt → {% if wl.tryb_palety == 'TYLKO_JEDNORODNA' and wl.ma_paletyzacje %}<b>{{ wl.miejsca }} pal.</b> (jednorodna){% elif wl.tryb_palety == 'MOZNA_LACZYC' and wl.ma_wysokosc_mix %}<i>wliczono do palet MIX</i>{% elif wl.tryb_palety == 'MOZNA_LACZYC' %}<i>brak wys. warstwy / kart. na war.</i>{% else %}<i>brak paletyzacji</i>{% endif %}</div>
                             {% endfor %}
                         </td>
                     </tr>
@@ -5210,6 +5222,8 @@ def kompletacja_view():
     zamowienia_dnia = KompletacjaZamowienieModel.query.filter_by(data_zlecenia=wybrana_data).order_by(KompletacjaZamowienieModel.id.asc()).all()
     miejsca_po_zam_id = {}
     podsumowanie_wysylek_map = {}
+    zamowienia_mix_po_kluczu_zlecenia = {}
+
     for z in zamowienia_dnia:
         kw_z = katalog_w_map.get(z.indeks_w)
         miejsca_z, kartony_z, kat_miejsca = _oblicz_miejsca_paletowe_w(kw_z, z.ilosc_w, z.jm)
@@ -5225,18 +5239,29 @@ def kompletacja_view():
                 "data_wysylki": klucz_w[0],
                 "przewoznik": klucz_w[1],
                 "miejsca_jednorodne": 0,
-                "pozycje_mix_lub_brak": 0,
+                "miejsca_mix": 0,
+                "miejsca_razem": 0,
+                "pozycje_brak_danych": 0,
                 "kartony_razem": 0,
                 "liczba_zlecen": 0,
-                "wyroby": {}
+                "wyroby": {},
+                "palety_mix_szczegoly": []
             }
         grp_w = podsumowanie_wysylek_map[klucz_w]
         grp_w["liczba_zlecen"] += 1
         grp_w["kartony_razem"] += kartony_z
         if kat_miejsca == "jednorodna" and miejsca_z is not None:
             grp_w["miejsca_jednorodne"] += miejsca_z
+        elif kat_miejsca == "mix_paletowy":
+            ma_h_i_k = bool(kw_z and int(kw_z.kartony_na_warstwie or 0) > 0 and float(kw_z.wysokosc_warstwy_cm or 0.0) > 0.0)
+            if ma_h_i_k:
+                nr_z_klucz = (z.nr_zlecenia or f"ID-{z.id}").strip()
+                zamowienia_mix_po_kluczu_zlecenia.setdefault((klucz_w, nr_z_klucz), []).append(z)
+            else:
+                grp_w["pozycje_brak_danych"] += 1
         else:
-            grp_w["pozycje_mix_lub_brak"] += 1
+            grp_w["pozycje_brak_danych"] += 1
+
         w_key = z.indeks_w
         if w_key not in grp_w["wyroby"]:
             grp_w["wyroby"][w_key] = {
@@ -5245,15 +5270,30 @@ def kompletacja_view():
                 "kartony": 0,
                 "miejsca": 0,
                 "tryb_palety": (kw_z.tryb_palety if kw_z else "TYLKO_JEDNORODNA"),
-                "ma_paletyzacje": bool(kw_z and (kw_z.kartony_na_warstwie or 0) * (kw_z.ilosc_warstw or 0) > 0)
+                "ma_paletyzacje": bool(kw_z and (kw_z.kartony_na_warstwie or 0) * (kw_z.ilosc_warstw or 0) > 0),
+                "ma_wysokosc_mix": bool(kw_z and int(kw_z.kartony_na_warstwie or 0) > 0 and float(kw_z.wysokosc_warstwy_cm or 0.0) > 0.0)
             }
         grp_w["wyroby"][w_key]["kartony"] += kartony_z
         if kat_miejsca == "jednorodna" and miejsca_z is not None:
             grp_w["wyroby"][w_key]["miejsca"] += miejsca_z
 
+    # Wylicz palety MIX osobno w obrębie każdego zlecenia klienta (nr_zlecenia)
+    for (klucz_w, nr_z_klucz), lista_z_mix in zamowienia_mix_po_kluczu_zlecenia.items():
+        wynik_mix = _oblicz_palety_mix_dla_zlecenia(lista_z_mix, katalog_w_map)
+        grp_w = podsumowanie_wysylek_map[klucz_w]
+        grp_w["miejsca_mix"] += len(wynik_mix)
+        for idx_mp, mp in enumerate(wynik_mix, 1):
+            grp_w["palety_mix_szczegoly"].append({
+                "nr_zlecenia": nr_z_klucz,
+                "nr_palety": idx_mp,
+                "wysokosc_cm": mp["wysokosc_cm"],
+                "bloki": mp["bloki"]
+            })
+
     podsumowanie_wysylek = []
     for k_w in sorted(podsumowanie_wysylek_map.keys()):
         item_w = podsumowanie_wysylek_map[k_w]
+        item_w["miejsca_razem"] = item_w["miejsca_jednorodne"] + item_w["miejsca_mix"]
         item_w["wyroby_lista"] = sorted(item_w["wyroby"].values(), key=lambda x: x["indeks_w"])
         podsumowanie_wysylek.append(item_w)
 
