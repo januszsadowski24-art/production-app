@@ -3628,6 +3628,7 @@ KONCOWKI_TEMPLATE = """
                             </optgroup>
                             <optgroup label="{{ t.mod_kompletacja_nazwa }}">
                                 <option value="kompletacja_dzien">🛒 Raport Kompletacji (Stoły 1–3 / Klienci / MHD i partie L)</option>
+                                <option value="miejsca_paletowe_przewoznik">🚛 Dzienny raport miejsc paletowych (Operatorzy i Zlecenia / MIX)</option>
                             </optgroup>
                         </select>
                         <button type="submit" style="background: #fd7e14; color: white;">📥 XLSX</button>
@@ -4250,16 +4251,22 @@ KOMPLETACJA_TEMPLATE = """
                 <div style="max-height:560px; overflow-y:auto;">
                     {% for z_row in lista_z %}
                     {% set is_curr = aktywne_z and z_row.id == aktywne_z.id %}
-                    <div onclick="window.location.href='/kompletacja/aktywuj-zlecenie/{{ z_row.id }}?data={{ wybrana_data }}'" class="order-card {{ 'done' if z_row.status == 'ZAKONCZONE' else '' }} stol-lista-{{ snr }}" data-search="{{ (z_row.nr_zlecenia or '') }} {{ z_row.klient }} {{ z_row.indeks_w }} {{ z_row.nazwa_w }} {{ z_row.status }}" style="cursor:pointer; padding:8px 10px; margin-bottom:7px; {{ 'border:2px solid #6d28d9; background:#f5f3ff;' if is_curr else '' }}">
+                    <div class="order-card {{ 'done' if z_row.status == 'ZAKONCZONE' else '' }} stol-lista-{{ snr }}" data-search="{{ (z_row.nr_zlecenia or '') }} {{ z_row.klient }} {{ z_row.indeks_w }} {{ z_row.nazwa_w }} {{ z_row.status }}" style="padding:8px 10px; margin-bottom:7px; {{ 'border:2px solid #6d28d9; background:#f5f3ff;' if is_curr else '' }}">
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
-                            <b>Zlec. {{ z_row.nr_zlecenia or '-' }}</b>
+                            <a href="/kompletacja/aktywuj-zlecenie/{{ z_row.id }}?data={{ wybrana_data }}" style="color:inherit; text-decoration:none;"><b>Zlec. {{ z_row.nr_zlecenia or '-' }}</b></a>
                             <span class="badge b-amber">Prio: {{ z_row.priorytet or 0 }}</span>
                         </div>
                         <div style="font-size:12px; font-weight:bold; margin-top:2px;">{{ z_row.indeks_w }}</div>
                         <div style="font-size:11px; color:#475569;">{{ z_row.nazwa_w }}</div>
-                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; margin-top:4px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; margin-top:6px; gap:6px;">
                             <span>{{ z_row.ilosc_spakowana }}/{{ z_row.ilosc_w }} {{ z_row.jm }}</span>
-                            <span class="badge {{ 'b-green' if z_row.status == 'ZAKONCZONE' else ('b-purple' if is_curr else 'b-slate') }}">{{ 'AKTYWNE' if is_curr else z_row.status }}</span>
+                            {% if is_curr %}
+                                <span class="badge b-purple">AKTYWNE</span>
+                            {% elif z_row.status == 'ZAKONCZONE' %}
+                                <span class="badge b-green">ZAKOŃCZONE</span>
+                            {% else %}
+                                <a href="/kompletacja/aktywuj-zlecenie/{{ z_row.id }}?data={{ wybrana_data }}" class="btn-nav btn-outline-purple" style="padding:2px 8px; font-size:11px;">▶ Przełącz</a>
+                            {% endif %}
                         </div>
                     </div>
                     {% else %}
@@ -4645,6 +4652,7 @@ KOMPLETACJA_TEMPLATE = """
                 </select>
                 <input type="number" name="grupowy_priorytet" placeholder="Nowy priorytet (opcj.)" style="width:170px; margin:0; padding:6px 8px;">
                 <button type="submit" class="btn-nav btn-purple" style="margin:0; padding:6px 14px;">💾 Zastosuj do zaznaczonych</button>
+                <button type="submit" formaction="/kompletacja/usun-zlecenia-grupowo" onclick="return confirm('Usunąć wszystkie zaznaczone zlecenia?')" class="btn-nav btn-red" style="margin:0; padding:6px 14px;">🗑️ Usuń zaznaczone</button>
             </form>
 
             {% if zamowienia_dnia %}
@@ -6194,6 +6202,23 @@ def kompletacja_ustaw_priorytet():
         db.session.commit()
     return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat=f"Zaktualizowano priorytet ({prio}) dla zlecenia {zam.nr_zlecenia or zam.id}."))
 
+@app.route('/kompletacja/usun-zlecenia-grupowo', methods=['POST'])
+def kompletacja_usun_zlecenia_grupowo():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_powrotu = request.form.get('data_powrotu', teraz_pl().strftime('%Y-%m-%d'))
+    ids_raw = [x.strip() for x in (request.form.get('zam_ids') or '').split(',') if x.strip().isdigit()]
+    if not ids_raw:
+        return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, blad="Nie zaznaczono żadnych zleceń do usunięcia."))
+    usunieto = 0
+    for sid in ids_raw:
+        zam = KompletacjaZamowienieModel.query.get(int(sid))
+        if zam:
+            db.session.delete(zam)
+            usunieto += 1
+    db.session.commit()
+    return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat=f"Usunięto {usunieto} zaznaczonych zleceń."))
+
 @app.route('/kompletacja/przypisz-grupowo', methods=['POST'])
 def kompletacja_przypisz_grupowo():
     if 'user' not in session:
@@ -7646,6 +7671,8 @@ def generate():
     typ_raportu = request.args.get('typ_raportu', 'rozchod_osobne_arkusze')
     if typ_raportu == 'kompletacja_dzien':
         return redirect(url_for('kompletacja_raport_excel', data_raportu=wybrana_data))
+    if typ_raportu == 'miejsca_paletowe_przewoznik':
+        return redirect(url_for('kompletacja_raport_palety_excel', data_raportu=wybrana_data))
     wpisy_dla_dnia = [{
         "linia": w.linia, "zmiana": w.zmiana, "kod": w.kod, "nazwa": w.nazwa, "odbiorca": w.odbiorca,
         "ilosc": w.ilosc, "data_przyd": w.data_przyd, "partia_prod": w.partia_prod,
