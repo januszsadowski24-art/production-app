@@ -4217,12 +4217,18 @@ KOMPLETACJA_TEMPLATE = """
         {% set wyswietlane_stoly = ['1', '2'] if aktywny_stol == 'ALL' else [aktywny_stol] %}
         {% for snr in wyswietlane_stoly %}
         {% set lista_z = zlecenia_na_stolach.get(snr, []) %}
+        {% set wybrany_z_id = request.args.get('wybierz_zlec') %}
         {% set aktywne_z = none %}
-        {% for cand in lista_z %}
-            {% if cand.status != 'ZAKONCZONE' and not aktywne_z %}
-                {% set aktywne_z = cand %}
-            {% endif %}
-        {% endfor %}
+        {% if wybrany_z_id %}
+            {% for cand in lista_z %}
+                {% if (cand.id|string) == (wybrany_z_id|string) and (cand.status or '').upper() != 'ZAKONCZONE' %}
+                    {% set aktywne_z = cand %}
+                {% endif %}
+            {% endfor %}
+        {% endif %}
+        {% if not aktywne_z %}
+            {% set aktywne_z = aktywne_zlecenie_na_stole.get(snr) %}
+        {% endif %}
         {% set zakonczone_s = lista_z | selectattr('status', 'equalto', 'ZAKONCZONE') | list | length %}
 
         <div style="display:grid; grid-template-columns: 320px 1fr; gap:16px; align-items:start; margin-bottom:18px;">
@@ -4232,7 +4238,7 @@ KOMPLETACJA_TEMPLATE = """
                 <div style="max-height:560px; overflow-y:auto;">
                     {% for z_row in lista_z %}
                     {% set is_curr = aktywne_z and z_row.id == aktywne_z.id %}
-                    <div class="order-card {{ 'done' if z_row.status == 'ZAKONCZONE' else '' }} stol-lista-{{ snr }}" data-search="{{ (z_row.nr_zlecenia or '') }} {{ z_row.klient }} {{ z_row.indeks_w }} {{ z_row.nazwa_w }} {{ z_row.status }}" style="padding:8px 10px; margin-bottom:7px; {{ 'border:2px solid #6d28d9; background:#f5f3ff;' if is_curr else '' }}">
+                    <div onclick="window.location.href='/kompletacja?tab=stoly&data={{ wybrana_data }}&wybierz_zlec={{ z_row.id }}'" class="order-card {{ 'done' if z_row.status == 'ZAKONCZONE' else '' }} stol-lista-{{ snr }}" data-search="{{ (z_row.nr_zlecenia or '') }} {{ z_row.klient }} {{ z_row.indeks_w }} {{ z_row.nazwa_w }} {{ z_row.status }}" style="cursor:pointer; padding:8px 10px; margin-bottom:7px; {{ 'border:2px solid #6d28d9; background:#f5f3ff;' if is_curr else '' }}">
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
                             <b>Zlec. {{ z_row.nr_zlecenia or '-' }}</b>
                             <span class="badge b-amber">Prio: {{ z_row.priorytet or 0 }}</span>
@@ -5452,12 +5458,17 @@ def kompletacja_view():
             aktywna_karta = 'stoly'
 
         # Sortowanie zleceń na stołach wg priorytetu (wyższy priorytet wyżej) i statusu (niezakończone przed zakończonymi)
+        aktywne_zlecenie_na_stole = {}
         for snr_k in ['1', '2', '3']:
             zlecenia_na_stolach[snr_k].sort(key=lambda item_z: (
                 1 if item_z.status == 'ZAKONCZONE' else 0,
                 -(int(getattr(item_z, 'priorytet', 0) or 0)),
                 item_z.id
             ))
+            aktywne_zlecenie_na_stole[snr_k] = next(
+                (item_z for item_z in zlecenia_na_stolach[snr_k] if (item_z.status or '').upper() != 'ZAKONCZONE'),
+                None
+            )
 
         # Zbuduj karty palet MIX dla Stołu 3 pogrupowane po numerze zlecenia klienta
         palety_mix_stol3 = []
@@ -5516,6 +5527,7 @@ def kompletacja_view():
             luzy_dla_w_map=luzy_dla_w_map,
             edytowany_w=edytowany_w, edytowane_luzy_w=edytowane_luzy_w,
             zamowienia_dnia=zamowienia_dnia, zlecenia_na_stolach=zlecenia_na_stolach,
+            aktywne_zlecenie_na_stole=aktywne_zlecenie_na_stole,
             historia_dnia=historia_dnia,
             suma_zamowiona=suma_zamowiona, suma_spakowana=suma_spakowana,
             procent_kompletacji=procent_kompletacji,
