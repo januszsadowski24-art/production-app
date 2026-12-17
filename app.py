@@ -4028,7 +4028,7 @@ KOMPLETACJA_TEMPLATE = """
     <div class="summary-strip">
         <form method="GET" action="/kompletacja" style="display:flex; align-items:center; gap:10px; margin:0;">
             <input type="hidden" name="tab" value="{{ aktywna_karta }}">
-            <label style="margin:0;">📅 Data zleceń / kompletacji:</label>
+            <label style="margin:0;">📅 Data wysyłki:</label>
             <input type="date" name="data" value="{{ wybrana_data }}" onchange="this.form.submit()" style="width:auto; margin:0; font-weight:bold;">
         </form>
         <div style="font-size:14px;">
@@ -4128,41 +4128,48 @@ KOMPLETACJA_TEMPLATE = """
             </div>
 
             <div class="sec-box" style="margin-bottom:0;">
-                <h3>🧩 Palety MIX wyliczone dla Stołu 3 (zlecenia: {{ palety_mix_stol3|length }})</h3>
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                    <h3 style="margin:0;">🧩 Palety MIX wyliczone dla Stołu 3 ({{ palety_mix_stol3|length }})</h3>
+                    <input type="text" id="filtrPaletyMixKart" onkeyup="filtrujPaletyMixKart()" placeholder="🔍 Filtruj paletę: nr zlecenia, paleta #1/#2, klient, W..." style="max-width:360px; margin:0;">
+                </div>
                 {% if palety_mix_stol3 %}
                     {% for pm in palety_mix_stol3 %}
-                    <div class="order-card" style="background:#fff; border:2px solid #8b5cf6;">
+                    {% set w_codes_p = pm.pozycje_palety | map(attribute='zam.indeks_w') | join(' ') %}
+                    <div class="order-card mix-palette-card" data-search="paleta mix #{{ pm.nr_palety }} zlecenie {{ pm.nr_zlecenia }} {{ pm.klient }} {{ w_codes_p }}" style="background:#fff; border:2px solid #8b5cf6;">
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                             <div>
-                                <div style="font-size:15px; font-weight:bold; color:#4c1d95;">🧩 Zlecenie: {{ pm.nr_zlecenia }} (Palet MIX w zleceniu: {{ pm.liczba_palet_mix }})</div>
+                                <div style="font-size:16px; font-weight:bold; color:#4c1d95;">🧩 PALETA MIX #{{ pm.nr_palety }} z {{ pm.liczba_palet_mix }} — Zlecenie: {{ pm.nr_zlecenia }}</div>
                                 <div style="font-size:12px; color:#475569; margin-top:2px;">
                                     Klient: <b>{{ pm.klient }}</b> ({{ pm.oddzial_klienta or '-' }}) | Wysyłka: <b>{{ pm.data_wysylki }}</b>
                                     {% if pm.firma_transportowa %} | Transport: <b>{{ pm.firma_transportowa }}</b>{% endif %}
                                 </div>
                             </div>
                             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                                <span class="badge b-purple" style="font-size:12px;">Wysokość: {{ pm.wysokosc_cm }} / 185.0 cm</span>
+                                <span class="badge b-purple" style="font-size:12px;">Wysokość palety: {{ pm.wysokosc_cm }} / 185.0 cm</span>
                                 <span class="badge b-amber" style="font-size:12px;">Priorytet: {{ pm.priorytet }}</span>
                             </div>
                         </div>
 
                         <div style="background:#f5f3ff; border:1px solid #ddd6fe; border-radius:6px; padding:8px 10px; margin-top:8px; font-size:12px;">
-                            <b>Układ warstw i nośników na palecie MIX:</b>
+                            <b>Warstwy na Palecie MIX #{{ pm.nr_palety }}:</b>
                             {% for blk in pm.bloki %}
                             <div style="margin-top:2px;">• {{ blk }}</div>
                             {% endfor %}
                         </div>
 
-                        <div style="margin-top:10px; font-size:12.5px; font-weight:bold; color:#1e1b4b;">Wyroby W wchodzące w skład palety MIX ({{ pm.pozycje|length }}):</div>
-                        {% for z_item in pm.pozycje %}
+                        <div style="margin-top:10px; font-size:12.5px; font-weight:bold; color:#1e1b4b;">Wyroby W na Palecie MIX #{{ pm.nr_palety }} ({{ pm.pozycje_palety|length }}):</div>
+                        {% for p_entry in pm.pozycje_palety %}
+                        {% set z_item = p_entry.zam %}
                         {% set kw_i = katalog_w_map.get(z_item.indeks_w) %}
                         {% set luzy_i = luzy_dla_w_map.get(z_item.indeks_w, []) %}
                         {% set poz_i = [z_item.ilosc_w - z_item.ilosc_spakowana, 0]|max %}
+                        {% set dom_qty_pal = [p_entry.ilosc_na_palecie, poz_i]|min if poz_i > 0 else p_entry.ilosc_na_palecie %}
                         <div class="l-item-box" style="{{ 'background:#f0fdf4; border-left-color:#16a34a;' if z_item.status == 'ZAKONCZONE' else '' }}">
                             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
                                 <div>
                                     <b>{{ z_item.indeks_w }}</b> — {{ z_item.nazwa_w }}
-                                    <span class="badge b-slate">Zam.: {{ z_item.ilosc_spakowana }}/{{ z_item.ilosc_w }} {{ z_item.jm }}</span>
+                                    <span class="badge b-purple">Na tej palecie: {{ p_entry.ilosc_na_palecie }} {{ z_item.jm }}</span>
+                                    <span class="badge b-slate">Zlecenie razem: {{ z_item.ilosc_spakowana }}/{{ z_item.ilosc_w }} {{ z_item.jm }}</span>
                                     <span class="badge b-slate">Min. MHD: {{ z_item.data_minimalna or '-' }}</span>
                                     {% if kw_i %}
                                         <span class="badge b-purple">Paleta: {{ kw_i.typ_palety or 'EUR' }}</span>
@@ -4181,8 +4188,12 @@ KOMPLETACJA_TEMPLATE = """
                                 <input type="hidden" name="paleta_mix" value="MIX-{{ pm.nr_palety }}-{{ pm.nr_zlecenia }}">
                                 <div class="row">
                                     <div>
-                                        <label>Ilość pakowana ({{ z_item.jm }}):</label>
-                                        <input type="number" name="ilosc_pakowana" value="{{ poz_i if poz_i > 0 else z_item.ilosc_w }}" min="1" required>
+                                        <label>Ilość zamówiona ({{ z_item.jm }}):</label>
+                                        <input type="text" value="{{ z_item.ilosc_w }} {{ z_item.jm }}" readonly>
+                                    </div>
+                                    <div>
+                                        <label>Ilość spakowana ({{ z_item.jm }}):</label>
+                                        <input type="number" name="ilosc_pakowana" value="{{ dom_qty_pal if dom_qty_pal > 0 else 1 }}" min="1" required>
                                     </div>
                                     {% for lw_i in luzy_i %}
                                     <div>
@@ -4218,7 +4229,7 @@ KOMPLETACJA_TEMPLATE = """
         {% set wyswietlane_stoly = ['1', '2'] if aktywny_stol == 'ALL' else [aktywny_stol] %}
         {% for snr in wyswietlane_stoly %}
         {% set lista_z = zlecenia_na_stolach.get(snr, []) %}
-        {% set wybrany_z_id = request.args.get('wybierz_zlec') %}
+        {% set wybrany_z_id = request.args.get('wybierz_zlec') or session.get('aktywne_zlec_st_' ~ snr, '') %}
         {% set aktywne_z = none %}
         {% if wybrany_z_id %}
             {% for cand in lista_z %}
@@ -4296,7 +4307,11 @@ KOMPLETACJA_TEMPLATE = """
 
                             <div class="row">
                                 <div>
-                                    <label>Ilość pakowana teraz ({{ aktywne_z.jm }} W):</label>
+                                    <label>Ilość zamówiona ({{ aktywne_z.jm }} W):</label>
+                                    <input type="text" value="{{ aktywne_z.ilosc_w }} {{ aktywne_z.jm }}" readonly>
+                                </div>
+                                <div>
+                                    <label>Ilość spakowana ({{ aktywne_z.jm }} W):</label>
                                     <input type="number" name="ilosc_pakowana" value="{{ pozostalo_z if pozostalo_z > 0 else aktywne_z.ilosc_w }}" min="1" required>
                                 </div>
                                 <div>
@@ -4445,6 +4460,13 @@ KOMPLETACJA_TEMPLATE = """
         </div>
 
         <script>
+            function filtrujPaletyMixKart() {
+                const q = (document.getElementById('filtrPaletyMixKart')?.value || '').toLowerCase().trim();
+                document.querySelectorAll('.mix-palette-card').forEach(el => {
+                    const txt = (el.getAttribute('data-search') || '').toLowerCase();
+                    el.style.display = txt.includes(q) ? '' : 'none';
+                });
+            }
             function filtrujListeStolu3() {
                 const q = (document.getElementById('filtrStol3Lista')?.value || '').toLowerCase().trim();
                 document.querySelectorAll('.stol3-item-card').forEach(el => {
@@ -4596,7 +4618,7 @@ KOMPLETACJA_TEMPLATE = """
         </div>
 
         <div class="sec-box">
-            <h3>📋 Lista zleceń na dzień {{ wybrana_data }} ({{ zamowienia_dnia|length }})</h3>
+            <h3>📋 Lista zleceń — data wysyłki {{ wybrana_data }} ({{ zamowienia_dnia|length }})</h3>
 
             <form method="POST" action="/kompletacja/przypisz-grupowo" onsubmit="return przygotujPrzypisanieGrupowe(this)" style="background:#f5f3ff; border:1px solid #c4b5fd; border-radius:8px; padding:10px 14px; margin-bottom:10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
                 <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
@@ -5194,15 +5216,14 @@ WYSOKOSC_NOSNIKA_CM = {"EUR": 14.4, "CHEP": 14.4, "Inna": 14.4}
 
 def _oblicz_palety_mix_dla_zlecenia(zamowienia_w_zleceniu, katalog_w_map):
     """
-    Oblicza liczbę miejsc paletowych MIX w obrębie jednego zlecenia klienta:
+    Oblicza miejsca paletowe MIX w obrębie jednego zlecenia klienta:
     - Każda pozycja/blok oddzielony własnym nośnikiem (EUR/CHEP = 14.4 cm):
       wysokość bloku = liczba_warstw * wysokosc_warstwy_cm + wysokosc_nosnika_cm
     - Indeksy o ilości < 50% nominalnej warstwy (i tej samej wysokości warstwy) mogą być łączone na 1 wspólnej warstwie.
     - Max wysokość miejsca paletowego: 185.0 cm.
-    Zwraca listę miejsc paletowych (słowników) z opisem bloków i łączną wysokością.
+    Zwraca listę miejsc paletowych (słowników) z opisem bloków, łączną wysokością oraz kartonami przypadającymi na daną paletę.
     """
-    # Podziel na pozycje z pełną konfiguracją (kartony_na_warstwie > 0 i wysokosc_warstwy_cm > 0)
-    male_do_laczenia = []  # < 50% warstwy
+    male_do_laczenia = []
     bloki = []
 
     for z in zamowienia_w_zleceniu:
@@ -5237,11 +5258,9 @@ def _oblicz_palety_mix_dla_zlecenia(zamowienia_w_zleceniu, katalog_w_map):
             bloki.append({
                 "opis": f"{z.indeks_w} ({kartony} kt / {warstwy} war.)",
                 "wysokosc_cm": h_bloku,
-                "h_pal": h_pal,
-                "typ_pal": typ_pal
+                "pozycje_kt": {z.indeks_w: kartony}
             })
 
-    # Łączenie małych pozycji (< 50% warstwy) o zbliżonej/takiej samej wysokości warstwy na wspólnej warstwie
     if male_do_laczenia:
         grupy_malych = {}
         for m in male_do_laczenia:
@@ -5253,11 +5272,13 @@ def _oblicz_palety_mix_dla_zlecenia(zamowienia_w_zleceniu, katalog_w_map):
             for m in lista_m:
                 if biezaca_warstwa and (biezace_kt + m["kartony"] > k_war):
                     opis_w = " + ".join([f"{x['indeks_w']} ({x['kartony']} kt)" for x in biezaca_warstwa])
+                    kt_map = {}
+                    for x in biezaca_warstwa:
+                        kt_map[x["indeks_w"]] = kt_map.get(x["indeks_w"], 0) + x["kartony"]
                     bloki.append({
                         "opis": f"Wspólna warstwa: {opis_w}",
                         "wysokosc_cm": round(h_war + h_pal, 1),
-                        "h_pal": h_pal,
-                        "typ_pal": typ_pal
+                        "pozycje_kt": kt_map
                     })
                     biezaca_warstwa = [m]
                     biezace_kt = m["kartony"]
@@ -5266,32 +5287,38 @@ def _oblicz_palety_mix_dla_zlecenia(zamowienia_w_zleceniu, katalog_w_map):
                     biezace_kt += m["kartony"]
             if biezaca_warstwa:
                 opis_w = " + ".join([f"{x['indeks_w']} ({x['kartony']} kt)" for x in biezaca_warstwa])
+                kt_map = {}
+                for x in biezaca_warstwa:
+                    kt_map[x["indeks_w"]] = kt_map.get(x["indeks_w"], 0) + x["kartony"]
                 if len(biezaca_warstwa) > 1:
                     bloki.append({
                         "opis": f"Wspólna warstwa: {opis_w}",
                         "wysokosc_cm": round(h_war + h_pal, 1),
-                        "h_pal": h_pal,
-                        "typ_pal": typ_pal
+                        "pozycje_kt": kt_map
                     })
                 else:
+                    m0 = biezaca_warstwa[0]
                     bloki.append({
-                        "opis": f"{biezaca_warstwa[0]['indeks_w']} ({biezaca_warstwa[0]['kartony']} kt / 1 war.)",
+                        "opis": f"{m0['indeks_w']} ({m0['kartony']} kt / 1 war.)",
                         "wysokosc_cm": round(h_war + h_pal, 1),
-                        "h_pal": h_pal,
-                        "typ_pal": typ_pal
+                        "pozycje_kt": kt_map
                     })
 
-    # Pakowanie bloków malejąco po wysokości (First-Fit Decreasing) do miejsc paletowych <= 185 cm
     bloki.sort(key=lambda b: b["wysokosc_cm"], reverse=True)
     miejsca_mix = []
     for b in bloki:
-        # Jeśli pojedynczy blok przekracza MAX_WYSOKOSC_PALETY_CM, podziel na dwa równe
         if b["wysokosc_cm"] > MAX_WYSOKOSC_PALETY_CM:
             h_part = round(b["wysokosc_cm"] / 2.0, 1)
             for idx_p in [1, 2]:
+                part_kt = {}
+                for k_w, v_kt in (b.get("pozycje_kt") or {}).items():
+                    pol_kt = math.ceil(v_kt / 2) if idx_p == 1 else max(0, v_kt - math.ceil(v_kt / 2))
+                    if pol_kt > 0:
+                        part_kt[k_w] = pol_kt
                 miejsca_mix.append({
                     "wysokosc_cm": h_part,
-                    "bloki": [f"{b['opis']} [cz. {idx_p}/2]"]
+                    "bloki": [f"{b['opis']} [cz. {idx_p}/2]"],
+                    "pozycje_kt": part_kt
                 })
             continue
         umieszczono = False
@@ -5299,12 +5326,15 @@ def _oblicz_palety_mix_dla_zlecenia(zamowienia_w_zleceniu, katalog_w_map):
             if round(mp["wysokosc_cm"] + b["wysokosc_cm"], 1) <= MAX_WYSOKOSC_PALETY_CM:
                 mp["wysokosc_cm"] = round(mp["wysokosc_cm"] + b["wysokosc_cm"], 1)
                 mp["bloki"].append(b["opis"])
+                for k_w, v_kt in (b.get("pozycje_kt") or {}).items():
+                    mp["pozycje_kt"][k_w] = mp["pozycje_kt"].get(k_w, 0) + v_kt
                 umieszczono = True
                 break
         if not umieszczono:
             miejsca_mix.append({
                 "wysokosc_cm": b["wysokosc_cm"],
-                "bloki": [b["opis"]]
+                "bloki": [b["opis"]],
+                "pozycje_kt": dict(b.get("pozycje_kt") or {})
             })
     return miejsca_mix
 
@@ -5323,6 +5353,11 @@ def kompletacja_view():
 
         wybrana_data = request.args.get('data', teraz_pl().strftime('%Y-%m-%d'))
         aktywna_karta = request.args.get('tab', 'stoly')
+        wybierz_z_q = (request.args.get('wybierz_zlec') or '').strip()
+        if wybierz_z_q.isdigit():
+            z_sel = KompletacjaZamowienieModel.query.get(int(wybierz_z_q))
+            if z_sel and z_sel.stol_nr in ['1', '2', '3']:
+                session[f'aktywne_zlec_st_{z_sel.stol_nr}'] = str(z_sel.id)
         if aktywna_karta not in ['stoly', 'zlecenia', 'katalog']:
             aktywna_karta = 'stoly'
         edit_w_id = (request.args.get('edit_w') or '').strip()
@@ -5480,30 +5515,51 @@ def kompletacja_view():
                 nr_k3 = (z3.nr_zlecenia or f"ID-{z3.id}").strip()
                 zam_mix_s3_by_nr.setdefault(nr_k3, []).append(z3)
 
+        zam_by_w_in_nr = {}
         for nr_k3, grp_z3 in zam_mix_s3_by_nr.items():
             calc_mix_list = _oblicz_palety_mix_dla_zlecenia(grp_z3, katalog_w_map)
-            prio_max3 = max(int((getattr(x, 'priorytet', 0) or 0)) for x in grp_z3)
+            prio_max3 = max(int((x.priorytet or 0)) for x in grp_z3)
             pierwsze3 = grp_z3[0]
-            wszystkie_bloki_zlec = []
-            max_wys_zlec = 0.0
-            for mp3 in calc_mix_list:
-                max_wys_zlec = max(max_wys_zlec, float(mp3.get("wysokosc_cm") or 0.0))
-                for b_txt in (mp3.get("bloki") or []):
-                    wszystkie_bloki_zlec.append(f"Paleta #{calc_mix_list.index(mp3)+1} ({mp3.get('wysokosc_cm')} cm): {b_txt}")
-            palety_mix_stol3.append({
-                "klucz": nr_k3,
-                "nr_zlecenia": nr_k3,
-                "nr_palety": 1,
-                "liczba_palet_mix": len(calc_mix_list),
-                "wysokosc_cm": max_wys_zlec,
-                "bloki": wszystkie_bloki_zlec,
-                "klient": pierwsze3.klient,
-                "oddzial_klienta": pierwsze3.oddzial_klienta,
-                "data_wysylki": pierwsze3.data_zlecenia,
-                "firma_transportowa": getattr(pierwsze3, 'firma_transportowa', ''),
-                "priorytet": prio_max3,
-                "pozycje": grp_z3
-            })
+            w_map_local = {}
+            for z_x in grp_z3:
+                w_map_local.setdefault(z_x.indeks_w, []).append(z_x)
+
+            for idx_p3, mp3 in enumerate(calc_mix_list, 1):
+                kt_na_palecie = mp3.get("pozycje_kt") or {}
+                pozycje_na_tej_palecie = []
+                for w_code_p, kt_p in kt_na_palecie.items():
+                    for z_cand in w_map_local.get(w_code_p, []):
+                        kw_c = katalog_w_map.get(w_code_p)
+                        szt_w_k = max(1, int(kw_c.ilosc_luzu_w_kartonie or 1)) if kw_c else 1
+                        jm_l = (z_cand.jm or "").strip().lower()
+                        qty_on_pal = int(kt_p) if jm_l in ["kt", "kart", "karton", "kartony"] else int(kt_p) * szt_w_k
+                        pozycje_na_tej_palecie.append({
+                            "zam": z_cand,
+                            "ilosc_na_palecie": qty_on_pal,
+                            "kartony_na_palecie": int(kt_p)
+                        })
+                if not pozycje_na_tej_palecie:
+                    for z_cand in grp_z3:
+                        pozycje_na_tej_palecie.append({
+                            "zam": z_cand,
+                            "ilosc_na_palecie": z_cand.ilosc_w,
+                            "kartony_na_palecie": z_cand.ilosc_w
+                        })
+
+                palety_mix_stol3.append({
+                    "klucz": f"{nr_k3}_P{idx_p3}",
+                    "nr_zlecenia": nr_k3,
+                    "nr_palety": idx_p3,
+                    "liczba_palet_mix": len(calc_mix_list),
+                    "wysokosc_cm": mp3.get("wysokosc_cm", 0.0),
+                    "bloki": mp3.get("bloki") or [],
+                    "klient": pierwsze3.klient,
+                    "oddzial_klienta": pierwsze3.oddzial_klienta,
+                    "data_wysylki": pierwsze3.data_zlecenia,
+                    "firma_transportowa": pierwsze3.firma_transportowa or "",
+                    "priorytet": prio_max3,
+                    "pozycje_palety": pozycje_na_tej_palecie
+                })
 
         # Podgląd na żywo co dzieje się aktualnie na Stołach 1, 2 i 3
         podglad_stolow_live = []
