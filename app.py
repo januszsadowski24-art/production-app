@@ -4786,7 +4786,179 @@ KOMPLETACJA_TEMPLATE = """
             }
         </script>
 
-    {% elif aktywna_karta == 'katalog' %}{% endif %}
+    {% elif aktywna_karta == 'katalog' %}
+        <div class="sec-box">
+            <h3>➕ Dodaj lub zaktualizuj wyrób gotowy (W)</h3>
+            <form method="POST" action="/kompletacja/zapisz-w" class="row">
+                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                <div><label>Indeks W:</label><input type="text" name="indeks_w" placeholder="np. WWRA-0400-0018" required></div>
+                <div style="flex:2;"><label>Nazwa wyrobu W:</label><input type="text" name="nazwa_w" placeholder="Nazwa wyrobu gotowego" required></div>
+                <div><label>j.m.:</label><input type="text" name="jm" value="szt."></div>
+                <div><label>Domyślny indeks luzu (L):</label><input type="text" name="indeks_luzu" list="dl_luzy_katalog" placeholder="np. LWRA-0400-0032"></div>
+                <div style="flex:0 0 auto;"><button type="submit" class="btn-nav btn-purple" style="padding:9px 16px;">💾 Zapisz W</button></div>
+            </form>
+        </div>
+
+        <datalist id="dl_luzy_katalog">
+            {% for lz in magazyn_luzy %}
+            <option value="{{ lz.indeks_luzu }}">{{ lz.indeks_luzu }} — {{ lz.nazwa_luzu }}</option>
+            {% endfor %}
+        </datalist>
+
+        {% if edytowany_w %}
+        <div class="editor-panel">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <h3 style="margin:0; color:#4c1d95;">✏️ Edycja wyrobu W: {{ edytowany_w.indeks_w }}</h3>
+                <a href="/kompletacja?tab=katalog&data={{ wybrana_data }}" class="btn-nav" style="background:#e2e8f0; color:#334155;">✖ Zamknij edycję</a>
+            </div>
+            <form method="POST" action="/kompletacja/zapisz-edycje-w">
+                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                <input type="hidden" name="indeks_w" value="{{ edytowany_w.indeks_w }}">
+
+                <div class="editor-grid">
+                    <div class="sub-card">
+                        <h4>📦 Paletyzacja i opakowania zbiorcze</h4>
+                        <div class="row">
+                            <div><label>Nazwa W:</label><input type="text" name="nazwa_w" value="{{ edytowany_w.nazwa_w }}" required></div>
+                            <div><label>j.m.:</label><input type="text" name="jm" value="{{ edytowany_w.jm or 'szt.' }}"></div>
+                        </div>
+                        <div class="row">
+                            <div><label>Kartony na warstwie:</label><input type="number" id="inp_kartony_na_warstwie" name="kartony_na_warstwie" min="0" value="{{ edytowany_w.kartony_na_warstwie or 0 }}" oninput="przeliczPalete()"></div>
+                            <div><label>Liczba warstw:</label><input type="number" id="inp_ilosc_warstw" name="ilosc_warstw" min="0" value="{{ edytowany_w.ilosc_warstw or 0 }}" oninput="przeliczPalete()"></div>
+                            <div><label>Sztuk luzu w kartonie:</label><input type="number" id="inp_ilosc_luzu_w_kartonie" name="ilosc_luzu_w_kartonie" min="1" value="{{ edytowany_w.ilosc_luzu_w_kartonie or 1 }}" oninput="przeliczPalete()"></div>
+                        </div>
+                        <div class="row">
+                            <div><label>Wysokość warstwy (cm):</label><input type="text" name="wysokosc_warstwy_cm" value="{{ edytowany_w.wysokosc_warstwy_cm or 0 }}"></div>
+                            <div><label>Maks. na palecie (wylicz.):</label><input type="text" id="out_maks_paleta" readonly></div>
+                        </div>
+                        <div class="row">
+                            <div>
+                                <label>Karton zbiorczy (OKAR):</label>
+                                <input type="text" name="karton_okar" list="dl_kartony_okar" value="{{ edytowany_w.karton_okar or '' }}" placeholder="np. OKAR-0000-0279">
+                                <datalist id="dl_kartony_okar">{% for k_o in sugerowane_kartony %}<option value="{{ k_o }}">{% endfor %}</datalist>
+                            </div>
+                            <div>
+                                <label>Wieczko (OKAW):</label>
+                                <input type="text" name="wieczko_okaw" list="dl_wieczka_okaw" value="{{ edytowany_w.wieczko_okaw or '' }}" placeholder="np. brak lub OKAW-...">
+                                <datalist id="dl_wieczka_okaw">{% for w_o in sugerowane_wieczka %}<option value="{{ w_o }}">{% endfor %}</datalist>
+                            </div>
+                        </div>
+                        <label>Typ palety:</label>
+                        {% set cur_pal = edytowany_w.typ_palety or 'EUR' %}
+                        <div class="pal-pills">
+                            {% for tp_val in ['EUR', 'CHEP', 'Inna'] %}
+                            <label class="pal-pill {{ 'active' if cur_pal == tp_val else '' }}" onclick="wybierzTypPalety('{{ tp_val }}')">
+                                <input type="radio" name="typ_palety" value="{{ tp_val }}" {{ 'checked' if cur_pal == tp_val else '' }}>{{ tp_val }}
+                            </label>
+                            {% endfor %}
+                        </div>
+                        <div class="row">
+                            <div>
+                                <label>Tryb palety:</label>
+                                <select name="tryb_palety">
+                                    <option value="TYLKO_JEDNORODNA" {{ 'selected' if (edytowany_w.tryb_palety or 'TYLKO_JEDNORODNA') == 'TYLKO_JEDNORODNA' else '' }}>Tylko jednorodna</option>
+                                    <option value="MOZNA_LACZYC" {{ 'selected' if edytowany_w.tryb_palety == 'MOZNA_LACZYC' else '' }}>Można łączyć (MIX — Stół 3)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label>Rodzaj kompletacji:</label>
+                                <select name="rodzaj_kompletacji">
+                                    <option value="JEDNORODNE" {{ 'selected' if (edytowany_w.rodzaj_kompletacji or 'JEDNORODNE') == 'JEDNORODNE' else '' }}>JEDNORODNE</option>
+                                    <option value="MIX_LUZOW" {{ 'selected' if edytowany_w.rodzaj_kompletacji == 'MIX_LUZOW' else '' }}>MIX_LUZOW</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="sub-card">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                            <h4 style="margin:0; border:none; padding:0;">🔗 Składniki luzu (L) dla {{ edytowany_w.indeks_w }}</h4>
+                            <button type="button" onclick="dodajWierszLuzu()" class="btn-nav btn-outline-purple" style="padding:5px 10px; font-size:12px;">+ Dodaj luz (L)</button>
+                        </div>
+                        <table>
+                            <thead>
+                                <tr><th>Indeks L</th><th>Nazwa L</th><th>Ilość / 1 W</th><th>j.m.</th><th>Akcja</th></tr>
+                            </thead>
+                            <tbody id="luzyWBody">
+                                {% for lw in edytowane_luzy_w %}
+                                <tr>
+                                    <td><input type="text" name="l_indeks[]" list="dl_luzy_katalog" value="{{ lw.indeks_luzu }}" required style="margin-top:0;"></td>
+                                    <td><input type="text" name="l_nazwa[]" value="{{ lw.nazwa_luzu or '' }}" style="margin-top:0;"></td>
+                                    <td><input type="number" name="l_ilosc_na_w[]" value="{{ lw.ilosc_na_w or 1 }}" min="1" required style="width:80px; margin-top:0;"></td>
+                                    <td><input type="text" name="l_jm[]" value="{{ lw.jm or 'szt.' }}" style="width:60px; margin-top:0;"></td>
+                                    <td><button type="button" onclick="this.closest('tr').remove()" style="background:#fee2e2; color:#b91c1c; border:none; padding:5px 9px; border-radius:5px; font-weight:bold; cursor:pointer;">🗑️ Usuń</button></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; margin-top:14px;">
+                    <button type="submit" class="btn-nav btn-green" style="padding:11px 22px; font-size:14px;">💾 Zapisz paletyzację i skład L</button>
+                </div>
+            </form>
+        </div>
+        {% endif %}
+
+        <div class="sec-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                <h3 style="margin:0;">📚 Katalog wyrobów W ({{ katalog_w|length }})</h3>
+                <input type="text" id="filtrKatalogW" onkeyup="filtrujKatalogW()" placeholder="🔍 Filtruj: indeks W, nazwa, L, karton, typ palety..." style="max-width:360px; margin:0;">
+            </div>
+            <div style="overflow-x:auto;">
+            <table id="tabelaKatalogW">
+                <thead>
+                    <tr>
+                        <th>Indeks W</th>
+                        <th>Nazwa wyrobu W</th>
+                        <th>Składniki L</th>
+                        <th>Paletyzacja (kt/war. × war.)</th>
+                        <th>Wys. war.</th>
+                        <th>OKAR / OKAW</th>
+                        <th>Paleta / Tryb</th>
+                        <th>Akcja</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for kw in katalog_w %}
+                    {% set luzy_p = luzy_dla_w_map.get(kw.indeks_w, []) %}
+                    {% set l_str = luzy_p | map(attribute='indeks_luzu') | join(', ') %}
+                    <tr class="kat-w-row {{ 'selected-row' if edytowany_w and edytowany_w.indeks_w == kw.indeks_w else '' }}"
+                        data-search="{{ kw.indeks_w }} {{ kw.nazwa_w }} {{ l_str }} {{ kw.karton_okar or '' }} {{ kw.wieczko_okaw or '' }} {{ kw.typ_palety or '' }} {{ kw.tryb_palety or '' }}">
+                        <td><b>{{ kw.indeks_w }}</b></td>
+                        <td>{{ kw.nazwa_w }}</td>
+                        <td style="font-size:12px;">
+                            {% for lp in luzy_p %}
+                                <div>• <b>{{ lp.indeks_luzu }}</b> (×{{ lp.ilosc_na_w }} {{ lp.jm }})</div>
+                            {% else %}
+                                <span style="color:#94a3b8;">-</span>
+                            {% endfor %}
+                        </td>
+                        <td><b>{{ kw.kartony_na_warstwie or 0 }}</b> kt/war. × <b>{{ kw.ilosc_warstw or 0 }}</b> war.</td>
+                        <td>{{ kw.wysokosc_warstwy_cm or 0 }} cm</td>
+                        <td style="font-size:12px;">OKAR: <b>{{ kw.karton_okar or '-' }}</b><br>OKAW: <b>{{ kw.wieczko_okaw or '-' }}</b></td>
+                        <td style="font-size:12px;"><span class="badge b-purple">{{ kw.typ_palety or 'EUR' }}</span><br><span style="color:#475569;">{{ kw.tryb_palety or 'TYLKO_JEDNORODNA' }}</span></td>
+                        <td>
+                            <a href="/kompletacja?tab=katalog&data={{ wybrana_data }}&edit_w={{ kw.indeks_w }}" class="btn-nav btn-outline-purple" style="padding:5px 10px; font-size:12px;">✏️ Edytuj</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+        </div>
+
+        <script>
+            function filtrujKatalogW() {
+                const q = (document.getElementById('filtrKatalogW')?.value || '').toLowerCase().trim();
+                document.querySelectorAll('#tabelaKatalogW tbody tr.kat-w-row').forEach(row => {
+                    const txt = (row.getAttribute('data-search') || '').toLowerCase();
+                    row.style.display = txt.includes(q) ? '' : 'none';
+                });
+            }
+        </script>
+    {% endif %}
 </div>
 </body>
 </html>
