@@ -220,6 +220,7 @@ class KompletacjaZamowienieModel(db.Model):
     jm = db.Column(db.String(20), nullable=False, default="szt.")
     data_minimalna = db.Column(db.String(20), nullable=False, default="")
     stol_nr = db.Column(db.String(10), nullable=False, default="")
+    priorytet = db.Column(db.Integer, nullable=False, default=0)
     ilosc_spakowana = db.Column(db.Integer, nullable=False, default=0)
     status = db.Column(db.String(30), nullable=False, default="NOWE")
     created_by = db.Column(db.String(80), nullable=True)
@@ -625,6 +626,7 @@ with app.app_context():
                 "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS tryb_palety VARCHAR(30) DEFAULT 'TYLKO_JEDNORODNA'",
                 "ALTER TABLE kompletacja_katalog_w ADD COLUMN IF NOT EXISTS wysokosc_warstwy_cm DOUBLE PRECISION DEFAULT 0",
                 "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'",
+                "ALTER TABLE kompletacja_zamowienia ADD COLUMN IF NOT EXISTS priorytet INTEGER DEFAULT 0",
                 "ALTER TABLE kompletacja_historia ADD COLUMN IF NOT EXISTS rodzaj_kompletacji VARCHAR(30) DEFAULT 'JEDNORODNE'"
             ]:
                 conn.execute(text(col_sql))
@@ -4000,6 +4002,897 @@ KOMPLETACJA_TEMPLATE = """
             {% endif %}
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            {% if not kiosk_zablokowany %}
+            <div class="lang-box">
+                <a href="/set-lang/pl" class="lang-btn {{ 'active' if lang == 'pl' else '' }}">PL</a>
+                <a href="/set-lang/en" class="lang-btn {{ 'active' if lang == 'en' else '' }}">EN</a>
+                <a href="/set-lang/uk" class="lang-btn {{ 'active' if lang == 'uk' else '' }}">UK</a>
+                <a href="/set-lang/es" class="lang-btn {{ 'active' if lang == 'es' else '' }}">ES</a>
+            </div>
+            {% if role == 'admin' or can_access_koncowki %}
+                <a href="/przelacz-modul/koncowki" class="btn-nav btn-green">🔀 {{ t.mod_koncowki_nazwa.split('(')[0] }}</a>
+            {% endif %}
+            {% if role == 'admin' or can_access_produkcja %}
+                <a href="/przelacz-modul/produkcja" class="btn-nav btn-blue">🔀 {{ t.mod_produkcja_nazwa.split('(')[0] }}</a>
+            {% endif %}
+            {% endif %}
+            <a href="/logout" class="btn-nav btn-red">{{ t.wyloguj }}</a>
+        </div>
+    </div>
+
+    {% if komunikat %}<div class="alert alert-ok">✅ {{ komunikat }}</div>{% endif %}
+    {% if blad %}<div class="alert alert-err">⚠️ {{ blad }}</div>{% endif %}
+
+    <div class="summary-strip">
+        <form method="GET" action="/kompletacja" style="display:flex; align-items:center; gap:10px; margin:0;">
+            <input type="hidden" name="tab" value="{{ aktywna_karta }}">
+            <label style="margin:0;">📅 Data zleceń / kompletacji:</label>
+            <input type="date" name="data" value="{{ wybrana_data }}" onchange="this.form.submit()" style="width:auto; margin:0; font-weight:bold;">
+        </form>
+        <div style="font-size:14px;">
+            📊 Postęp kompletacji (<b>{{ wybrana_data }}</b>): <b>{{ suma_spakowana }} / {{ suma_zamowiona }} szt.</b>
+        </div>
+        <div class="prog-track">
+            <div class="prog-fill" style="width: {{ [procent_kompletacji, 100]|min }}%;"></div>
+        </div>
+        <div style="font-weight:bold; color:#4c1d95;">{{ procent_kompletacji }}%</div>
+    </div>
+
+    {% if not kiosk_zablokowany %}
+    <div class="tabs">
+        <a href="/kompletacja?tab=stoly&data={{ wybrana_data }}" class="{{ 'active' if aktywna_karta == 'stoly' else '' }}">🪑 Stoły kompletacyjne (1–3) i Historia ({{ historia_dnia|length }})</a>
+        <a href="/kompletacja?tab=zlecenia&data={{ wybrana_data }}" class="{{ 'active' if aktywna_karta == 'zlecenia' else '' }}">📋 Zlecenia klientów i Przypisywanie ({{ zamowienia_dnia|length }})</a>
+        <a href="/kompletacja?tab=katalog&data={{ wybrana_data }}" class="{{ 'active' if aktywna_karta == 'katalog' else '' }}">📚 Katalog wyrobów W ({{ katalog_w|length }})</a>
+    </div>
+    {% endif %}
+
+    {% if aktywna_karta == 'stoly' %}
+        {% if not kiosk_zablokowany %}
+        <div class="sec-box" style="background:#f5f3ff; border:2px solid #7c3aed;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                    <h3 style="margin:0; color:#4c1d95;">🔒 Przypisywanie urządzenia do stołu (Wariant B — Brygadzista / Lider)</h3>
+                    <p style="font-size:12.5px; color:#475569; margin:4px 0 0 0;">Zaloguj to urządzenie jako konkretny stół (1, 2 lub 3). Po przypięciu operator widzi wyłącznie swój stół, a jedyną opcją wyjścia jest <b>Wyloguj</b>.</p>
+                </div>
+                <form method="POST" action="/kompletacja/przypnij-urzadzenie" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:0;">
+                    <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                    <select name="stol_kiosk_nr" style="width:auto; margin:0; font-weight:bold;">
+                        <option value="1">Przypnij do Stołu 1</option>
+                        <option value="2">Przypnij do Stołu 2</option>
+                        <option value="3">Przypnij do Stołu 3 (MIX)</option>
+                    </select>
+                    <button type="submit" class="btn-nav btn-purple" style="margin:0; padding:8px 14px;">🔒 Zaloguj urządzenie jako stół</button>
+                </form>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if not aktywny_stol %}
+        <div class="station-overlay">
+            <h2 style="margin-top:0; color:#4c1d95;">🪑 Wybierz lub przypnij stanowisko kompletacyjne</h2>
+            <p style="color:#475569; max-width:680px; margin:0 auto;">Wybierz stół do podglądu lub przypnij to urządzenie na stałe do wybranego stołu.</p>
+            <form method="POST" action="/kompletacja/wybierz-stol" class="station-cards">
+                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                <button type="submit" name="stol_nr" value="1" class="st-pick-btn">🪑 Stół 1<div style="font-size:12px; font-weight:normal; margin-top:4px;">1 aktywne zlecenie + lista kolejki z boku</div></button>
+                <button type="submit" name="stol_nr" value="2" class="st-pick-btn">🪑 Stół 2<div style="font-size:12px; font-weight:normal; margin-top:4px;">1 aktywne zlecenie + lista kolejki z boku</div></button>
+                <button type="submit" name="stol_nr" value="3" class="st-pick-btn">🪑 Stół 3 (MIX)<div style="font-size:12px; font-weight:normal; margin-top:4px;">Palety MIX + lista zleceń Stołu 3 z filtrem</div></button>
+                <button type="submit" name="stol_nr" value="ALL" class="st-pick-btn" style="background:#f8fafc; border-color:#64748b; color:#1e293b;">👁️ Podgląd wszystkich (1–3)<div style="font-size:12px; font-weight:normal; margin-top:4px;">Widok brygadzisty / lidera</div></button>
+            </form>
+        </div>
+        {% else %}
+        <div class="station-banner">
+            <div>
+                🪑 Stanowisko: <b>{{ 'Wszystkie stoły (1–3)' if aktywny_stol == 'ALL' else 'Stół ' + aktywny_stol }}</b>
+                {% if kiosk_zablokowany %}<span class="badge b-purple" style="margin-left:6px;">TRYB STANOWISKA (ZABLOKOWANE)</span>{% endif %}
+                | 👤 Operator: <b>{{ pelna_nazwa }}</b>
+            </div>
+            {% if not kiosk_zablokowany %}
+            <form method="POST" action="/kompletacja/wybierz-stol" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:0;">
+                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                <span style="font-size:12px; font-weight:bold; color:#4c1d95;">Przełącz stół:</span>
+                <button type="submit" name="stol_nr" value="1" class="btn-nav {{ 'btn-purple' if aktywny_stol == '1' else 'btn-outline-purple' }}" style="padding:5px 10px;">Stół 1</button>
+                <button type="submit" name="stol_nr" value="2" class="btn-nav {{ 'btn-purple' if aktywny_stol == '2' else 'btn-outline-purple' }}" style="padding:5px 10px;">Stół 2</button>
+                <button type="submit" name="stol_nr" value="3" class="btn-nav {{ 'btn-purple' if aktywny_stol == '3' else 'btn-outline-purple' }}" style="padding:5px 10px;">Stół 3</button>
+                <button type="submit" name="stol_nr" value="ALL" class="btn-nav {{ 'btn-purple' if aktywny_stol == 'ALL' else 'btn-outline-purple' }}" style="padding:5px 10px;">Wszystkie (1–3)</button>
+            </form>
+            {% endif %}
+        </div>
+
+        {% if aktywny_stol == '3' %}
+        <!-- WIDOK STOŁU 3: PALETY MIX + LISTA ZLECEŃ PRZYPISANYCH DO STOŁU 3 Z FILTREM -->
+        <div style="display:grid; grid-template-columns: 340px 1fr; gap:16px; align-items:start;">
+            <div class="sec-box" style="margin-bottom:0;">
+                <h3>📋 Zlecenia na Stole 3 ({{ zlecenia_na_stolach.get('3', [])|length }})</h3>
+                <input type="text" id="filtrStol3Lista" onkeyup="filtrujListeStolu3()" placeholder="🔍 Filtruj: zlecenie, klient, W, nazwa..." style="margin-bottom:8px;">
+                <div style="max-height:560px; overflow-y:auto;">
+                    {% for z3 in zlecenia_na_stolach.get('3', []) %}
+                    {% set kw3 = katalog_w_map.get(z3.indeks_w) %}
+                    <div class="order-card {{ 'done' if z3.status == 'ZAKONCZONE' else '' }} stol3-item-card" data-search="{{ (z3.nr_zlecenia or '') }} {{ z3.klient }} {{ z3.oddzial_klienta }} {{ z3.indeks_w }} {{ z3.nazwa_w }} {{ z3.status }}" style="padding:9px; margin-bottom:8px;">
+                        <div style="display:flex; justify-content:space-between; gap:6px; align-items:center;">
+                            <b>Zlec. {{ z3.nr_zlecenia or '-' }}</b>
+                            <span class="badge {{ 'b-green' if z3.status == 'ZAKONCZONE' else 'b-amber' }}">{{ z3.status }}</span>
+                        </div>
+                        <div style="font-size:12px; font-weight:bold; color:#1e1b4b; margin-top:2px;">{{ z3.indeks_w }} — {{ z3.nazwa_w }}</div>
+                        <div style="font-size:11px; color:#475569; margin-top:2px;">
+                            Klient: <b>{{ z3.klient }}</b> | Ilość: <b>{{ z3.ilosc_spakowana }}/{{ z3.ilosc_w }} {{ z3.jm }}</b>
+                            | Prio: <b>{{ z3.priorytet or 0 }}</b>
+                            {% if kw3 and kw3.typ_palety %} | Paleta: <b>{{ kw3.typ_palety }}</b>{% endif %}
+                        </div>
+                    </div>
+                    {% else %}
+                    <p style="color:#64748b; font-size:12.5px;">Brak zleceń przypisanych do Stołu 3 na dzień {{ wybrana_data }}.</p>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="sec-box" style="margin-bottom:0;">
+                <h3>🧩 Palety MIX wyliczone dla Stołu 3 ({{ palety_mix_stol3|length }})</h3>
+                {% if palety_mix_stol3 %}
+                    {% for pm in palety_mix_stol3 %}
+                    <div class="order-card" style="background:#fff; border:2px solid #8b5cf6;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                            <div>
+                                <div style="font-size:15px; font-weight:bold; color:#4c1d95;">🧩 PALETA MIX #{{ pm.nr_palety }} — Zlecenie: {{ pm.nr_zlecenia }}</div>
+                                <div style="font-size:12px; color:#475569; margin-top:2px;">
+                                    Klient: <b>{{ pm.klient }}</b> ({{ pm.oddzial_klienta or '-' }}) | Wysyłka: <b>{{ pm.data_wysylki }}</b>
+                                    {% if pm.firma_transportowa %} | Transport: <b>{{ pm.firma_transportowa }}</b>{% endif %}
+                                </div>
+                            </div>
+                            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                                <span class="badge b-purple" style="font-size:12px;">Wysokość: {{ pm.wysokosc_cm }} / 185.0 cm</span>
+                                <span class="badge b-amber" style="font-size:12px;">Priorytet: {{ pm.priorytet }}</span>
+                            </div>
+                        </div>
+
+                        <div style="background:#f5f3ff; border:1px solid #ddd6fe; border-radius:6px; padding:8px 10px; margin-top:8px; font-size:12px;">
+                            <b>Układ warstw i nośników na palecie MIX:</b>
+                            {% for blk in pm.bloki %}
+                            <div style="margin-top:2px;">• {{ blk }}</div>
+                            {% endfor %}
+                        </div>
+
+                        <div style="margin-top:10px; font-size:12.5px; font-weight:bold; color:#1e1b4b;">Wyroby W wchodzące w skład palety MIX ({{ pm.pozycje|length }}):</div>
+                        {% for z_item in pm.pozycje %}
+                        {% set kw_i = katalog_w_map.get(z_item.indeks_w) %}
+                        {% set luzy_i = luzy_dla_w_map.get(z_item.indeks_w, []) %}
+                        {% set poz_i = [z_item.ilosc_w - z_item.ilosc_spakowana, 0]|max %}
+                        <div class="l-item-box" style="{{ 'background:#f0fdf4; border-left-color:#16a34a;' if z_item.status == 'ZAKONCZONE' else '' }}">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                                <div>
+                                    <b>{{ z_item.indeks_w }}</b> — {{ z_item.nazwa_w }}
+                                    <span class="badge b-slate">Zam.: {{ z_item.ilosc_spakowana }}/{{ z_item.ilosc_w }} {{ z_item.jm }}</span>
+                                    <span class="badge b-slate">Min. MHD: {{ z_item.data_minimalna or '-' }}</span>
+                                    {% if kw_i %}
+                                        <span class="badge b-purple">Paleta: {{ kw_i.typ_palety or 'EUR' }}</span>
+                                        {% if kw_i.karton_okar %}<span class="badge b-slate">OKAR: {{ kw_i.karton_okar }}</span>{% endif %}
+                                        {% if kw_i.wieczko_okaw %}<span class="badge b-slate">OKAW: {{ kw_i.wieczko_okaw }}</span>{% endif %}
+                                    {% endif %}
+                                </div>
+                                <span class="badge {{ 'b-green' if z_item.status == 'ZAKONCZONE' else 'b-amber' }}">{{ z_item.status }}</span>
+                            </div>
+
+                            {% if z_item.status != 'ZAKONCZONE' %}
+                            <form method="POST" action="/kompletacja/zatwierdz-pakowanie" style="margin-top:8px;">
+                                <input type="hidden" name="zamowienie_id" value="{{ z_item.id }}">
+                                <input type="hidden" name="stol_nr" value="3">
+                                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                                <input type="hidden" name="paleta_mix" value="MIX-{{ pm.nr_palety }}-{{ pm.nr_zlecenia }}">
+                                <div class="row">
+                                    <div>
+                                        <label>Ilość pakowana ({{ z_item.jm }}):</label>
+                                        <input type="number" name="ilosc_pakowana" value="{{ poz_i if poz_i > 0 else z_item.ilosc_w }}" min="1" required>
+                                    </div>
+                                    {% for lw_i in luzy_i %}
+                                    <div>
+                                        <input type="hidden" name="l_indeks[]" value="{{ lw_i.indeks_luzu }}">
+                                        <input type="hidden" name="l_nazwa[]" value="{{ lw_i.nazwa_luzu }}">
+                                        <input type="hidden" name="l_przelicznik[]" value="{{ lw_i.ilosc_na_w }}">
+                                        <label>Data MHD ({{ lw_i.indeks_luzu }}):</label>
+                                        <input type="date" name="l_mhd[]" value="{{ z_item.data_minimalna }}" required>
+                                    </div>
+                                    <div>
+                                        <label>Partia ({{ lw_i.indeks_luzu }}):</label>
+                                        <input type="text" name="l_partia[]" placeholder="Nr partii L..." required>
+                                    </div>
+                                    {% endfor %}
+                                    <div style="flex:0 0 auto;">
+                                        <button type="submit" class="btn-nav btn-green" style="padding:8px 14px;">✅ Zatwierdź W</button>
+                                    </div>
+                                </div>
+                            </form>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <p style="color:#64748b; font-size:13px;">Brak pozycji MIX z uzupełnioną wysokością warstwy na Stole 3 dla daty {{ wybrana_data }}.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        {% else %}
+        <!-- WIDOK STOŁÓW 1 i 2 (LUB ALL): 1 AKTYWNE ZLECENIE + LISTA PRZYPISANYCH ZLECEŃ Z BOKU -->
+        {% set wyswietlane_stoly = ['1', '2'] if aktywny_stol == 'ALL' else [aktywny_stol] %}
+        {% for snr in wyswietlane_stoly %}
+        {% set lista_z = zlecenia_na_stolach.get(snr, []) %}
+        {% set aktywne_z = none %}
+        {% for cand in lista_z %}
+            {% if cand.status != 'ZAKONCZONE' and not aktywne_z %}
+                {% set aktywne_z = cand %}
+            {% endif %}
+        {% endfor %}
+        {% set zakonczone_s = lista_z | selectattr('status', 'equalto', 'ZAKONCZONE') | list | length %}
+
+        <div style="display:grid; grid-template-columns: 320px 1fr; gap:16px; align-items:start; margin-bottom:18px;">
+            <div class="sec-box" style="margin-bottom:0;">
+                <h3>📋 Zlecenia na Stole {{ snr }} ({{ zakonczone_s }}/{{ lista_z|length }})</h3>
+                <input type="text" id="filtrStolLista_{{ snr }}" onkeyup="filtrujListeStolu('{{ snr }}')" placeholder="🔍 Filtruj: zlecenie, klient, W..." style="margin-bottom:8px;">
+                <div style="max-height:560px; overflow-y:auto;">
+                    {% for z_row in lista_z %}
+                    {% set is_curr = aktywne_z and z_row.id == aktywne_z.id %}
+                    <div class="order-card {{ 'done' if z_row.status == 'ZAKONCZONE' else '' }} stol-lista-{{ snr }}" data-search="{{ (z_row.nr_zlecenia or '') }} {{ z_row.klient }} {{ z_row.indeks_w }} {{ z_row.nazwa_w }} {{ z_row.status }}" style="padding:8px 10px; margin-bottom:7px; {{ 'border:2px solid #6d28d9; background:#f5f3ff;' if is_curr else '' }}">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+                            <b>Zlec. {{ z_row.nr_zlecenia or '-' }}</b>
+                            <span class="badge b-amber">Prio: {{ z_row.priorytet or 0 }}</span>
+                        </div>
+                        <div style="font-size:12px; font-weight:bold; margin-top:2px;">{{ z_row.indeks_w }}</div>
+                        <div style="font-size:11px; color:#475569;">{{ z_row.nazwa_w }}</div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; margin-top:4px;">
+                            <span>{{ z_row.ilosc_spakowana }}/{{ z_row.ilosc_w }} {{ z_row.jm }}</span>
+                            <span class="badge {{ 'b-green' if z_row.status == 'ZAKONCZONE' else ('b-purple' if is_curr else 'b-slate') }}">{{ 'AKTYWNE' if is_curr else z_row.status }}</span>
+                        </div>
+                    </div>
+                    {% else %}
+                    <p style="color:#64748b; font-size:12.5px;">Brak zleceń przypisanych do Stołu {{ snr }}.</p>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="sec-box" style="margin-bottom:0;">
+                <h3>🪑 Stół {{ snr }} — Aktywne zlecenie ({{ zakonczone_s }}/{{ lista_z|length }} ukończono)</h3>
+                {% if aktywne_z %}
+                    {% set kw = katalog_w_map.get(aktywne_z.indeks_w) %}
+                    {% set luzy_w = luzy_dla_w_map.get(aktywne_z.indeks_w, []) %}
+                    {% set pozostalo_z = [aktywne_z.ilosc_w - aktywne_z.ilosc_spakowana, 0]|max %}
+                    {% set mp_a = miejsca_po_zam_id.get(aktywne_z.id) %}
+
+                    <div class="order-card" style="background:#fff; border:2px solid #7c3aed; padding:16px;">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
+                            <div>
+                                <div style="font-size:18px; font-weight:bold; color:#1e1b4b;">Zlecenie: {{ aktywne_z.nr_zlecenia or '-' }} — {{ aktywne_z.indeks_w }}</div>
+                                <div style="font-size:14px; font-weight:bold; color:#334155; margin-top:2px;">{{ aktywne_z.nazwa_w }}</div>
+                                <div style="font-size:12px; color:#475569; margin-top:4px;">
+                                    Klient: <b>{{ aktywne_z.klient }}</b> ({{ aktywne_z.oddzial_klienta or '-' }}) | Wysyłka: <b>{{ aktywne_z.data_zlecenia }}</b>
+                                    {% if aktywne_z.firma_transportowa %} | Transport: <b>{{ aktywne_z.firma_transportowa }}</b>{% endif %}
+                                </div>
+                            </div>
+                            <div style="text-align:right;">
+                                <span class="badge b-amber" style="font-size:12.5px;">PRIORYTET: {{ aktywne_z.priorytet or 0 }}</span>
+                                <div style="font-size:14px; font-weight:bold; margin-top:4px;">Spakowano: {{ aktywne_z.ilosc_spakowana }} / {{ aktywne_z.ilosc_w }} {{ aktywne_z.jm }}</div>
+                            </div>
+                        </div>
+
+                        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-top:10px; display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px;">
+                            <div><b>Paleta:</b> <span class="badge b-purple">{{ kw.typ_palety if kw and kw.typ_palety else 'EUR' }}</span></div>
+                            <div><b>Paletyzacja:</b> <b>{{ kw.kartony_na_warstwie if kw else 0 }} kt/war. × {{ kw.ilosc_warstw if kw else 0 }} war.</b>{% if mp_a and mp_a.miejsca is not none %} ({{ mp_a.miejsca }} pal.){% endif %}</div>
+                            <div><b>Karton (OKAR):</b> <b>{{ kw.karton_okar if kw and kw.karton_okar else '-' }}</b></div>
+                            <div><b>Wieczko (OKAW):</b> <b>{{ kw.wieczko_okaw if kw and kw.wieczko_okaw else '-' }}</b></div>
+                            <div><b>Min. MHD klienta:</b> <span class="badge b-slate">{{ aktywne_z.data_minimalna or 'Brak' }}</span></div>
+                        </div>
+
+                        <form method="POST" action="/kompletacja/zatwierdz-pakowanie" style="margin-top:12px; border-top:1px solid #cbd5e1; padding-top:10px;">
+                            <input type="hidden" name="zamowienie_id" value="{{ aktywne_z.id }}">
+                            <input type="hidden" name="stol_nr" value="{{ snr }}">
+                            <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+
+                            <div class="row">
+                                <div>
+                                    <label>Ilość pakowana teraz ({{ aktywne_z.jm }} W):</label>
+                                    <input type="number" name="ilosc_pakowana" value="{{ pozostalo_z if pozostalo_z > 0 else aktywne_z.ilosc_w }}" min="1" required>
+                                </div>
+                                <div>
+                                    <label>Zmiana:</label>
+                                    <select name="zmiana">
+                                        <option value="1" {{ 'selected' if wypr_zmiana != '2' else '' }}>Zmiana 1</option>
+                                        <option value="2" {{ 'selected' if wypr_zmiana == '2' else '' }}>Zmiana 2</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label>Uwagi operatora (opcjonalnie):</label>
+                                    <input type="text" name="uwagi" placeholder="np. Pełna paleta, etykiety OK">
+                                </div>
+                            </div>
+
+                            <div style="font-size:12.5px; font-weight:bold; color:#4c1d95; margin-top:10px;">
+                                🔗 Skład luzu (L) — uzupełnij datę MHD i partię dla każdego L ({{ luzy_w|length }}):
+                            </div>
+
+                            {% for lw in luzy_w %}
+                            {% set dostepne_stany = stany_luzow_by_idx.get(lw.indeks_luzu, []) %}
+                            <div class="l-item-box">
+                                <input type="hidden" name="l_indeks[]" value="{{ lw.indeks_luzu }}">
+                                <input type="hidden" name="l_nazwa[]" value="{{ lw.nazwa_luzu }}">
+                                <input type="hidden" name="l_przelicznik[]" value="{{ lw.ilosc_na_w }}">
+                                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:4px;">
+                                    <div style="font-size:12.5px;">
+                                        <b>{{ lw.indeks_luzu }}</b> — {{ lw.nazwa_luzu or 'Indeks luzu' }}
+                                        <span class="badge b-purple">×{{ lw.ilosc_na_w }} {{ lw.jm }} / 1 W</span>
+                                    </div>
+                                    {% if dostepne_stany %}
+                                    <select onchange="ustawPodpowiedzLuzu(this, 'mhd_{{ aktywne_z.id }}_{{ loop.index }}', 'partia_{{ aktywne_z.id }}_{{ loop.index }}')" style="font-size:11px; padding:4px 6px; margin:0; max-width:260px;">
+                                        <option value="">-- Podpowiedź z mag. luzów ({{ dostepne_stany|length }}) --</option>
+                                        {% for st in dostepne_stany %}
+                                        <option value="{{ st.id }}" data-mhd="{{ st.data_przyjecia }}" data-partia="{{ st.partia }}">Partia: {{ st.partia or '-' }} | Data: {{ st.data_przyjecia }} ({{ st.ilosc }} szt.)</option>
+                                        {% endfor %}
+                                    </select>
+                                    {% endif %}
+                                </div>
+                                <div class="row">
+                                    <div>
+                                        <label>Spakowana data MHD (L):</label>
+                                        <input type="date" id="mhd_{{ aktywne_z.id }}_{{ loop.index }}" name="l_mhd[]" value="{{ aktywne_z.data_minimalna }}" required>
+                                    </div>
+                                    <div>
+                                        <label>Spakowany numer partii (L):</label>
+                                        <input type="text" id="partia_{{ aktywne_z.id }}_{{ loop.index }}" name="l_partia[]" placeholder="Nr partii L..." required>
+                                    </div>
+                                    <div>
+                                        <label>Ilość tego L (opcjonalnie):</label>
+                                        <input type="number" name="l_ilosc_reczna[]" min="1" placeholder="Auto: {{ (pozostalo_z if pozostalo_z > 0 else aktywne_z.ilosc_w) * lw.ilosc_na_w }}">
+                                    </div>
+                                </div>
+                            </div>
+                            {% endfor %}
+
+                            <button type="submit" class="btn-nav btn-green" style="width:100%; justify-content:center; padding:11px; margin-top:12px; font-size:14px;">
+                                ✅ Zatwierdź i przejdź do następnego zlecenia na Stole {{ snr }}
+                            </button>
+                        </form>
+                    </div>
+                {% else %}
+                    <div style="background:#f0fdf4; border:1px solid #86efac; color:#166534; padding:16px; border-radius:8px; font-weight:bold;">
+                        ✅ Wszystkie przypisane zlecenia na Stole {{ snr }} (data: {{ wybrana_data }}) zostały zakończone!
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+        {% endif %}
+
+        {% if not kiosk_zablokowany %}
+        <div class="sec-box">
+            <h3>📡 Podgląd na żywo — co dzieje się aktualnie na Stołach 1–3 ({{ wybrana_data }})</h3>
+            <div class="tables-grid">
+                {% for pl in podglad_stolow_live %}
+                <div class="order-card" style="margin-bottom:0; background:#fff;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <b>🪑 Stół {{ pl.stol_nr }}</b>
+                        <span class="badge b-purple">{{ pl.zakonczone }} / {{ pl.razem_zlecen }} ukończono</span>
+                    </div>
+                    {% if pl.aktywne_zlecenie %}
+                        <div style="font-size:12.5px; margin-top:6px;">
+                            Aktualnie pakowane: <b>{{ pl.aktywne_zlecenie.indeks_w }}</b> (Zlec. <b>{{ pl.aktywne_zlecenie.nr_zlecenia or '-' }}</b>, Prio: <b>{{ pl.aktywne_zlecenie.priorytet or 0 }}</b>)<br>
+                            Postęp pozycji: <b>{{ pl.aktywne_zlecenie.ilosc_spakowana }} / {{ pl.aktywne_zlecenie.ilosc_w }} {{ pl.aktywne_zlecenie.jm }}</b>
+                        </div>
+                    {% else %}
+                        <div style="font-size:12px; color:#16a34a; margin-top:6px;">Brak aktywnego zlecenia w kolejce.</div>
+                    {% endif %}
+                    {% if pl.ostatni_wpis %}
+                        <div style="font-size:11.5px; color:#475569; border-top:1px dashed #cbd5e1; margin-top:6px; padding-top:5px;">
+                            Ostatni wpis: <b>{{ pl.ostatni_wpis.godzina }}</b> — {{ pl.ostatni_wpis.indeks_w }} ({{ pl.ostatni_wpis.ilosc_spakowana }} {{ pl.ostatni_wpis.jm }}), partia <b>{{ pl.ostatni_wpis.numer_partii or '-' }}</b>, MHD <b>{{ pl.ostatni_wpis.data_przydatnosci_spakowana or '-' }}</b> ({{ pl.ostatni_wpis.operator }})
+                        </div>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="sec-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <h3 style="margin:0;">📜 Historia kompletacji ({{ wybrana_data }})</h3>
+                {% if not kiosk_zablokowany %}
+                <a href="/kompletacja/raport/{{ wybrana_data }}" class="btn-nav btn-green">📥 Pobierz Raport Excel Kompletacji ({{ wybrana_data }})</a>
+                {% endif %}
+            </div>
+            {% if historia_dnia %}
+            <div style="overflow-x:auto;">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Godz.</th><th>Stół</th><th>Zlecenie / Klient</th><th>Wyrób W</th><th>Ilość W</th>
+                        <th>Składnik Luzu (L)</th><th>Ilość L</th><th>Spakowane MHD</th><th>Partia L</th>
+                        <th>Opakowania / Paleta</th><th>MIX</th><th>Operator</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for h in historia_dnia %}
+                    <tr>
+                        <td>{{ h.godzina }}</td>
+                        <td><b>Stół {{ h.stol_nr }}</b></td>
+                        <td><b>{{ h.nr_zlecenia or '-' }}</b><br><span style="font-size:11px; color:#64748b;">{{ h.klient }} {{ h.oddzial_klienta }}</span></td>
+                        <td><b>{{ h.indeks_w }}</b><br><span style="font-size:11px;">{{ h.nazwa_w }}</span></td>
+                        <td><b>{{ h.ilosc_spakowana }} {{ h.jm }}</b></td>
+                        <td><b>{{ h.indeks_luzu }}</b><br><span style="font-size:11px;">{{ h.nazwa_luzu }}</span></td>
+                        <td><b>{{ h.ilosc_luzu_spakowana }} szt.</b></td>
+                        <td><b>{{ h.data_przydatnosci_spakowana }}</b></td>
+                        <td><b>{{ h.numer_partii }}</b></td>
+                        <td style="font-size:11px;">
+                            Paleta: <b>{{ h.typ_palety or '-' }}</b>
+                            {% if h.karton_okar %}<br>OKAR: {{ h.karton_okar }}{% endif %}
+                            {% if h.wieczko_okaw %}<br>OKAW: {{ h.wieczko_okaw }}{% endif %}
+                        </td>
+                        <td>{{ h.paleta_mix or '-' }}</td>
+                        <td>{{ h.operator }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            {% else %}
+            <p style="color:#64748b; margin-top:10px;">Brak zapisanych kompletacji dla daty {{ wybrana_data }}.</p>
+            {% endif %}
+        </div>
+
+        <script>
+            function filtrujListeStolu3() {
+                const q = (document.getElementById('filtrStol3Lista')?.value || '').toLowerCase().trim();
+                document.querySelectorAll('.stol3-item-card').forEach(el => {
+                    const txt = (el.getAttribute('data-search') || '').toLowerCase();
+                    el.style.display = txt.includes(q) ? '' : 'none';
+                });
+            }
+            function filtrujListeStolu(snr) {
+                const q = (document.getElementById('filtrStolLista_' + snr)?.value || '').toLowerCase().trim();
+                document.querySelectorAll('.stol-lista-' + snr).forEach(el => {
+                    const txt = (el.getAttribute('data-search') || '').toLowerCase();
+                    el.style.display = txt.includes(q) ? '' : 'none';
+                });
+            }
+        </script>
+
+{% elif aktywna_karta == 'zlecenia' %}
+        <div class="sec-box">
+            <h3>📋 Wklej listę zleceń z Excela (10 kolumn: ID zamówienia → Data minimalna)</h3>
+            <p style="font-size:12.5px; color:#475569; margin-top:-4px; margin-bottom:10px;">
+                Skopiuj wiersze z Excela (z nagłówkiem lub bez) w kolejności 10 kolumn rozdzielonych tabulatorem:<br>
+                <code>ID zamówienia [Tab] data wysyłki [Tab] nazwa klienta [Tab] nazwa oddziału [Tab] nazwa firmy transportowej [Tab] ID wyrobu [Tab] opis wyrobu [Tab] ilość wyrobu [Tab] jednostka [Tab] data minimalna</code>
+            </p>
+            <form method="POST" action="/kompletacja/wklej-zlecenia">
+                <input type="hidden" name="data_zlecenia" value="{{ wybrana_data }}">
+                <div class="row" style="margin-bottom:10px;">
+                    <div style="max-width:260px;">
+                        <label>Przypisz wklejone zlecenia do stołu:</label>
+                        <select name="domyslny_stol_nr">
+                            <option value="">-- Auto (MIX → Stół 3, reszta bez stołu) --</option>
+                            <option value="1">Stół 1</option>
+                            <option value="2">Stół 2</option>
+                            <option value="3">Stół 3</option>
+                        </select>
+                    </div>
+                </div>
+                <textarea name="surowe_zlecenia" rows="8" placeholder="336556&#9;2026-12-11&#9;Lidl Węgry&#9;Lidl Magyarország&#9;JAS&#9;WWRA-0200-0024&#9;&quot;Select &amp; Go&quot; Wraps SK6 (6) 190g-PK HU&#9;200&#9;kt&#9;2026-12-27" style="font-family: monospace; font-size: 12.5px;"></textarea>
+                <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+                    <button type="submit" class="btn-nav btn-purple" style="padding:10px 20px; font-size:14px;">📥 Zapisz wklejoną listę zleceń</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="sec-box">
+            <h3>➕ Dodaj zlecenie klienta do kompletacji (pojedynczo, każde osobno)</h3>
+            <p style="font-size:12.5px; color:#475569; margin-top:-4px; margin-bottom:10px;">Wypełnij dane i kliknij <b>Dodaj zlecenie</b>, aby dodać pojedyncze zlecenie na listę dnia <b>{{ wybrana_data }}</b>.</p>
+            <form id="formDodajZlecenie" method="POST" action="/kompletacja/dodaj-zlecenie" class="row">
+                <input type="hidden" name="data_zlecenia" value="{{ wybrana_data }}">
+                <div><label>Nr zlecenia / zamówienia:</label><input type="text" id="zlec_nr" name="nr_zlecenia" value="{{ sticky_nr_zlecenia or '' }}" placeholder="np. ZAM-2026-104"></div>
+                <div><label>Klient:</label><input type="text" id="zlec_klient" name="klient" value="{{ sticky_klient or '' }}" placeholder="np. Lidl DE / Aldi" required></div>
+                <div><label>Oddział / magazyn klienta:</label><input type="text" id="zlec_oddzial" name="oddzial_klienta" value="{{ sticky_oddzial or '' }}" placeholder="np. Magazyn Centralny"></div>
+                <div style="flex: 1.5;">
+                    <label>Wyrób gotowy (W):</label>
+                    <select id="zlec_indeks_w" name="indeks_w" required>
+                        <option value="">-- Wybierz wyrób W z katalogu --</option>
+                        {% for kw in katalog_w %}
+                        <option value="{{ kw.indeks_w }}">{{ kw.indeks_w }} — {{ kw.nazwa_w }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div><label>Ilość W (szt.):</label><input type="number" id="zlec_ilosc_w" name="ilosc_w" min="1" placeholder="np. 720" required></div>
+                <div><label>Priorytet:</label><input type="number" id="zlec_prio" name="priorytet" value="0" placeholder="np. 0, 1, 2..."></div>
+                <div><label>Min. data MHD klienta:</label><input type="date" id="zlec_mhd" name="data_minimalna" value="{{ sticky_mhd or '' }}"></div>
+                <div>
+                    <label>Przypisz od razu do stołu:</label>
+                    <select id="zlec_stol" name="stol_nr">
+                        <option value="" {{ 'selected' if not sticky_stol else '' }}>-- Auto (MIX → Stół 3) --</option>
+                        <option value="1" {{ 'selected' if sticky_stol == '1' else '' }}>Stół 1</option>
+                        <option value="2" {{ 'selected' if sticky_stol == '2' else '' }}>Stół 2</option>
+                        <option value="3" {{ 'selected' if sticky_stol == '3' else '' }}>Stół 3</option>
+                    </select>
+                </div>
+                <div style="width:100%; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:6px;">
+                    <label style="display:inline-flex; align-items:center; gap:6px; margin:0; font-weight:normal; font-size:12.5px; cursor:pointer;">
+                        <input type="checkbox" name="zachowaj_naglowek" value="1" {{ 'checked' if sticky_zachowaj else '' }} style="width:auto; margin:0;">
+                        Zachowaj nr zlecenia, klienta, oddział i MHD przy dodawaniu kolejnego osobnego wpisu
+                    </label>
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" onclick="wyczyscFormularzZlecenia()" class="btn-nav" style="background:#e2e8f0; color:#334155; padding:9px 14px;">Wyczyść pola</button>
+                        <button type="submit" class="btn-nav btn-purple" style="padding:9px 18px;">💾 Dodaj zlecenie</button>
+                    </div>
+                </div>
+            </form>
+            <script>
+                function wyczyscFormularzZlecenia() {
+                    ['zlec_nr', 'zlec_klient', 'zlec_oddzial', 'zlec_indeks_w', 'zlec_ilosc_w', 'zlec_mhd'].forEach(id => {
+                        const el = document.getElementById(id);
+                        if (el) el.value = '';
+                    });
+                    const pr = document.getElementById('zlec_prio');
+                    if (pr) pr.value = '0';
+                    const st = document.getElementById('zlec_stol');
+                    if (st) st.value = '';
+                }
+            </script>
+        </div>
+
+        <div class="sec-box">
+            <h3>🚛 Liczba miejsc paletowych wg daty wysyłki i przewoźnika ({{ wybrana_data }})</h3>
+            <p style="font-size:12.5px; color:#475569; margin-top:-4px; margin-bottom:10px;">
+                <b>Palety jednorodne:</b> wyliczone z pełnej paletyzacji (kartony na warstwie × warstwy). <b>Palety MIX:</b> łączone wyłącznie w obrębie jednego zlecenia klienta (wysokość bloku = warstwy × wys. warstwy + nośnik 14,4 cm, limit <b>185 cm</b>, małe ilości &lt;50% warstwy łączone na 1 wspólnej warstwie).
+            </p>
+            {% if podsumowanie_wysylek %}
+            <div style="overflow-x:auto;">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Data wysyłki</th>
+                        <th>Przewoźnik / Firma transportowa</th>
+                        <th>Jednorodne</th>
+                        <th>Palety MIX</th>
+                        <th>Razem miejsc paletowych</th>
+                        <th>Kartony łącznie</th>
+                        <th>Brak danych (pal./wys.)</th>
+                        <th>Szczegóły palet MIX i W na wysyłce</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for pw in podsumowanie_wysylek %}
+                    <tr>
+                        <td><b>{{ pw.data_wysylki }}</b></td>
+                        <td><b>{{ pw.przewoznik }}</b></td>
+                        <td><span class="badge b-green" style="font-size:12.5px;">{{ pw.miejsca_jednorodne }} pal.</span></td>
+                        <td><span class="badge b-purple" style="font-size:12.5px;">{{ pw.miejsca_mix }} pal. MIX</span></td>
+                        <td><span class="badge" style="background:#0f172a; color:#fff; font-size:13px;">{{ pw.miejsca_razem }} palet</span></td>
+                        <td><b>{{ pw.kartony_razem }} kt</b></td>
+                        <td>{% if pw.pozycje_brak_danych > 0 %}<span class="badge b-amber">{{ pw.pozycje_brak_danych }} poz.</span>{% else %}<span class="badge b-slate">0</span>{% endif %}</td>
+                        <td style="font-size:11.5px;">
+                            {% if pw.palety_mix_szczegoly %}
+                            <div style="margin-bottom:6px; padding:5px 7px; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:5px;">
+                                <b>Rozpisane palety MIX ({{ pw.miejsca_mix }}):</b>
+                                {% for pm in pw.palety_mix_szczegoly %}
+                                <div style="margin-top:2px;">• Zlec. <b>{{ pm.nr_zlecenia }}</b> — MIX #{{ pm.nr_palety }} (<b>{{ pm.wysokosc_cm }} cm</b>): {{ pm.bloki | join(' | ') }}</div>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                            {% for wl in pw.wyroby_lista %}
+                                <div>• <b>{{ wl.indeks_w }}</b>: {{ wl.kartony }} kt → {% if wl.tryb_palety == 'TYLKO_JEDNORODNA' and wl.ma_paletyzacje %}<b>{{ wl.miejsca }} pal.</b> (jednorodna){% elif wl.tryb_palety == 'MOZNA_LACZYC' and wl.ma_wysokosc_mix %}<i>wliczono do palet MIX</i>{% elif wl.tryb_palety == 'MOZNA_LACZYC' %}<i>brak wys. warstwy / kart. na war.</i>{% else %}<i>brak paletyzacji</i>{% endif %}</div>
+                            {% endfor %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            {% else %}
+            <p style="color:#64748b;">Brak danych wysyłkowych dla daty {{ wybrana_data }}.</p>
+            {% endif %}
+        </div>
+
+        <div class="sec-box">
+            <h3>📋 Lista zleceń na dzień {{ wybrana_data }} ({{ zamowienia_dnia|length }})</h3>
+
+            <form method="POST" action="/kompletacja/przypisz-grupowo" onsubmit="return przygotujPrzypisanieGrupowe(this)" style="background:#f5f3ff; border:1px solid #c4b5fd; border-radius:8px; padding:10px 14px; margin-bottom:10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                <input type="hidden" name="zam_ids" id="grupoweZamIds" value="">
+                <span style="font-size:12.5px; font-weight:bold; color:#4c1d95;">☑️ Zaznaczono: <span id="licznikZaznaczonych">0</span></span>
+                <button type="button" onclick="zaznaczWszystkieWidoczne(true)" class="btn-nav btn-outline-purple" style="padding:5px 10px; font-size:12px;">Zaznacz widoczne</button>
+                <button type="button" onclick="zaznaczWszystkieWidoczne(false)" class="btn-nav" style="background:#e2e8f0; color:#334155; padding:5px 10px; font-size:12px;">Odznacz wszystkie</button>
+                <select name="grupowy_stol_nr" style="width:auto; margin:0; padding:6px 10px; font-weight:bold;">
+                    <option value="1">Przypisz do: Stół 1</option>
+                    <option value="2">Przypisz do: Stół 2</option>
+                    <option value="3">Przypisz do: Stół 3</option>
+                    <option value="">Przypisz do: Brak stołu</option>
+                </select>
+                <input type="number" name="grupowy_priorytet" placeholder="Nowy priorytet (opcj.)" style="width:170px; margin:0; padding:6px 8px;">
+                <button type="submit" class="btn-nav btn-purple" style="margin:0; padding:6px 14px;">💾 Zastosuj do zaznaczonych</button>
+            </form>
+
+            {% if zamowienia_dnia %}
+            <div style="overflow-x:auto;">
+            <table id="tabelaZlecenKomp">
+                <thead>
+                    <tr>
+                        <th style="width:36px;"><input type="checkbox" id="chkAllHeader" onchange="zaznaczWszystkieWidoczne(this.checked)" style="width:auto; margin:0;"></th>
+                        <th>ID zlecenia / Wysyłka<input type="text" id="fzId" class="filter-input" onkeyup="filtrujTabeleZlecen()" placeholder="Filtr..."></th>
+                        <th>Klient / Oddział / Transport<input type="text" id="fzKlient" class="filter-input" onkeyup="filtrujTabeleZlecen()" placeholder="Filtr..."></th>
+                        <th>Wyrób W / Opis<input type="text" id="fzW" class="filter-input" onkeyup="filtrujTabeleZlecen()" placeholder="Filtr..."></th>
+                        <th>Składniki L<input type="text" id="fzL" class="filter-input" onkeyup="filtrujTabeleZlecen()" placeholder="Filtr..."></th>
+                        <th>Ilość (Spak. / Zam.)<input type="text" id="fzIlosc" class="filter-input" onkeyup="filtrujTabeleZlecen()" placeholder="Filtr..."></th>
+                        <th>Miejsca paletowe<input type="text" id="fzPal" class="filter-input" onkeyup="filtrujTabeleZlecen()" placeholder="Filtr..."></th>
+                        <th>Priorytet<input type="text" id="fzPrio" class="filter-input" onkeyup="filtrujTabeleZlecen()" placeholder="Filtr..."></th>
+                        <th>Min. MHD<input type="text" id="fzMhd" class="filter-input" onkeyup="filtrujTabeleZlecen()" placeholder="Filtr..."></th>
+                        <th>Status<input type="text" id="fzStatus" class="filter-input" onkeyup="filtrujTabeleZlecen()" placeholder="Filtr..."></th>
+                        <th>Przypisany stół<input type="text" id="fzStol" class="filter-input" onkeyup="filtrujTabeleZlecen()" placeholder="Filtr..."></th>
+                        <th>Akcja</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for z in zamowienia_dnia %}
+                    {% set luzy_w = luzy_dla_w_map.get(z.indeks_w, []) %}
+                    {% set l_texts = luzy_w | map(attribute='indeks_luzu') | join(', ') %}
+                    {% set mp = miejsca_po_zam_id.get(z.id) %}
+                    {% set pal_txt = ((mp.miejsca|string ~ ' pal.') if (mp and mp.kategoria == 'jednorodna') else ('MIX' if (mp and mp.kategoria == 'mix_paletowy') else 'Brak')) %}
+                    <tr class="zlec-row"
+                        data-id="{{ z.nr_zlecenia or '-' }} {{ z.data_zlecenia }}"
+                        data-klient="{{ z.klient }} {{ z.oddzial_klienta or '' }} {{ z.firma_transportowa or '' }}"
+                        data-w="{{ z.indeks_w }} {{ z.nazwa_w }}"
+                        data-l="{{ l_texts }}"
+                        data-ilosc="{{ z.ilosc_spakowana }} / {{ z.ilosc_w }} {{ z.jm }}"
+                        data-pal="{{ pal_txt }}"
+                        data-prio="{{ z.priorytet or 0 }}"
+                        data-mhd="{{ z.data_minimalna or '-' }}"
+                        data-status="{{ z.status }}"
+                        data-stol="{{ 'Stół ' + z.stol_nr if z.stol_nr else 'Brak' }}">
+                        <td><input type="checkbox" class="zlec-chk" value="{{ z.id }}" onchange="aktualizujLicznikZaznaczonych()" style="width:auto; margin:0;"></td>
+                        <td><b>{{ z.nr_zlecenia or '-' }}</b><br><span style="font-size:11px; color:#64748b;">Wysyłka: {{ z.data_zlecenia }}</span></td>
+                        <td><b>{{ z.klient }}</b><br><span style="font-size:11px; color:#64748b;">{{ z.oddzial_klienta or '-' }}{% if z.firma_transportowa %} • {{ z.firma_transportowa }}{% endif %}</span></td>
+                        <td><b>{{ z.indeks_w }}</b><br><span style="font-size:12px;">{{ z.nazwa_w }}</span></td>
+                        <td style="font-size:11.5px;">
+                            {% for lw in luzy_w %}
+                                <div>• <b>{{ lw.indeks_luzu }}</b> (×{{ lw.ilosc_na_w }})</div>
+                            {% else %}
+                                <span style="color:#94a3b8;">Brak L</span>
+                            {% endfor %}
+                        </td>
+                        <td><b>{{ z.ilosc_spakowana }} / {{ z.ilosc_w }} {{ z.jm }}</b></td>
+                        <td>
+                            {% if mp and mp.kategoria == 'jednorodna' %}
+                                <span class="badge b-green">{{ mp.miejsca }} pal.</span>
+                                <div style="font-size:11px; color:#64748b;">({{ mp.kartony }} kt)</div>
+                            {% elif mp and mp.kategoria == 'mix_paletowy' %}
+                                <span class="badge b-amber">MIX</span>
+                                <div style="font-size:11px; color:#64748b;">({{ mp.kartony }} kt)</div>
+                            {% else %}
+                                <span class="badge b-slate">Brak paletyzacji</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <form method="POST" action="/kompletacja/ustaw-priorytet" style="display:flex; gap:4px; align-items:center; margin:0;">
+                                <input type="hidden" name="zamowienie_id" value="{{ z.id }}">
+                                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                                <input type="number" name="priorytet" value="{{ z.priorytet or 0 }}" style="width:62px; margin:0; padding:4px 6px; font-weight:bold;">
+                                <button type="submit" class="btn-nav btn-outline-purple" style="padding:4px 7px; font-size:11px;">OK</button>
+                            </form>
+                        </td>
+                        <td>{{ z.data_minimalna or '-' }}</td>
+                        <td><span class="badge {{ 'b-green' if z.status == 'ZAKONCZONE' else ('b-purple' if z.stol_nr else 'b-amber') }}">{{ z.status }}</span></td>
+                        <td>
+                            <form method="POST" action="/kompletacja/przypisz-stol" style="display:flex; gap:6px; align-items:center; margin:0;">
+                                <input type="hidden" name="zamowienie_id" value="{{ z.id }}">
+                                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                                <select name="stol_nr" onchange="this.form.submit()" style="margin:0; padding:5px 8px; font-weight:bold;">
+                                    <option value="" {{ 'selected' if not z.stol_nr else '' }}>-- Brak --</option>
+                                    <option value="1" {{ 'selected' if z.stol_nr == '1' else '' }}>Stół 1</option>
+                                    <option value="2" {{ 'selected' if z.stol_nr == '2' else '' }}>Stół 2</option>
+                                    <option value="3" {{ 'selected' if z.stol_nr == '3' else '' }}>Stół 3</option>
+                                </select>
+                            </form>
+                        </td>
+                        <td>
+                            <a href="/kompletacja/usun-zlecenie/{{ z.id }}?data={{ wybrana_data }}" style="color:#dc2626; font-weight:bold; text-decoration:none;" onclick="return confirm('Usunąć zlecenie?')">[Usuń]</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            {% else %}
+            <p style="color:#64748b;">Brak zleceń dla daty {{ wybrana_data }}.</p>
+            {% endif %}
+        </div>
+
+        <script>
+            function filtrujTabeleZlecen() {
+                const fId = (document.getElementById('fzId')?.value || '').toLowerCase();
+                const fKl = (document.getElementById('fzKlient')?.value || '').toLowerCase();
+                const fW  = (document.getElementById('fzW')?.value || '').toLowerCase();
+                const fL  = (document.getElementById('fzL')?.value || '').toLowerCase();
+                const fIl = (document.getElementById('fzIlosc')?.value || '').toLowerCase();
+                const fPa = (document.getElementById('fzPal')?.value || '').toLowerCase();
+                const fPr = (document.getElementById('fzPrio')?.value || '').toLowerCase();
+                const fMh = (document.getElementById('fzMhd')?.value || '').toLowerCase();
+                const fSt = (document.getElementById('fzStatus')?.value || '').toLowerCase();
+                const fSo = (document.getElementById('fzStol')?.value || '').toLowerCase();
+
+                document.querySelectorAll('#tabelaZlecenKomp tbody tr.zlec-row').forEach(row => {
+                    const ok =
+                        (row.getAttribute('data-id') || '').toLowerCase().includes(fId) &&
+                        (row.getAttribute('data-klient') || '').toLowerCase().includes(fKl) &&
+                        (row.getAttribute('data-w') || '').toLowerCase().includes(fW) &&
+                        (row.getAttribute('data-l') || '').toLowerCase().includes(fL) &&
+                        (row.getAttribute('data-ilosc') || '').toLowerCase().includes(fIl) &&
+                        (row.getAttribute('data-pal') || '').toLowerCase().includes(fPa) &&
+                        (row.getAttribute('data-prio') || '').toLowerCase().includes(fPr) &&
+                        (row.getAttribute('data-mhd') || '').toLowerCase().includes(fMh) &&
+                        (row.getAttribute('data-status') || '').toLowerCase().includes(fSt) &&
+                        (row.getAttribute('data-stol') || '').toLowerCase().includes(fSo);
+                    row.style.display = ok ? '' : 'none';
+                });
+            }
+
+            function aktualizujLicznikZaznaczonych() {
+                const cnt = document.querySelectorAll('#tabelaZlecenKomp tbody tr.zlec-row input.zlec-chk:checked').length;
+                const el = document.getElementById('licznikZaznaczonych');
+                if (el) el.textContent = cnt;
+            }
+
+            function zaznaczWszystkieWidoczne(state) {
+                document.querySelectorAll('#tabelaZlecenKomp tbody tr.zlec-row').forEach(row => {
+                    if (row.style.display !== 'none') {
+                        const chk = row.querySelector('input.zlec-chk');
+                        if (chk) chk.checked = state;
+                    }
+                });
+                aktualizujLicznikZaznaczonych();
+            }
+
+            function przygotujPrzypisanieGrupowe(formEl) {
+                const selected = Array.from(document.querySelectorAll('#tabelaZlecenKomp tbody tr.zlec-row input.zlec-chk:checked')).map(c => c.value);
+                if (!selected.length) {
+                    alert('Zaznacz przynajmniej jedno zlecenie.');
+                    return false;
+                }
+                formEl.querySelector('input[name="zam_ids"]').value = selected.join(',');
+                return true;
+            }
+        </script>
+
+    {% elif aktywna_karta == 'katalog' %}{% endif %}
+</div>
+</body>
+</html>
+"""
+
+KOMPLETACJA_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Moduł Kompletacji — Stoły 1–3 / Paletyzacja / Katalog W</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #f0f2f5; margin: 0; padding: 20px; color: #1e293b; }
+        .wrap { max-width: 1380px; margin: 0 auto; background: white; padding: 22px 26px; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+        .header-bar { display: flex; justify-content: space-between; align-items: center; background: #ede9fe; border: 1px solid #c4b5fd; padding: 10px 15px; border-radius: 8px; margin-bottom: 18px; flex-wrap: wrap; gap: 10px; }
+        .lang-box { display: inline-flex; gap: 4px; background: white; padding: 3px 6px; border-radius: 6px; border: 1px solid #cbd5e1; }
+        .lang-btn { padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; text-decoration: none; color: #334155; }
+        .lang-btn.active { background: #6d28d9; color: white; }
+        .btn-nav { padding: 7px 13px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 13px; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+        .btn-purple { background: #6d28d9; color: white; }
+        .btn-purple:hover { background: #5b21b6; }
+        .btn-blue { background: #0284c7; color: white; }
+        .btn-green { background: #16a34a; color: white; }
+        .btn-red { background: #dc3545; color: white; }
+        .btn-outline-purple { background: white; color: #6d28d9; border: 2px solid #6d28d9; }
+        .btn-outline-purple:hover { background: #f5f3ff; }
+        .alert { padding: 11px 15px; border-radius: 7px; margin-bottom: 14px; font-weight: bold; font-size: 13px; }
+        .alert-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+        .alert-err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+        .summary-strip { background: #f8fafc; border-radius: 8px; padding: 12px 16px; border: 1px solid #cbd5e1; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-bottom: 16px; }
+        .prog-track { flex: 1; min-width: 220px; height: 14px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+        .prog-fill { height: 100%; background: linear-gradient(90deg, #6d28d9, #10b981); transition: width 0.35s; }
+        .tabs { display: flex; gap: 6px; margin-bottom: 18px; border-bottom: 2px solid #ddd; padding-bottom: 10px; flex-wrap: wrap; }
+        .tabs a { padding: 10px 16px; background: #e2e6ea; color: #333; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 14px; }
+        .tabs a.active { background: #6d28d9; color: white; }
+        .sec-box { background: #fafafe; border: 1px solid #ddd6fe; border-radius: 8px; padding: 18px; margin-bottom: 18px; }
+        .sec-box h3 { margin-top: 0; color: #4c1d95; }
+        .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+        .row > div { flex: 1; min-width: 170px; }
+        label { font-weight: bold; display: block; margin-top: 8px; color: #334155; font-size: 12.5px; }
+        input, select { width: 100%; padding: 8px 10px; margin-top: 4px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; font-size: 13.5px; background: #fff; }
+        input[readonly] { background: #e2e8f0; font-weight: bold; color: #1e293b; }
+        table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; background: white; }
+        th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+        th { background: #f1f5f9; color: #334155; font-weight: bold; }
+        tr.selected-row td { background: #ede9fe !important; }
+        .editor-panel { background: #f5f3ff; border: 2px solid #8b5cf6; border-radius: 10px; padding: 18px; margin-top: 18px; }
+        .editor-grid { display: grid; grid-template-columns: 1fr 1.15fr; gap: 16px; margin-top: 12px; }
+        @media (max-width: 960px) { .editor-grid { grid-template-columns: 1fr; } }
+        .sub-card { background: white; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; }
+        .sub-card h4 { margin-top: 0; color: #1e293b; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
+        .pal-pills { display: flex; gap: 6px; margin-top: 4px; }
+        .pal-pill { flex: 1; text-align: center; padding: 7px; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 13px; background: #f8fafc; margin-top: 0; }
+        .pal-pill input { display: none; }
+        .pal-pill.active { background: #6d28d9; color: white; border-color: #6d28d9; }
+        .station-overlay { background: #faf5ff; border: 2px dashed #6d28d9; border-radius: 12px; padding: 30px 18px; text-align: center; margin-bottom: 18px; }
+        .station-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; max-width: 920px; margin: 16px auto 0 auto; }
+        .st-pick-btn { background: white; border: 2px solid #8b5cf6; border-radius: 10px; padding: 16px 12px; cursor: pointer; font-weight: bold; font-size: 15px; color: #3b0764; }
+        .st-pick-btn:hover { background: #6d28d9; color: white; }
+        .station-banner { background: #ede9fe; border: 1px solid #c4b5fd; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+        .tables-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(410px, 1fr)); gap: 16px; }
+        .order-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 13px; background: #f8fafc; margin-bottom: 12px; }
+        .order-card.done { background: #f0fdf4; border-color: #86efac; }
+        .l-item-box { background: white; border: 1px solid #ddd6fe; border-left: 4px solid #6d28d9; border-radius: 6px; padding: 9px 11px; margin-top: 8px; }
+        .badge { display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: bold; }
+        .b-purple { background: #ede9fe; color: #5b21b6; }
+        .b-green { background: #dcfce7; color: #166534; }
+        .b-amber { background: #fef3c7; color: #92400e; }
+        .b-slate { background: #e2e8f0; color: #334155; }
+    </style>
+    <script>
+        function przeliczPalete() {
+            const kNaW = parseInt(document.getElementById('inp_kartony_na_warstwie')?.value || '0', 10) || 0;
+            const warstw = parseInt(document.getElementById('inp_ilosc_warstw')?.value || '0', 10) || 0;
+            const luzWKart = parseInt(document.getElementById('inp_ilosc_luzu_w_kartonie')?.value || '1', 10) || 1;
+            const maksKart = kNaW * warstw;
+            const maksSzt = maksKart * luzWKart;
+            const out = document.getElementById('out_maks_paleta');
+            if (out) {
+                out.value = maksKart > 0 ? `${maksKart} kartonów / ${maksSzt} szt.` : '0 kartonów / 0 szt.';
+            }
+        }
+
+        function wybierzTypPalety(val) {
+            document.querySelectorAll('.pal-pill').forEach(el => {
+                const inp = el.querySelector('input');
+                if (inp && inp.value === val) {
+                    inp.checked = true;
+                    el.classList.add('active');
+                } else {
+                    el.classList.remove('active');
+                }
+            });
+        }
+
+        function dodajWierszLuzu() {
+            const tbody = document.getElementById('luzyWBody');
+            if (!tbody) return;
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td><input type="text" name="l_indeks[]" list="dl_luzy_katalog" placeholder="np. LKAN-0400-0002" required style="margin-top:0;"></td>
+                <td><input type="text" name="l_nazwa[]" placeholder="Nazwa indeksu luzu" style="margin-top:0;"></td>
+                <td><input type="number" name="l_ilosc_na_w[]" value="1" min="1" required style="width:80px; margin-top:0;"></td>
+                <td><input type="text" name="l_jm[]" value="szt." style="width:60px; margin-top:0;"></td>
+                <td><button type="button" onclick="this.closest('tr').remove()" style="background:#fee2e2; color:#b91c1c; border:none; padding:5px 9px; border-radius:5px; font-weight:bold; cursor:pointer;">🗑️ Usuń</button></td>
+            `;
+            tbody.appendChild(tr);
+        }
+
+        function ustawPodpowiedzLuzu(selectEl, mhdInputId, partiaInputId) {
+            const opt = selectEl.options[selectEl.selectedIndex];
+            if (!opt || !opt.value) return;
+            const d = opt.getAttribute('data-mhd') || '';
+            const p = opt.getAttribute('data-partia') || '';
+            const mhdEl = document.getElementById(mhdInputId);
+            const parEl = document.getElementById(partiaInputId);
+            if (mhdEl && d) mhdEl.value = d;
+            if (parEl && p) parEl.value = p;
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            przeliczPalete();
+        });
+    </script>
+</head>
+<body>
+<div class="wrap">
+    <div class="header-bar">
+        <div>
+            <b>🛒 {{ t.mod_kompletacja_nazwa }}</b> |
+            <b>{{ t.zalog_op }}:</b> {{ pelna_nazwa }} ({{ role }})
+            {% if aktywny_stol %}
+                | 🪑 Stanowisko: <b>{{ 'Wszystkie stoły (1–3)' if aktywny_stol == 'ALL' else 'Stół ' + aktywny_stol }}</b>
+            {% endif %}
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <div class="lang-box">
                 <a href="/set-lang/pl" class="lang-btn {{ 'active' if lang == 'pl' else '' }}">PL</a>
                 <a href="/set-lang/en" class="lang-btn {{ 'active' if lang == 'en' else '' }}">EN</a>
@@ -5323,11 +6216,70 @@ def kompletacja_view():
         kw.wieczko_okaw for kw in katalog_w if kw.wieczko_okaw
     }))
 
+    kiosk_zablokowany = bool(session.get('kiosk_stol_zablokowany')) and (session.get('aktywny_stol') in ['1', '2', '3'])
+    if kiosk_zablokowany:
+        aktywna_karta = 'stoly'
+
+    # Sortowanie zleceń na stołach wg priorytetu (wyższy priorytet wyżej) i statusu (niezakończone przed zakończonymi)
+    for snr_k in ['1', '2', '3']:
+        zlecenia_na_stolach[snr_k].sort(key=lambda item_z: (
+            1 if item_z.status == 'ZAKONCZONE' else 0,
+            -(int(item_z.priorytet or 0)),
+            item_z.id
+        ))
+
+    # Zbuduj karty palet MIX dla Stołu 3 pogrupowane po numerze zlecenia klienta
+    palety_mix_stol3 = []
+    zam_mix_s3_by_nr = {}
+    for z3 in zlecenia_na_stolach.get('3', []):
+        kw3 = katalog_w_map.get(z3.indeks_w)
+        if kw3 and (kw3.tryb_palety or 'TYLKO_JEDNORODNA') == 'MOZNA_LACZYC' and int(kw3.kartony_na_warstwie or 0) > 0 and float(kw3.wysokosc_warstwy_cm or 0.0) > 0.0:
+            nr_k3 = (z3.nr_zlecenia or f"ID-{z3.id}").strip()
+            zam_mix_s3_by_nr.setdefault(nr_k3, []).append(z3)
+
+    for nr_k3, grp_z3 in zam_mix_s3_by_nr.items():
+        calc_mix_list = _oblicz_palety_mix_dla_zlecenia(grp_z3, katalog_w_map)
+        prio_max3 = max(int(x.priorytet or 0) for x in grp_z3)
+        pierwsze3 = grp_z3[0]
+        for idx_p3, mp3 in enumerate(calc_mix_list, 1):
+            # Dopasuj zlecenia należące do tego zlecenia klienta
+            palety_mix_stol3.append({
+                "klucz": f"{nr_k3}_{idx_p3}",
+                "nr_zlecenia": nr_k3,
+                "nr_palety": idx_p3,
+                "wysokosc_cm": mp3["wysokosc_cm"],
+                "bloki": mp3["bloki"],
+                "klient": pierwsze3.klient,
+                "oddzial_klienta": pierwsze3.oddzial_klienta,
+                "data_wysylki": pierwsze3.data_zlecenia,
+                "firma_transportowa": pierwsze3.firma_transportowa,
+                "priorytet": prio_max3,
+                "pozycje": grp_z3
+            })
+
+    # Podgląd na żywo co dzieje się aktualnie na Stołach 1, 2 i 3
+    podglad_stolow_live = []
+    for snr_l in ['1', '2', '3']:
+        lz_l = zlecenia_na_stolach.get(snr_l, [])
+        aktywne_z_l = next((x for x in lz_l if x.status != 'ZAKONCZONE'), None)
+        zakonczone_cnt = sum(1 for x in lz_l if x.status == 'ZAKONCZONE')
+        ostatnie_h = next((h for h in historia_dnia if str(h.stol_nr) == snr_l), None)
+        podglad_stolow_live.append({
+            "stol_nr": snr_l,
+            "razem_zlecen": len(lz_l),
+            "zakonczone": zakonczone_cnt,
+            "aktywne_zlecenie": aktywne_z_l,
+            "ostatni_wpis": ostatnie_h
+        })
+
     return render_template_string(
         KOMPLETACJA_TEMPLATE,
         t=t, lang=lang, pelna_nazwa=session.get('pelna_nazwa'), role=rola,
         wypr_zmiana=session.get('wybrana_zmiana', '1'),
         aktywny_stol=session.get('aktywny_stol'),
+        kiosk_zablokowany=kiosk_zablokowany,
+        podglad_stolow_live=podglad_stolow_live,
+        palety_mix_stol3=palety_mix_stol3,
         wybrana_data=wybrana_data, aktywna_karta=aktywna_karta,
         katalog_w=katalog_w, katalog_w_map=katalog_w_map,
         luzy_dla_w_map=luzy_dla_w_map,
@@ -5634,6 +6586,9 @@ def kompletacja_wklej_zlecenia():
                 if opis_w and not kw.nazwa_w:
                     kw.nazwa_w = opis_w
 
+            stol_docelowy = dom_stol
+            if not stol_docelowy and (kw.tryb_palety or "TYLKO_JEDNORODNA") == "MOZNA_LACZYC":
+                stol_docelowy = "3"
             db.session.add(KompletacjaZamowienieModel(
                 data_zlecenia=data_wysylki,
                 nr_zlecenia=nr_zlecenia,
@@ -5645,8 +6600,9 @@ def kompletacja_wklej_zlecenia():
                 ilosc_w=ilosc_w,
                 jm=jm_w,
                 data_minimalna=mhd_w,
-                stol_nr=dom_stol,
-                status="PRZYPISANE" if dom_stol else "NOWE",
+                stol_nr=stol_docelowy,
+                priorytet=1 if (kw.tryb_palety or "TYLKO_JEDNORODNA") == "MOZNA_LACZYC" else 0,
+                status="PRZYPISANE" if stol_docelowy else "NOWE",
                 created_by=operator_login,
                 created_at=now_iso
             ))
@@ -5701,6 +6657,11 @@ def kompletacja_dodaj_zlecenie():
 
     kw = KompletacjaKatalogWModel.query.get(indeks_w)
     if kw and ilosc_w > 0:
+        stol_doc = stol_nr or ("3" if (kw.tryb_palety or "TYLKO_JEDNORODNA") == "MOZNA_LACZYC" else "")
+        try:
+            prio_val = int(request.form.get("priorytet") or 0)
+        except ValueError:
+            prio_val = 0
         db.session.add(KompletacjaZamowienieModel(
             data_zlecenia=data_zlecenia,
             nr_zlecenia=nr_zlecenia,
@@ -5711,13 +6672,83 @@ def kompletacja_dodaj_zlecenie():
             ilosc_w=ilosc_w,
             jm=kw.jm or "szt.",
             data_minimalna=data_minimalna,
-            stol_nr=stol_nr,
-            status="PRZYPISANE" if stol_nr else "NOWE",
+            stol_nr=stol_doc,
+            priorytet=prio_val,
+            status="PRZYPISANE" if stol_doc else "NOWE",
             created_by=session.get('pelna_nazwa') or session.get('user'),
             created_at=teraz_pl().isoformat()
         ))
         db.session.commit()
     return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_zlecenia, komunikat=f"Dodano zlecenie {nr_zlecenia} ({indeks_w})."))
+
+
+@app.route('/kompletacja/ustaw-priorytet', methods=['POST'])
+def kompletacja_ustaw_priorytet():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    zam_id = int(request.form.get('zamowienie_id') or 0)
+    data_powrotu = request.form.get('data_powrotu', teraz_pl().strftime('%Y-%m-%d'))
+    try:
+        prio = int(request.form.get('priorytet') or 0)
+    except ValueError:
+        prio = 0
+    zam = KompletacjaZamowienieModel.query.get(zam_id)
+    if zam:
+        zam.priorytet = prio
+        db.session.commit()
+    return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat=f"Zaktualizowano priorytet ({prio}) dla zlecenia {zam.nr_zlecenia or zam.id}."))
+
+@app.route('/kompletacja/przypisz-grupowo', methods=['POST'])
+def kompletacja_przypisz_grupowo():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_powrotu = request.form.get('data_powrotu', teraz_pl().strftime('%Y-%m-%d'))
+    ids_raw = [x.strip() for x in (request.form.get('zam_ids') or '').split(',') if x.strip().isdigit()]
+    stol_nr = (request.form.get('grupowy_stol_nr') or '').strip()
+    prio_raw = (request.form.get('grupowy_priorytet') or '').strip()
+    zmien_prio = prio_raw != ''
+    try:
+        grupowy_prio = int(prio_raw) if zmien_prio else 0
+    except ValueError:
+        grupowy_prio = 0
+        zmien_prio = False
+
+    if not ids_raw:
+        return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, blad="Nie zaznaczono żadnych zleceń do przypisania."))
+
+    zaktualizowane = 0
+    for sid in ids_raw:
+        zam = KompletacjaZamowienieModel.query.get(int(sid))
+        if zam:
+            zam.stol_nr = stol_nr
+            if zam.status != 'ZAKONCZONE':
+                zam.status = 'PRZYPISANE' if stol_nr else 'NOWE'
+            if zmien_prio:
+                zam.priorytet = grupowy_prio
+            zaktualizowane += 1
+    db.session.commit()
+    info_stol = f"Stół {stol_nr}" if stol_nr in ['1', '2', '3'] else "Brak stołu"
+    return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat=f"Zaktualizowano {zaktualizowane} zaznaczonych zleceń ({info_stol})."))
+
+@app.route('/kompletacja/przypnij-urzadzenie', methods=['POST'])
+def kompletacja_przypnij_urzadzenie():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    stol_nr = (request.form.get('stol_kiosk_nr') or '').strip()
+    data_powrotu = request.form.get('data_powrotu', teraz_pl().strftime('%Y-%m-%d'))
+    if stol_nr in ['1', '2', '3']:
+        session['aktywny_stol'] = stol_nr
+        session['kiosk_stol_zablokowany'] = True
+        return redirect(url_for('kompletacja_view', tab='stoly', data=data_powrotu, komunikat=f"Urządzenie zostało przypisane do Stołu {stol_nr} w trybie stanowiska."))
+    return redirect(url_for('kompletacja_view', tab='stoly', data=data_powrotu, blad="Wybierz prawidłowy numer stołu (1–3)."))
+
+@app.route('/kompletacja/odblokuj-urzadzenie', methods=['POST'])
+def kompletacja_odblokuj_urzadzenie():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_powrotu = request.form.get('data_powrotu', teraz_pl().strftime('%Y-%m-%d'))
+    session.pop('kiosk_stol_zablokowany', None)
+    return redirect(url_for('kompletacja_view', tab='stoly', data=data_powrotu, komunikat="Zdjęto blokadę stanowiska na urządzeniu."))
 
 @app.route('/kompletacja/przypisz-stol', methods=['POST'])
 def kompletacja_przypisz_stol():
