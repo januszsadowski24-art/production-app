@@ -4128,13 +4128,13 @@ KOMPLETACJA_TEMPLATE = """
             </div>
 
             <div class="sec-box" style="margin-bottom:0;">
-                <h3>🧩 Palety MIX wyliczone dla Stołu 3 ({{ palety_mix_stol3|length }})</h3>
+                <h3>🧩 Palety MIX wyliczone dla Stołu 3 (zlecenia: {{ palety_mix_stol3|length }})</h3>
                 {% if palety_mix_stol3 %}
                     {% for pm in palety_mix_stol3 %}
                     <div class="order-card" style="background:#fff; border:2px solid #8b5cf6;">
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                             <div>
-                                <div style="font-size:15px; font-weight:bold; color:#4c1d95;">🧩 PALETA MIX #{{ pm.nr_palety }} — Zlecenie: {{ pm.nr_zlecenia }}</div>
+                                <div style="font-size:15px; font-weight:bold; color:#4c1d95;">🧩 Zlecenie: {{ pm.nr_zlecenia }} (Palet MIX w zleceniu: {{ pm.liczba_palet_mix }})</div>
                                 <div style="font-size:12px; color:#475569; margin-top:2px;">
                                     Klient: <b>{{ pm.klient }}</b> ({{ pm.oddzial_klienta or '-' }}) | Wysyłka: <b>{{ pm.data_wysylki }}</b>
                                     {% if pm.firma_transportowa %} | Transport: <b>{{ pm.firma_transportowa }}</b>{% endif %}
@@ -5482,23 +5482,28 @@ def kompletacja_view():
 
         for nr_k3, grp_z3 in zam_mix_s3_by_nr.items():
             calc_mix_list = _oblicz_palety_mix_dla_zlecenia(grp_z3, katalog_w_map)
-            prio_max3 = max(int(getattr(x, 'priorytet', 0) or 0) for x in grp_z3)
+            prio_max3 = max(int((getattr(x, 'priorytet', 0) or 0)) for x in grp_z3)
             pierwsze3 = grp_z3[0]
-            for idx_p3, mp3 in enumerate(calc_mix_list, 1):
-                # Dopasuj zlecenia należące do tego zlecenia klienta
-                palety_mix_stol3.append({
-                    "klucz": f"{nr_k3}_{idx_p3}",
-                    "nr_zlecenia": nr_k3,
-                    "nr_palety": idx_p3,
-                    "wysokosc_cm": mp3["wysokosc_cm"],
-                    "bloki": mp3["bloki"],
-                    "klient": pierwsze3.klient,
-                    "oddzial_klienta": pierwsze3.oddzial_klienta,
-                    "data_wysylki": pierwsze3.data_zlecenia,
-                    "firma_transportowa": getattr(pierwsze3, 'firma_transportowa', ''),
-                    "priorytet": prio_max3,
-                    "pozycje": grp_z3
-                })
+            wszystkie_bloki_zlec = []
+            max_wys_zlec = 0.0
+            for mp3 in calc_mix_list:
+                max_wys_zlec = max(max_wys_zlec, float(mp3.get("wysokosc_cm") or 0.0))
+                for b_txt in (mp3.get("bloki") or []):
+                    wszystkie_bloki_zlec.append(f"Paleta #{calc_mix_list.index(mp3)+1} ({mp3.get('wysokosc_cm')} cm): {b_txt}")
+            palety_mix_stol3.append({
+                "klucz": nr_k3,
+                "nr_zlecenia": nr_k3,
+                "nr_palety": 1,
+                "liczba_palet_mix": len(calc_mix_list),
+                "wysokosc_cm": max_wys_zlec,
+                "bloki": wszystkie_bloki_zlec,
+                "klient": pierwsze3.klient,
+                "oddzial_klienta": pierwsze3.oddzial_klienta,
+                "data_wysylki": pierwsze3.data_zlecenia,
+                "firma_transportowa": getattr(pierwsze3, 'firma_transportowa', ''),
+                "priorytet": prio_max3,
+                "pozycje": grp_z3
+            })
 
         # Podgląd na żywo co dzieje się aktualnie na Stołach 1, 2 i 3
         podglad_stolow_live = []
