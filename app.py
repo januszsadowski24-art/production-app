@@ -6439,6 +6439,7 @@ def kompletacja_raport_palety_excel(data_raportu):
                 'zlecenia_set': set(),
                 'jednorodne': 0,
                 'mix': 0,
+                'przekladki_mix': 0,
                 'kartony': 0,
                 'brak_danych': 0
             }
@@ -6456,6 +6457,7 @@ def kompletacja_raport_palety_excel(data_raportu):
                 'oddzial': z.oddzial_klienta or '',
                 'jednorodne': 0,
                 'mix': 0,
+                'przekladki_mix': 0,
                 'kartony': 0,
                 'brak_danych': 0,
                 'szczegoly_jedn': [],
@@ -6482,12 +6484,15 @@ def kompletacja_raport_palety_excel(data_raportu):
             op_rec['brak_danych'] += 1
             ord_rec['szczegoly_jedn'].append(f"{z.indeks_w}: {kartony_z} kt (brak paletyzacji)")
 
-    # Oblicz palety MIX w obrębie każdego zlecenia
+    # Oblicz palety MIX w obrębie każdego zlecenia (wraz z liczbą przekładek/palet pośrednich)
     for ord_key, ord_rec in orders_map.items():
         if ord_rec['zam_mix']:
             wynik_mix = _oblicz_palety_mix_dla_zlecenia(ord_rec['zam_mix'], katalog_w_map)
             ord_rec['mix'] = len(wynik_mix)
+            przekl_cnt = sum(max(0, len(mp['bloki']) - 1) for mp in wynik_mix)
+            ord_rec['przekladki_mix'] = przekl_cnt
             ops_summary[ord_rec['operator']]['mix'] += len(wynik_mix)
+            ops_summary[ord_rec['operator']]['przekladki_mix'] += przekl_cnt
             mix_lines = []
             for idx_mp, mp in enumerate(wynik_mix, 1):
                 mix_lines.append(f"MIX #{idx_mp} ({mp['wysokosc_cm']} cm): {' + '.join(mp['bloki'])}")
@@ -6519,12 +6524,17 @@ def kompletacja_raport_palety_excel(data_raportu):
         c.border = border_cell
 
     r_idx = 2
+    tot_mix_1 = 0
+    tot_przekl_1 = 0
     for op_name in sorted(ops_summary.keys()):
         rec = ops_summary[op_name]
         razem_pal = rec['jednorodne'] + rec['mix']
+        tot_mix_1 += rec['mix']
+        tot_przekl_1 += rec['przekladki_mix']
+        mix_col_val = f"{rec['mix']}+{rec['przekladki_mix']}" if rec['mix'] > 0 else "0"
         ws1.append([
             data_raportu, op_name, len(rec['zlecenia_set']),
-            rec['jednorodne'], rec['mix'], razem_pal,
+            rec['jednorodne'], mix_col_val, razem_pal,
             rec['kartony'], rec['brak_danych']
         ])
         for col_i in range(1, 9):
@@ -6539,7 +6549,7 @@ def kompletacja_raport_palety_excel(data_raportu):
         f"RAZEM ({data_raportu})", "Wszyscy operatorzy" if not przewoznik_filtr else przewoznik_filtr,
         f"=SUM(C2:C{r_idx-1})" if r_idx > 2 else 0,
         f"=SUM(D2:D{r_idx-1})" if r_idx > 2 else 0,
-        f"=SUM(E2:E{r_idx-1})" if r_idx > 2 else 0,
+        f"{tot_mix_1}+{tot_przekl_1}" if tot_mix_1 > 0 else "0",
         f"=SUM(F2:F{r_idx-1})" if r_idx > 2 else 0,
         f"=SUM(G2:G{r_idx-1})" if r_idx > 2 else 0,
         f"=SUM(H2:H{r_idx-1})" if r_idx > 2 else 0,
@@ -6570,9 +6580,13 @@ def kompletacja_raport_palety_excel(data_raportu):
         c.border = border_cell
 
     r2 = 2
+    tot_mix_2 = 0
+    tot_przekl_2 = 0
     for ord_key in sorted(orders_map.keys()):
         o = orders_map[ord_key]
         razem_o = o['jednorodne'] + o['mix']
+        tot_mix_2 += o['mix']
+        tot_przekl_2 += o['przekladki_mix']
         if o['jednorodne'] > 0 and o['mix'] > 0:
             rodzaj = "Jednorodna + MIX"
         elif o['mix'] > 0:
@@ -6583,9 +6597,10 @@ def kompletacja_raport_palety_excel(data_raportu):
             rodzaj = "Brak danych"
         kli_txt = f"{o['klient']} ({o['oddzial']})" if o['oddzial'] else o['klient']
         szczegoly = "\n".join(o['szczegoly_mix'] + o['szczegoly_jedn'])
+        mix_g_val = f"{o['mix']}+{o['przekladki_mix']}" if o['mix'] > 0 else "0"
         ws2.append([
             o['data_wysylki'], o['operator'], o['nr_zlecenia'], kli_txt,
-            rodzaj, o['jednorodne'], o['mix'], razem_o,
+            rodzaj, o['jednorodne'], mix_g_val, razem_o,
             o['kartony'], szczegoly
         ])
         for col_i in range(1, 11):
@@ -6602,7 +6617,7 @@ def kompletacja_raport_palety_excel(data_raportu):
     ws2.append([
         f"RAZEM ({data_raportu})", "", "", "", "",
         f"=SUM(F2:F{r2-1})" if r2 > 2 else 0,
-        f"=SUM(G2:G{r2-1})" if r2 > 2 else 0,
+        f"{tot_mix_2}+{tot_przekl_2}" if tot_mix_2 > 0 else "0",
         f"=SUM(H2:H{r2-1})" if r2 > 2 else 0,
         f"=SUM(I2:I{r2-1})" if r2 > 2 else 0,
         ""
