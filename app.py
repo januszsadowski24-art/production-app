@@ -5468,8 +5468,10 @@ def _oblicz_palety_mix_dla_zlecenia(zamowienia_w_zleceniu, katalog_w_map):
         else:
             warstwy = math.ceil(kartony / k_war)
             h_bloku = round(warstwy * h_war + h_pal, 1)
+            nazwa_blk = (z.nazwa_w or (kw.nazwa_w if kw else '') or '').strip()
+            opis_blk = f"{z.indeks_w} — {nazwa_blk} ({kartony} kt / {warstwy} war.)" if nazwa_blk else f"{z.indeks_w} ({kartony} kt / {warstwy} war.)"
             bloki.append({
-                "opis": f"{z.indeks_w} ({kartony} kt / {warstwy} war.)",
+                "opis": opis_blk,
                 "wysokosc_cm": h_bloku,
                 "pozycje_kt": {z.indeks_w: kartony}
             })
@@ -5484,7 +5486,7 @@ def _oblicz_palety_mix_dla_zlecenia(zamowienia_w_zleceniu, katalog_w_map):
             biezace_kt = 0
             for m in lista_m:
                 if biezaca_warstwa and (biezace_kt + m["kartony"] > k_war):
-                    opis_w = " + ".join([f"{x['indeks_w']} ({x['kartony']} kt)" for x in biezaca_warstwa])
+                    opis_w = " + ".join([f"{x['indeks_w']} — {x['nazwa_w']} ({x['kartony']} kt)" if x.get('nazwa_w') else f"{x['indeks_w']} ({x['kartony']} kt)" for x in biezaca_warstwa])
                     kt_map = {}
                     for x in biezaca_warstwa:
                         kt_map[x["indeks_w"]] = kt_map.get(x["indeks_w"], 0) + x["kartony"]
@@ -5499,7 +5501,7 @@ def _oblicz_palety_mix_dla_zlecenia(zamowienia_w_zleceniu, katalog_w_map):
                     biezaca_warstwa.append(m)
                     biezace_kt += m["kartony"]
             if biezaca_warstwa:
-                opis_w = " + ".join([f"{x['indeks_w']} ({x['kartony']} kt)" for x in biezaca_warstwa])
+                opis_w = " + ".join([f"{x['indeks_w']} — {x['nazwa_w']} ({x['kartony']} kt)" if x.get('nazwa_w') else f"{x['indeks_w']} ({x['kartony']} kt)" for x in biezaca_warstwa])
                 kt_map = {}
                 for x in biezaca_warstwa:
                     kt_map[x["indeks_w"]] = kt_map.get(x["indeks_w"], 0) + x["kartony"]
@@ -5511,13 +5513,14 @@ def _oblicz_palety_mix_dla_zlecenia(zamowienia_w_zleceniu, katalog_w_map):
                     })
                 else:
                     m0 = biezaca_warstwa[0]
+                    m0_opis = f"{m0['indeks_w']} — {m0['nazwa_w']} ({m0['kartony']} kt / 1 war.)" if m0.get('nazwa_w') else f"{m0['indeks_w']} ({m0['kartony']} kt / 1 war.)"
                     bloki.append({
-                        "opis": f"{m0['indeks_w']} ({m0['kartony']} kt / 1 war.)",
+                        "opis": m0_opis,
                         "wysokosc_cm": round(h_war + h_pal, 1),
                         "pozycje_kt": kt_map
                     })
 
-    bloki.sort(key=lambda b: b["wysokosc_cm"], reverse=True)
+    bloki.sort(key=lambda b: (sum((b.get("pozycje_kt") or {}).values()), b["wysokosc_cm"]), reverse=True)
     miejsca_mix = []
     for b in bloki:
         if b["wysokosc_cm"] > MAX_WYSOKOSC_PALETY_CM:
