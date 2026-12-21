@@ -4102,127 +4102,149 @@ KOMPLETACJA_TEMPLATE = """
         </div>
 
         {% if aktywny_stol == '3' %}
-        <!-- WIDOK STOŁU 3: PALETY MIX + LISTA ZLECEŃ PRZYPISANYCH DO STOŁU 3 Z FILTREM -->
-        <div style="display:grid; grid-template-columns: 340px 1fr; gap:16px; align-items:start;">
-            <div class="sec-box" style="margin-bottom:0;">
-                <h3>📋 Zlecenia na Stole 3 ({{ zlecenia_na_stolach.get('3', [])|length }})</h3>
-                <input type="text" id="filtrStol3Lista" onkeyup="filtrujListeStolu3()" placeholder="🔍 Filtruj: zlecenie, klient, W, nazwa..." style="margin-bottom:8px;">
-                <div style="max-height:560px; overflow-y:auto;">
-                    {% for z3 in zlecenia_na_stolach.get('3', []) %}
-                    {% set kw3 = katalog_w_map.get(z3.indeks_w) %}
-                    <div class="order-card {{ 'done' if z3.status == 'ZAKONCZONE' else '' }} stol3-item-card" data-search="{{ (z3.nr_zlecenia or '') }} {{ z3.klient }} {{ z3.oddzial_klienta }} {{ z3.indeks_w }} {{ z3.nazwa_w }} {{ z3.status }}" style="padding:9px; margin-bottom:8px;">
-                        <div style="display:flex; justify-content:space-between; gap:6px; align-items:center;">
-                            <b>Zlec. {{ z3.nr_zlecenia or '-' }}</b>
-                            <span class="badge {{ 'b-green' if z3.status == 'ZAKONCZONE' else 'b-amber' }}">{{ z3.status }}</span>
+        <!-- WIDOK STOŁU 3: PALETY MIX (SZKIC OBOK KAŻDEGO MIX-A + 1 PRZYCISK ZBIORCZY + PUSTE MHD) -->
+        <div class="sec-box" style="margin-bottom:0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                <h3 style="margin:0;">🧩 Palety MIX wyliczone dla Stołu 3 ({{ palety_mix_stol3|length }})</h3>
+                <input type="text" id="filtrPaletyMixKart" onkeyup="filtrujPaletyMixKart()" placeholder="🔍 Filtruj paletę: nr zlecenia, paleta #1/#2, klient, W, nazwa..." style="max-width:420px; margin:0;">
+            </div>
+            {% if palety_mix_stol3 %}
+                {% for pm in palety_mix_stol3 %}
+                {% set w_codes_p = pm.pozycje_palety | map(attribute='zam.indeks_w') | join(' ') %}
+                {% set w_names_p = pm.pozycje_palety | map(attribute='zam.nazwa_w') | join(' ') %}
+                {% set paleta_typ_hdr = (pm.pozycje_palety[0].zam and katalog_w_map.get(pm.pozycje_palety[0].zam.indeks_w) and katalog_w_map.get(pm.pozycje_palety[0].zam.indeks_w).typ_palety) or 'EUR' %}
+                <div id="mix-card-{{ pm.klucz }}" class="order-card mix-palette-card" data-search="paleta mix #{{ pm.nr_palety }} zlecenie {{ pm.nr_zlecenia }} {{ pm.klient }} {{ w_codes_p }} {{ w_names_p }}" style="background:#fff; border:2px solid #8b5cf6; padding:16px; margin-bottom:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid #ede9fe; padding-bottom:10px; margin-bottom:12px;">
+                        <div>
+                            <div style="font-size:17px; font-weight:bold; color:#4c1d95;">🧩 PALETA MIX #{{ pm.nr_palety }} z {{ pm.liczba_palet_mix }} — Zlecenie: {{ pm.nr_zlecenia }}</div>
+                            <div style="font-size:12.5px; color:#475569; margin-top:2px;">
+                                Klient: <b>{{ pm.klient }}</b> ({{ pm.oddzial_klienta or '-' }}) | Wysyłka: <b>{{ pm.data_wysylki }}</b>
+                                {% if pm.firma_transportowa %} | Transport: <b>{{ pm.firma_transportowa }}</b>{% endif %}
+                            </div>
                         </div>
-                        <div style="font-size:12px; font-weight:bold; color:#1e1b4b; margin-top:2px;">{{ z3.indeks_w }} — {{ z3.nazwa_w }}</div>
-                        <div style="font-size:11px; color:#475569; margin-top:2px;">
-                            Klient: <b>{{ z3.klient }}</b> | Ilość: <b>{{ z3.ilosc_spakowana }}/{{ z3.ilosc_w }} {{ z3.jm }}</b>
-                            | Prio: <b>{{ z3.priorytet or 0 }}</b>
-                            {% if kw3 and kw3.typ_palety %} | Paleta: <b>{{ kw3.typ_palety }}</b>{% endif %}
+                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                            <span class="badge b-purple" style="font-size:12.5px;">Wysokość palety: {{ pm.wysokosc_cm }} / 185.0 cm</span>
+                            <span class="badge b-amber" style="font-size:12.5px;">Priorytet: {{ pm.priorytet }}</span>
                         </div>
                     </div>
-                    {% else %}
-                    <p style="color:#64748b; font-size:12.5px;">Brak zleceń przypisanych do Stołu 3 na dzień {{ wybrana_data }}.</p>
-                    {% endfor %}
-                </div>
-            </div>
 
-            <div class="sec-box" style="margin-bottom:0;">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-                    <h3 style="margin:0;">🧩 Palety MIX wyliczone dla Stołu 3 ({{ palety_mix_stol3|length }})</h3>
-                    <input type="text" id="filtrPaletyMixKart" onkeyup="filtrujPaletyMixKart()" placeholder="🔍 Filtruj paletę: nr zlecenia, paleta #1/#2, klient, W..." style="max-width:360px; margin:0;">
-                </div>
-                {% if palety_mix_stol3 %}
-                    {% for pm in palety_mix_stol3 %}
-                    {% set w_codes_p = pm.pozycje_palety | map(attribute='zam.indeks_w') | join(' ') %}
-                    <div class="order-card mix-palette-card" data-search="paleta mix #{{ pm.nr_palety }} zlecenie {{ pm.nr_zlecenia }} {{ pm.klient }} {{ w_codes_p }}" style="background:#fff; border:2px solid #8b5cf6;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                            <div>
-                                <div style="font-size:16px; font-weight:bold; color:#4c1d95;">🧩 PALETA MIX #{{ pm.nr_palety }} z {{ pm.liczba_palet_mix }} — Zlecenie: {{ pm.nr_zlecenia }}</div>
-                                <div style="font-size:12px; color:#475569; margin-top:2px;">
-                                    Klient: <b>{{ pm.klient }}</b> ({{ pm.oddzial_klienta or '-' }}) | Wysyłka: <b>{{ pm.data_wysylki }}</b>
-                                    {% if pm.firma_transportowa %} | Transport: <b>{{ pm.firma_transportowa }}</b>{% endif %}
+                    <div style="display:grid; grid-template-columns: 310px 1fr; gap:16px; align-items:start;">
+                        <!-- LEWA KOLUMNA: JASNY SZKIC PALETY OD DOŁU DO GÓRY -->
+                        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:12px;">
+                            <div style="font-size:12.5px; font-weight:bold; color:#4c1d95; margin-bottom:8px; text-align:center;">
+                                📐 Szkic palety MIX #{{ pm.nr_palety }} (od dołu do góry)
+                            </div>
+                            <div style="display:flex; flex-direction:column-reverse; gap:4px; background:#fff; border:1px dashed #cbd5e1; border-radius:6px; padding:10px;">
+                                <!-- Nośnik na podłodze -->
+                                <div style="background:#475569; color:#fff; text-align:center; font-size:11px; font-weight:bold; padding:5px 6px; border-radius:4px;">
+                                    PALETA {{ paleta_typ_hdr }} (PODŁOGA)
                                 </div>
-                            </div>
-                            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                                <span class="badge b-purple" style="font-size:12px;">Wysokość palety: {{ pm.wysokosc_cm }} / 185.0 cm</span>
-                                <span class="badge b-amber" style="font-size:12px;">Priorytet: {{ pm.priorytet }}</span>
-                            </div>
-                        </div>
-
-                        <div style="background:#f5f3ff; border:1px solid #ddd6fe; border-radius:6px; padding:8px 10px; margin-top:8px; font-size:12px;">
-                            <b>Warstwy na Palecie MIX #{{ pm.nr_palety }}:</b>
-                            {% for blk in pm.bloki %}
-                            <div style="margin-top:2px;">• {{ blk }}</div>
-                            {% endfor %}
-                        </div>
-
-                        <div style="margin-top:10px; font-size:12.5px; font-weight:bold; color:#1e1b4b;">Wyroby W na Palecie MIX #{{ pm.nr_palety }} ({{ pm.pozycje_palety|length }}):</div>
-                        {% for p_entry in pm.pozycje_palety %}
-                        {% set z_item = p_entry.zam %}
-                        {% set kw_i = katalog_w_map.get(z_item.indeks_w) %}
-                        {% set luzy_i = luzy_dla_w_map.get(z_item.indeks_w, []) %}
-                        {% set poz_i = [z_item.ilosc_w - z_item.ilosc_spakowana, 0]|max %}
-                        {% set dom_qty_pal = [p_entry.ilosc_na_palecie, poz_i]|min if poz_i > 0 else p_entry.ilosc_na_palecie %}
-                        <div class="l-item-box" style="{{ 'background:#f0fdf4; border-left-color:#16a34a;' if z_item.status == 'ZAKONCZONE' else '' }}">
-                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                                <div>
-                                    <b>{{ z_item.indeks_w }}</b> — {{ z_item.nazwa_w }}
-                                    <span class="badge b-purple">Na tej palecie: {{ p_entry.ilosc_na_palecie }} {{ z_item.jm }}</span>
-                                    <span class="badge b-slate">Zlecenie razem: {{ z_item.ilosc_spakowana }}/{{ z_item.ilosc_w }} {{ z_item.jm }}</span>
-                                    <span class="badge b-slate">Min. MHD: {{ z_item.data_minimalna or '-' }}</span>
-                                    {% if kw_i %}
-                                        <span class="badge b-purple">Paleta: {{ kw_i.typ_palety or 'EUR' }}</span>
-                                        {% if kw_i.karton_okar %}<span class="badge b-slate">OKAR: {{ kw_i.karton_okar }}</span>{% endif %}
-                                        {% if kw_i.wieczko_okaw %}<span class="badge b-slate">OKAW: {{ kw_i.wieczko_okaw }}</span>{% endif %}
+                                {% for blk in pm.bloki %}
+                                    {% if not loop.first %}
+                                    <div style="background:{{ '#dbeafe' if paleta_typ_hdr == 'CHEP' else '#e2e8f0' }}; color:{{ '#1e40af' if paleta_typ_hdr == 'CHEP' else '#334155' }}; border:1px solid {{ '#93c5fd' if paleta_typ_hdr == 'CHEP' else '#cbd5e1' }}; text-align:center; font-size:10.5px; font-weight:bold; padding:3px 6px; border-radius:3px;">
+                                        ═ PRZEKŁADKA / PALETA {{ paleta_typ_hdr }} ═
+                                    </div>
                                     {% endif %}
-                                </div>
-                                <span class="badge {{ 'b-green' if z_item.status == 'ZAKONCZONE' else 'b-amber' }}">{{ z_item.status }}</span>
+                                    <div style="background:#f5f3ff; border:1.5px solid #8b5cf6; border-radius:5px; padding:7px 9px; font-size:11.5px; color:#1e1b4b; text-align:center;">
+                                        <b>{{ blk }}</b>
+                                    </div>
+                                {% endfor %}
+                            </div>
+                            <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap; margin-top:8px; font-size:11px; color:#475569;">
+                                <span><span style="display:inline-block;width:10px;height:10px;background:#f5f3ff;border:1px solid #8b5cf6;border-radius:2px;"></span> Warstwa W</span>
+                                <span><span style="display:inline-block;width:10px;height:10px;background:{{ '#dbeafe' if paleta_typ_hdr == 'CHEP' else '#e2e8f0' }};border:1px solid {{ '#93c5fd' if paleta_typ_hdr == 'CHEP' else '#cbd5e1' }};border-radius:2px;"></span> Przekładka</span>
+                            </div>
+                        </div>
+
+                        <!-- PRAWA KOLUMNA: JEDEN FORMULARZ ZBIORCZY DLA CAŁEJ PALETY MIX -->
+                        <form method="POST" action="/kompletacja/zatwierdz-mix-zbiorczo" onsubmit="const b=this.querySelector('button[type=submit]'); if(b){b.disabled=true; b.innerText='⏳ Zapisywanie...';}">
+                            <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                            <input type="hidden" name="paleta_mix" value="MIX-{{ pm.nr_palety }}-{{ pm.nr_zlecenia }}">
+                            <input type="hidden" name="kotwica" value="mix-card-{{ pm.klucz }}">
+
+                            <div style="font-size:12.5px; font-weight:bold; color:#1e1b4b; margin-bottom:6px;">
+                                Wyroby W na Palecie MIX #{{ pm.nr_palety }} ({{ pm.pozycje_palety|length }}) — uzupełnij tylko gotowe pozycje i zatwierdź raz:
                             </div>
 
-                            {% if z_item.status != 'ZAKONCZONE' %}
-                            <form method="POST" action="/kompletacja/zatwierdz-pakowanie" style="margin-top:8px;">
-                                <input type="hidden" name="zamowienie_id" value="{{ z_item.id }}">
-                                <input type="hidden" name="stol_nr" value="3">
-                                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
-                                <input type="hidden" name="paleta_mix" value="MIX-{{ pm.nr_palety }}-{{ pm.nr_zlecenia }}">
-                                <div class="row">
+                            {% for p_entry in pm.pozycje_palety %}
+                            {% set z_item = p_entry.zam %}
+                            {% set kw_i = katalog_w_map.get(z_item.indeks_w) %}
+                            {% set luzy_i = luzy_dla_w_map.get(z_item.indeks_w, []) %}
+                            {% set poz_i = [z_item.ilosc_w - z_item.ilosc_spakowana, 0]|max %}
+                            {% set dom_qty_pal = [p_entry.ilosc_na_palecie, poz_i]|min if poz_i > 0 else p_entry.ilosc_na_palecie %}
+                            {% set entry_key = z_item.id ~ '_' ~ loop.index %}
+                            <div class="l-item-box" style="{{ 'background:#f0fdf4; border-left-color:#16a34a;' if z_item.status == 'ZAKONCZONE' else '' }}">
+                                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
                                     <div>
-                                        <label>Ilość zamówiona ({{ z_item.jm }}):</label>
+                                        <b>{{ z_item.indeks_w }}</b> — {{ z_item.nazwa_w }}
+                                        <span class="badge b-purple">Na tej palecie: {{ p_entry.ilosc_na_palecie }} {{ z_item.jm }}</span>
+                                        <span class="badge b-slate">Zlecenie razem: {{ z_item.ilosc_spakowana }}/{{ z_item.ilosc_w }} {{ z_item.jm }}</span>
+                                        <span class="badge b-slate">Min. MHD: {{ z_item.data_minimalna or '-' }}</span>
+                                        {% if kw_i %}
+                                            <span class="badge b-purple">Paleta: {{ kw_i.typ_palety or 'EUR' }}</span>
+                                            {% if kw_i.karton_okar %}<span class="badge b-slate">OKAR: {{ kw_i.karton_okar }}</span>{% endif %}
+                                            {% if kw_i.wieczko_okaw %}<span class="badge b-slate">OKAW: {{ kw_i.wieczko_okaw }}</span>{% endif %}
+                                        {% endif %}
+                                    </div>
+                                    <span class="badge {{ 'b-green' if z_item.status == 'ZAKONCZONE' else 'b-amber' }}">{{ z_item.status }}</span>
+                                </div>
+
+                                {% if z_item.status != 'ZAKONCZONE' %}
+                                <input type="hidden" name="entry_keys[]" value="{{ entry_key }}">
+                                <input type="hidden" name="zam_id_{{ entry_key }}" value="{{ z_item.id }}">
+                                <div class="row" style="margin-top:6px;">
+                                    <div style="max-width:120px;">
+                                        <label>Zamówiona ({{ z_item.jm }}):</label>
                                         <input type="text" value="{{ z_item.ilosc_w }} {{ z_item.jm }}" readonly>
                                     </div>
-                                    <div>
-                                        <label>Ilość spakowana ({{ z_item.jm }}):</label>
-                                        <input type="number" name="ilosc_pakowana" value="{{ dom_qty_pal if dom_qty_pal > 0 else 1 }}" min="1" required>
+                                    <div style="max-width:130px;">
+                                        <label>Spakowana ({{ z_item.jm }}):</label>
+                                        <input type="number" name="ilosc_{{ entry_key }}" value="{{ dom_qty_pal if dom_qty_pal > 0 else 1 }}" min="1">
                                     </div>
                                     {% for lw_i in luzy_i %}
                                     <div>
-                                        <input type="hidden" name="l_indeks[]" value="{{ lw_i.indeks_luzu }}">
-                                        <input type="hidden" name="l_nazwa[]" value="{{ lw_i.nazwa_luzu }}">
-                                        <input type="hidden" name="l_przelicznik[]" value="{{ lw_i.ilosc_na_w }}">
+                                        <input type="hidden" name="l_indeks_{{ entry_key }}[]" value="{{ lw_i.indeks_luzu }}">
+                                        <input type="hidden" name="l_nazwa_{{ entry_key }}[]" value="{{ lw_i.nazwa_luzu }}">
+                                        <input type="hidden" name="l_przelicznik_{{ entry_key }}[]" value="{{ lw_i.ilosc_na_w }}">
                                         <label>Data MHD ({{ lw_i.indeks_luzu }}):</label>
-                                        <input type="date" name="l_mhd[]" value="{{ z_item.data_minimalna }}" required>
+                                        <input type="date" name="l_mhd_{{ entry_key }}[]" value="">
                                     </div>
                                     <div>
                                         <label>Partia ({{ lw_i.indeks_luzu }}):</label>
-                                        <input type="text" name="l_partia[]" placeholder="Nr partii L..." required>
+                                        <input type="text" name="l_partia_{{ entry_key }}[]" placeholder="Nr partii L...">
                                     </div>
                                     {% endfor %}
-                                    <div style="flex:0 0 auto;">
-                                        <button type="submit" class="btn-nav btn-green" style="padding:8px 14px;">✅ Zatwierdź W</button>
-                                    </div>
                                 </div>
-                            </form>
-                            {% endif %}
-                        </div>
-                        {% endfor %}
+                                {% endif %}
+                            </div>
+                            {% endfor %}
+
+                            <div class="row" style="margin-top:10px; align-items:flex-end;">
+                                <div style="max-width:160px;">
+                                    <label>Zmiana:</label>
+                                    <select name="zmiana">
+                                        <option value="1" {{ 'selected' if wypr_zmiana != '2' else '' }}>Zmiana 1</option>
+                                        <option value="2" {{ 'selected' if wypr_zmiana == '2' else '' }}>Zmiana 2</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label>Uwagi operatora (opcjonalnie):</label>
+                                    <input type="text" name="uwagi" placeholder="np. Paleta MIX sprawdzona">
+                                </div>
+                                <div style="flex:0 0 auto;">
+                                    <button type="submit" class="btn-nav btn-green" style="padding:10px 18px; font-size:14px;">✅ Zatwierdź wprowadzone</button>
+                                </div>
+                            </div>
+                            <div style="font-size:11.5px; color:#64748b; margin-top:6px;">
+                                ℹ️ Pozycje z pustą datą MHD lub pustym numerem partii L nie zostaną zapisane — zostaną otwarte do dokończenia.
+                            </div>
+                        </form>
                     </div>
-                    {% endfor %}
-                {% else %}
-                    <p style="color:#64748b; font-size:13px;">Brak pozycji MIX z uzupełnioną wysokością warstwy na Stole 3 dla daty {{ wybrana_data }}.</p>
-                {% endif %}
-            </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <p style="color:#64748b; font-size:13px;">Brak pozycji MIX z uzupełnioną wysokością warstwy na Stole 3 dla daty {{ wybrana_data }}.</p>
+            {% endif %}
         </div>
 
         {% else %}
@@ -6307,6 +6329,150 @@ def kompletacja_usun_zlecenie(zam_id):
         db.session.delete(zam)
         db.session.commit()
     return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat="Usunięto zlecenie."))
+
+@app.route('/kompletacja/zatwierdz-mix-zbiorczo', methods=['POST'])
+def kompletacja_zatwierdz_mix_zbiorczo():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_powrotu = request.form.get('data_powrotu', teraz_pl().strftime('%Y-%m-%d'))
+    paleta_mix = (request.form.get('paleta_mix') or '').strip()
+    zmiana = (request.form.get('zmiana') or '1').strip()
+    uwagi = (request.form.get('uwagi') or '').strip()
+    kotwica = (request.form.get('kotwica') or '').strip()
+    operator_login = session.get('pelna_nazwa') or session.get('user')
+    now_dt = teraz_pl()
+    godzina = now_dt.strftime('%H:%M')
+
+    entry_keys = request.form.getlist('entry_keys[]')
+    zapisano_w = 0
+    niekompletne_w = []
+
+    for ek in entry_keys:
+        zam_id_raw = (request.form.get(f'zam_id_{ek}') or '').strip()
+        if not zam_id_raw.isdigit():
+            continue
+        zam = KompletacjaZamowienieModel.query.get(int(zam_id_raw))
+        if not zam or zam.status == 'ZAKONCZONE':
+            continue
+
+        try:
+            ilosc_pak = int(request.form.get(f'ilosc_{ek}') or 0)
+        except ValueError:
+            ilosc_pak = 0
+
+        l_indeksy = request.form.getlist(f'l_indeks_{ek}[]')
+        l_nazwy = request.form.getlist(f'l_nazwa_{ek}[]')
+        l_przeliczniki = request.form.getlist(f'l_przelicznik_{ek}[]')
+        l_mhd = request.form.getlist(f'l_mhd_{ek}[]')
+        l_partie = request.form.getlist(f'l_partia_{ek}[]')
+
+        # Kryterium zapisu: ilosc > 0 oraz WSZYSTKIE L przypisane do tego W muszą mieć niepuste MHD i niepustą partię
+        if ilosc_pak <= 0:
+            niekompletne_w.append(zam.indeks_w)
+            continue
+
+        if l_indeksy:
+            kompletne = True
+            for i_l in range(len(l_indeksy)):
+                m_val = (l_mhd[i_l] if i_l < len(l_mhd) else '').strip()
+                p_val = (l_partie[i_l] if i_l < len(l_partie) else '').strip()
+                if not m_val or not p_val:
+                    kompletne = False
+                    break
+            if not kompletne:
+                niekompletne_w.append(zam.indeks_w)
+                continue
+
+        kw = KompletacjaKatalogWModel.query.get(zam.indeks_w)
+        grupa_id = f"MIX_{zam.id}_{now_dt.strftime('%Y%m%d%H%M%S')}"
+
+        if l_indeksy:
+            for i_l, idx_l in enumerate(l_indeksy):
+                try:
+                    przel = max(1, int(l_przeliczniki[i_l]))
+                except (ValueError, IndexError):
+                    przel = 1
+                db.session.add(KompletacjaHistoriaModel(
+                    zamowienie_id=zam.id,
+                    grupa_pakowania_id=grupa_id,
+                    data_kompletacji=data_powrotu,
+                    godzina=godzina,
+                    zmiana=zmiana,
+                    stol_nr='3',
+                    nr_zlecenia=zam.nr_zlecenia or '',
+                    klient=zam.klient or '',
+                    oddzial_klienta=zam.oddzial_klienta or '',
+                    firma_transportowa=zam.firma_transportowa or '',
+                    rodzaj_kompletacji='MIX_LUZOW',
+                    indeks_w=zam.indeks_w,
+                    nazwa_w=zam.nazwa_w,
+                    indeks_luzu=idx_l,
+                    nazwa_luzu=(l_nazwy[i_l] if i_l < len(l_nazwy) else '').strip(),
+                    ilosc_luzu_spakowana=ilosc_pak * przel,
+                    ilosc_zamowiona=zam.ilosc_w,
+                    ilosc_spakowana=ilosc_pak,
+                    jm=zam.jm or 'szt.',
+                    data_minimalna=zam.data_minimalna or '',
+                    data_przydatnosci_spakowana=(l_mhd[i_l] if i_l < len(l_mhd) else '').strip(),
+                    numer_partii=(l_partie[i_l] if i_l < len(l_partie) else '').strip(),
+                    paleta_mix=paleta_mix,
+                    karton_okar=kw.karton_okar if kw else '',
+                    wieczko_okaw=kw.wieczko_okaw if kw else '',
+                    typ_palety=kw.typ_palety if kw else '',
+                    operator=operator_login,
+                    uwagi=uwagi
+                ))
+        else:
+            db.session.add(KompletacjaHistoriaModel(
+                zamowienie_id=zam.id,
+                grupa_pakowania_id=grupa_id,
+                data_kompletacji=data_powrotu,
+                godzina=godzina,
+                zmiana=zmiana,
+                stol_nr='3',
+                nr_zlecenia=zam.nr_zlecenia or '',
+                klient=zam.klient or '',
+                oddzial_klienta=zam.oddzial_klienta or '',
+                firma_transportowa=zam.firma_transportowa or '',
+                rodzaj_kompletacji='MIX_LUZOW',
+                indeks_w=zam.indeks_w,
+                nazwa_w=zam.nazwa_w,
+                indeks_luzu='',
+                nazwa_luzu='',
+                ilosc_luzu_spakowana=ilosc_pak,
+                ilosc_zamowiona=zam.ilosc_w,
+                ilosc_spakowana=ilosc_pak,
+                jm=zam.jm or 'szt.',
+                data_minimalna=zam.data_minimalna or '',
+                data_przydatnosci_spakowana='',
+                numer_partii='',
+                paleta_mix=paleta_mix,
+                karton_okar=kw.karton_okar if kw else '',
+                wieczko_okaw=kw.wieczko_okaw if kw else '',
+                typ_palety=kw.typ_palety if kw else '',
+                operator=operator_login,
+                uwagi=uwagi
+            ))
+
+        zam.ilosc_spakowana = int(zam.ilosc_spakowana or 0) + ilosc_pak
+        if zam.ilosc_spakowana >= int(zam.ilosc_w or 0):
+            zam.status = 'ZAKONCZONE'
+        else:
+            zam.status = 'W_TRAKCIE'
+        zapisano_w += 1
+
+    if zapisano_w > 0:
+        db.session.commit()
+        msg = f"Zapisano {zapisano_w} z {len(entry_keys)} pozycji na {paleta_mix or 'palecie MIX'}."
+        if niekompletne_w:
+            msg += f" Pozostawiono do uzupełnienia (brak MHD lub partii L): {', '.join(niekompletne_w)}."
+        target = url_for('kompletacja_view', tab='stoly', data=data_powrotu, komunikat=msg)
+    else:
+        target = url_for('kompletacja_view', tab='stoly', data=data_powrotu, blad="Nie zapisano żadnej pozycji — uzupełnij Data MHD oraz Partia L dla przynajmniej jednego wyrobu W.")
+
+    if kotwica:
+        target += f"#{kotwica}"
+    return redirect(target)
 
 @app.route('/kompletacja/zatwierdz-pakowanie', methods=['POST'])
 def kompletacja_zatwierdz_pakowanie():
