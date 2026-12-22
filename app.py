@@ -3901,11 +3901,7 @@ KONCOWKI_TEMPLATE = """
                 {% endfor %}
             </table>
             <div class="summary-box">{{ t.lacznie }} {{ suma_sztuk }} szt.</div>
-        {% else %}
-            <div style="text-align: center; padding: 40px; color: #dc3545;"><h3>⚠️ {{ t.brak_dostepu }}</h3></div>
-        {% endif %}
-
-    {% elif aktywna_karta == 'wozek' %}
+        {% elif linia == 'wozek' %}
         <div class="sec-box" style="background:#f5f3ff; border:2px solid #7c3aed;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                 <div>
@@ -4154,6 +4150,10 @@ KONCOWKI_TEMPLATE = """
             }
             window.addEventListener('DOMContentLoaded', aktualizujKreatorWG);
         </script>
+
+        {% else %}
+            <div style="text-align: center; padding: 40px; color: #dc3545;"><h3>⚠️ {{ t.brak_dostepu }}</h3></div>
+        {% endif %}
 
     {% endif %}
 </div>
