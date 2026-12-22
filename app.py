@@ -5039,6 +5039,7 @@ KOMPLETACJA_TEMPLATE = """
             }
         </script>
     {% elif aktywna_karta == 'wozek' %}
+        {% set tryb_wozek = request.args.get('proc') or session.get('wozek_proc') or 'odlozenie' %}
         <datalist id="dl_luzy_katalog">
             {% for lz in magazyn_luzy %}
             <option value="{{ lz.indeks_luzu }}">{{ lz.indeks_luzu }} — {{ lz.nazwa_luzu }}</option>
@@ -5049,130 +5050,137 @@ KOMPLETACJA_TEMPLATE = """
                 <div>
                     <h3 style="margin:0; color:#4c1d95;">🚜 Widok Wózkowego — Przesunięcia i Lokalizacje WG</h3>
                     <p style="font-size:12.5px; color:#475569; margin:4px 0 0 0;">
-                        Skanuj QR nośnika (z końcówek linii) oraz lokalizację <b>WG-R[1-4]-&lt;przęsło&gt;-&lt;000|001&gt;-&lt;A|B|C&gt;</b> (wyjątki: <b>R1-001</b> i <b>R4-001</b> tylko A/B) lub awaryjnie <b>WG-BUFOR</b>.
+                        Wybierz proces z listy i skanuj QR nośnika oraz lokalizację <b>WG-R[1-4]-&lt;przęsło&gt;-&lt;000|001&gt;-&lt;A|B|C&gt;</b> lub <b>WG-BUFOR</b>.
                     </p>
                 </div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <button type="button" class="btn-nav btn-purple" onclick="otworzSkanerKamery('wozek_qr_input', '📷 Skanuj QR nośnika', (v)=>{ parsujQrWozek(v); })">📷 Skanuj QR nośnika</button>
-                    <button type="button" class="btn-nav btn-blue" onclick="otworzSkanerKamery('wozek_lok_input', '📷 Skanuj lokalizację WG', null)">📷 Skanuj lokalizację</button>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                    <label for="wozek_proc_select" style="margin:0; font-size:12.5px; color:#4c1d95;">Proces:</label>
+                    <select id="wozek_proc_select" onchange="zmienProcesWozka(this.value)" style="width:auto; min-width:240px; margin:0; font-weight:bold;">
+                        <option value="odlozenie" {{ 'selected' if tryb_wozek != 'na_stol' else '' }}>📦 Odłożenie / Przesunięcie na WG</option>
+                        <option value="na_stol" {{ 'selected' if tryb_wozek == 'na_stol' else '' }}>🪑 Podstawienie / Pobranie na Stół</option>
+                    </select>
                 </div>
             </div>
         </div>
 
-        <div class="editor-grid">
-            <div class="sub-card">
-                <h4>📦 Przyjęcie / Odłożenie / Przesunięcie nośnika na WG</h4>
-                <form method="POST" action="/kompletacja/wozek/ruch">
-                    <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
-                    <div class="row">
-                        <div>
-                            <label>Kod nośnika / QR (z etykiety):</label>
-                            <input type="text" id="wozek_qr_input" name="kod_nosnika" placeholder="Skanuj QR lub wpisz ID..." onchange="parsujQrWozek(this.value)">
-                        </div>
-                        <div>
-                            <label>Typ ruchu:</label>
-                            <select name="typ_ruchu">
-                                <option value="ODLOZENIE">Odłożenie na WG</option>
-                                <option value="PRZESUNIECIE">Przesunięcie między lokalizacjami</option>
-                                <option value="PRZYJECIE_RECZNIE">Przyjęcie ręczne (nowy nośnik)</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="row">
-                        <div>
-                            <label>Indeks luzu (L):</label>
-                            <input type="text" id="wozek_l_input" name="indeks_luzu" list="dl_luzy_katalog" placeholder="np. LWRA-0400-0031">
-                        </div>
-                        <div>
-                            <label>Ilość (szt.):</label>
-                            <input type="number" id="wozek_qty_input" name="ilosc" min="0" value="0">
-                        </div>
-                        <div>
-                            <label>Data MHD:</label>
-                            <input type="date" id="wozek_mhd_input" name="data_przydatnosci">
-                        </div>
-                        <div>
-                            <label>Partia:</label>
-                            <input type="text" id="wozek_partia_input" name="numer_partii" placeholder="Nr partii...">
-                        </div>
-                    </div>
-
-                    <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px; margin-top:10px;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                            <b style="font-size:12.5px; color:#1e293b;">📍 Lokalizacja docelowa WG:</b>
-                            <button type="button" onclick="ustawBuforWG()" class="btn-nav" style="background:#fef3c7; color:#92400e; border:1px solid #f59e0b; padding:4px 10px; font-size:12px;">⚠️ Awaryjnie: WG-BUFOR</button>
-                        </div>
-                        <div class="row" style="margin-top:6px;">
-                            <div>
-                                <label>Rząd:</label>
-                                <select id="wg_rzad" onchange="aktualizujKreatorWG()">
-                                    <option value="R1">R1</option><option value="R2">R2</option><option value="R3">R3</option><option value="R4" selected>R4</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label>Przęsło:</label>
-                                <select id="wg_przeslo" onchange="aktualizujKreatorWG()"></select>
-                            </div>
-                            <div>
-                                <label>Poziom:</label>
-                                <select id="wg_poziom" onchange="aktualizujKreatorWG()">
-                                    <option value="000" selected>000 (podłoga)</option>
-                                    <option value="001">001 (1. piętro)</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label>Miejsce:</label>
-                                <select id="wg_miejsce" onchange="aktualizujKreatorWG()"></select>
-                            </div>
-                        </div>
-                        <label style="margin-top:8px;">Kod lokalizacji (do skanera lub kreatora):</label>
-                        <input type="text" id="wozek_lok_input" name="lokalizacja_do" value="WG-R4-001-000-A" required>
-                    </div>
-
-                    <button type="submit" class="btn-nav btn-green" style="width:100%; justify-content:center; padding:11px; margin-top:12px;">✅ Zapisz odłożenie / przesunięcie na WG</button>
-                </form>
-            </div>
-
-            <div class="sub-card">
-                <h4>🪑 Podstawienie / Pobranie na Stół (z blokadą złego L + przycisk lidera)</h4>
-                <form method="POST" action="/kompletacja/wozek/na-stol">
-                    <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
-                    <div class="row">
-                        <div>
-                            <label>Kod nośnika (z aktywnego stanu):</label>
-                            <input type="text" name="kod_nosnika" list="dl_nosniki_aktywne" placeholder="Skanuj lub wybierz nośnik...">
-                        </div>
-                        <div>
-                            <label>Lub indeks luzu (L):</label>
-                            <input type="text" name="indeks_luzu" list="dl_luzy_katalog" placeholder="np. LWRA-0400-0031">
-                        </div>
-                    </div>
-                    <div class="row">
-                        <div>
-                            <label>Stół docelowy:</label>
-                            <select name="stol_nr" required>
-                                <option value="1">Stół 1</option>
-                                <option value="2">Stół 2</option>
-                                <option value="3">Stół 3 (MIX)</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label>Ilość pobierana (szt.):</label>
-                            <input type="number" name="ilosc_pobrana" min="1" value="1" required>
-                        </div>
-                    </div>
-                    <div style="background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:10px; margin-top:10px;">
-                        <label style="margin-top:0; color:#9a3412;">👑 Powód wymuszenia (wymagane tylko przy przycisku lidera):</label>
-                        <input type="text" name="powod_wymuszenia" placeholder="np. Zatwierdzony zamiennik L przez lidera...">
-                        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
-                            <button type="submit" name="akcja_lidera" value="0" class="btn-nav btn-purple" style="flex:1; justify-content:center; padding:10px;">🚚 Pobierz na stół (walidacja L)</button>
-                            <button type="submit" name="akcja_lidera" value="1" class="btn-nav" style="background:#dc2626; color:#fff; padding:10px 14px;" onclick="return confirm('Wymusić podstawienie niezgodnego L jako lider?')">👑 Wymuś (Lider)</button>
-                        </div>
-                    </div>
-                </form>
-                <div style="font-size:11.5px; color:#64748b; margin-top:8px;">
-                    ℹ️ Jeśli nośnik nie ma kodu/stanu (starszy obieg), kompletacja nie jest blokowana — na stole operator wpisze partię i MHD ręcznie.
+        <div id="panel_wozek_odlozenie" class="sub-card" style="{{ 'display:none;' if tryb_wozek == 'na_stol' else '' }}">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                <h4 style="margin:0; border:none; padding:0;">📦 Przyjęcie / Odłożenie / Przesunięcie nośnika na WG</h4>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button type="button" class="btn-nav btn-purple" style="padding:5px 10px; font-size:12px;" onclick="otworzSkanerKamery('wozek_qr_input', '📷 Skanuj QR nośnika', (v)=>{ parsujQrWozek(v); })">📷 QR nośnika</button>
+                    <button type="button" class="btn-nav btn-blue" style="padding:5px 10px; font-size:12px;" onclick="otworzSkanerKamery('wozek_lok_input', '📷 Skanuj lokalizację WG', null)">📷 Lokalizacja</button>
                 </div>
+            </div>
+            <form method="POST" action="/kompletacja/wozek/ruch">
+                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                <div class="row">
+                    <div>
+                        <label>Kod nośnika / QR (z etykiety):</label>
+                        <input type="text" id="wozek_qr_input" name="kod_nosnika" placeholder="Skanuj QR lub wpisz ID..." onchange="parsujQrWozek(this.value)">
+                    </div>
+                    <div>
+                        <label>Typ ruchu:</label>
+                        <select name="typ_ruchu">
+                            <option value="ODLOZENIE">Odłożenie na WG</option>
+                            <option value="PRZESUNIECIE">Przesunięcie między lokalizacjami</option>
+                            <option value="PRZYJECIE_RECZNIE">Przyjęcie ręczne (nowy nośnik)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="row">
+                    <div>
+                        <label>Indeks luzu (L):</label>
+                        <input type="text" id="wozek_l_input" name="indeks_luzu" list="dl_luzy_katalog" placeholder="np. LWRA-0400-0031">
+                    </div>
+                    <div>
+                        <label>Ilość (szt.):</label>
+                        <input type="number" id="wozek_qty_input" name="ilosc" min="0" value="0">
+                    </div>
+                    <div>
+                        <label>Data MHD:</label>
+                        <input type="date" id="wozek_mhd_input" name="data_przydatnosci">
+                    </div>
+                    <div>
+                        <label>Partia:</label>
+                        <input type="text" id="wozek_partia_input" name="numer_partii" placeholder="Nr partii...">
+                    </div>
+                </div>
+
+                <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px; margin-top:10px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                        <b style="font-size:12.5px; color:#1e293b;">📍 Lokalizacja docelowa WG:</b>
+                        <button type="button" onclick="ustawBuforWG()" class="btn-nav" style="background:#fef3c7; color:#92400e; border:1px solid #f59e0b; padding:4px 10px; font-size:12px;">⚠️ Awaryjnie: WG-BUFOR</button>
+                    </div>
+                    <div class="row" style="margin-top:6px;">
+                        <div>
+                            <label>Rząd:</label>
+                            <select id="wg_rzad" onchange="aktualizujKreatorWG()">
+                                <option value="R1">R1</option><option value="R2">R2</option><option value="R3">R3</option><option value="R4" selected>R4</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>Przęsło:</label>
+                            <select id="wg_przeslo" onchange="aktualizujKreatorWG()"></select>
+                        </div>
+                        <div>
+                            <label>Poziom:</label>
+                            <select id="wg_poziom" onchange="aktualizujKreatorWG()">
+                                <option value="000" selected>000 (podłoga)</option>
+                                <option value="001">001 (1. piętro)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>Miejsce:</label>
+                            <select id="wg_miejsce" onchange="aktualizujKreatorWG()"></select>
+                        </div>
+                    </div>
+                    <label style="margin-top:8px;">Kod lokalizacji (do skanera lub kreatora):</label>
+                    <input type="text" id="wozek_lok_input" name="lokalizacja_do" value="WG-R4-001-000-A" required>
+                </div>
+
+                <button type="submit" class="btn-nav btn-green" style="width:100%; justify-content:center; padding:12px; margin-top:12px; font-size:15px;">✅ Zapisz odłożenie / przesunięcie na WG</button>
+            </form>
+        </div>
+
+        <div id="panel_wozek_na_stol" class="sub-card" style="{{ 'display:none;' if tryb_wozek != 'na_stol' else '' }}">
+            <h4>🪑 Podstawienie / Pobranie na Stół (z blokadą złego L + przycisk lidera)</h4>
+            <form method="POST" action="/kompletacja/wozek/na-stol">
+                <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                <div class="row">
+                    <div>
+                        <label>Kod nośnika (z aktywnego stanu):</label>
+                        <input type="text" name="kod_nosnika" list="dl_nosniki_aktywne" placeholder="Skanuj lub wybierz nośnik...">
+                    </div>
+                    <div>
+                        <label>Lub indeks luzu (L):</label>
+                        <input type="text" name="indeks_luzu" list="dl_luzy_katalog" placeholder="np. LWRA-0400-0031">
+                    </div>
+                </div>
+                <div class="row">
+                    <div>
+                        <label>Stół docelowy:</label>
+                        <select name="stol_nr" required>
+                            <option value="1">Stół 1</option>
+                            <option value="2">Stół 2</option>
+                            <option value="3">Stół 3 (MIX)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label>Ilość pobierana (szt.):</label>
+                        <input type="number" name="ilosc_pobrana" min="1" value="1" required>
+                    </div>
+                </div>
+                <div style="background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:10px; margin-top:10px;">
+                    <label style="margin-top:0; color:#9a3412;">👑 Powód wymuszenia (wymagane tylko przy przycisku lidera):</label>
+                    <input type="text" name="powod_wymuszenia" placeholder="np. Zatwierdzony zamiennik L przez lidera...">
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+                        <button type="submit" name="akcja_lidera" value="0" class="btn-nav btn-purple" style="flex:1; justify-content:center; padding:12px;">🚚 Pobierz na stół (walidacja L)</button>
+                        <button type="submit" name="akcja_lidera" value="1" class="btn-nav" style="background:#dc2626; color:#fff; padding:12px 14px;" onclick="return confirm('Wymusić podstawienie niezgodnego L jako lider?')">👑 Wymuś (Lider)</button>
+                    </div>
+                </div>
+            </form>
+            <div style="font-size:11.5px; color:#64748b; margin-top:8px;">
+                ℹ️ Jeśli nośnik nie ma kodu/stanu (starszy obieg), kompletacja nie jest blokowana — na stole operator wpisze partię i MHD ręcznie.
             </div>
         </div>
 
@@ -5182,9 +5190,9 @@ KOMPLETACJA_TEMPLATE = """
             {% endfor %}
         </datalist>
 
-        <div class="sec-box" style="margin-top:16px;">
-            <h3>📍 Aktywne nośniki i lokalizacje WG ({{ nosniki_aktywne|length }})</h3>
-            <div style="overflow-x:auto;">
+        <details class="sec-box" style="margin-top:16px;">
+            <summary style="cursor:pointer; font-weight:bold; color:#4c1d95;">📍 Aktywne nośniki i lokalizacje WG ({{ nosniki_aktywne|length }})</summary>
+            <div style="overflow-x:auto; margin-top:10px;">
                 <table>
                     <thead>
                         <tr><th>Kod nośnika</th><th>Indeks L</th><th>Nazwa</th><th>Ilość bieżąca</th><th>MHD</th><th>Partia</th><th>Lokalizacja WG</th><th>Akcja</th></tr>
@@ -5199,7 +5207,7 @@ KOMPLETACJA_TEMPLATE = """
                             <td>{{ n.data_przydatnosci or '-' }}</td>
                             <td>{{ n.numer_partii or '-' }}</td>
                             <td><span class="badge {{ 'b-amber' if n.lokalizacja == 'WG-BUFOR' else 'b-purple' }}">{{ n.lokalizacja }}</span></td>
-                            <td><button type="button" class="btn-nav btn-outline-purple" style="padding:3px 8px; font-size:11px;" onclick="document.getElementById('wozek_qr_input').value='{{ n.kod_nosnika }}'; parsujQrWozek('{{ n.kod_nosnika }}');">Wybierz</button></td>
+                            <td><button type="button" class="btn-nav btn-outline-purple" style="padding:3px 8px; font-size:11px;" onclick="zmienProcesWozka('odlozenie'); document.getElementById('wozek_qr_input').value='{{ n.kod_nosnika }}'; parsujQrWozek('{{ n.kod_nosnika }}');">Wybierz</button></td>
                         </tr>
                         {% else %}
                         <tr><td colspan="8" style="text-align:center; color:#64748b;">Brak aktywnych nośników na WG.</td></tr>
@@ -5207,11 +5215,11 @@ KOMPLETACJA_TEMPLATE = """
                     </tbody>
                 </table>
             </div>
-        </div>
+        </details>
 
-        <div class="sec-box">
-            <h3>📜 Ostatnie ruchy wózkowego ({{ ruchy_magazynowe|length }})</h3>
-            <div style="overflow-x:auto;">
+        <details class="sec-box">
+            <summary style="cursor:pointer; font-weight:bold; color:#4c1d95;">📜 Ostatnie ruchy wózkowego ({{ ruchy_magazynowe|length }})</summary>
+            <div style="overflow-x:auto; margin-top:10px;">
                 <table>
                     <thead>
                         <tr><th>Godz.</th><th>Typ</th><th>Nośnik</th><th>Luz L</th><th>Ilość</th><th>Z</th><th>Do</th><th>Stół / W</th><th>Lider</th><th>Operator</th></tr>
@@ -5236,10 +5244,19 @@ KOMPLETACJA_TEMPLATE = """
                     </tbody>
                 </table>
             </div>
-        </div>
+        </details>
 
         <script>
             const WG_MAX_PRZESLA = { R1: 9, R2: 6, R3: 7, R4: 8 };
+            function zmienProcesWozka(proc) {
+                const pOd = document.getElementById('panel_wozek_odlozenie');
+                const pSt = document.getElementById('panel_wozek_na_stol');
+                const sel = document.getElementById('wozek_proc_select');
+                if (sel && sel.value !== proc) sel.value = proc;
+                if (pOd) pOd.style.display = (proc === 'na_stol') ? 'none' : 'block';
+                if (pSt) pSt.style.display = (proc === 'na_stol') ? 'block' : 'none';
+                try { localStorage.setItem('wozek_proc_mode', proc); } catch (e) {}
+            }
             function aktualizujKreatorWG() {
                 const rz = document.getElementById('wg_rzad')?.value || 'R4';
                 const prSel = document.getElementById('wg_przeslo');
@@ -5290,7 +5307,16 @@ KOMPLETACJA_TEMPLATE = """
                     if (k === 'P' && document.getElementById('wozek_partia_input')) document.getElementById('wozek_partia_input').value = v;
                 });
             }
-            window.addEventListener('DOMContentLoaded', aktualizujKreatorWG);
+            window.addEventListener('DOMContentLoaded', () => {
+                aktualizujKreatorWG();
+                const urlParams = new URLSearchParams(window.location.search);
+                if (!urlParams.get('proc')) {
+                    try {
+                        const saved = localStorage.getItem('wozek_proc_mode');
+                        if (saved === 'na_stol' || saved === 'odlozenie') zmienProcesWozka(saved);
+                    } catch (e) {}
+                }
+            });
         </script>
 
     {% endif %}
@@ -5343,6 +5369,10 @@ def login():
         session['modul'] = modul
         if modul == 'produkcja':
             return redirect(url_for('produkcja_view'))
+        if user_db.rola == 'wozkowy' or 'wozek_only' in dostep_lista:
+            session['modul'] = 'kompletacja'
+            session['wozkowy_kiosk'] = True
+            return redirect(url_for('kompletacja_view', tab='wozek'))
         if modul == 'kompletacja':
             return redirect(url_for('kompletacja_view'))
         return redirect(url_for('index'))
@@ -5965,6 +5995,9 @@ def kompletacja_view():
         if aktywna_karta not in ['stoly', 'zlecenia', 'katalog', 'wozek']:
             aktywna_karta = 'stoly'
         edit_w_id = (request.args.get('edit_w') or '').strip()
+        wozkowy_kiosk = (rola == 'wozkowy') or ('wozek_only' in dostep_lista) or bool(session.get('wozkowy_kiosk'))
+        if wozkowy_kiosk:
+            aktywna_karta = 'wozek'
         komunikat = request.args.get('komunikat')
         blad = request.args.get('blad')
 
@@ -6187,7 +6220,7 @@ def kompletacja_view():
             t=t, lang=lang, pelna_nazwa=session.get('pelna_nazwa'), role=rola,
             wypr_zmiana=session.get('wybrana_zmiana', '1'),
             aktywny_stol=session.get('aktywny_stol'),
-            kiosk_zablokowany=kiosk_zablokowany,
+            kiosk_zablokowany=(kiosk_zablokowany or (rola == 'wozkowy') or ('wozek_only' in dostep_lista)),
             podglad_stolow_live=podglad_stolow_live,
             palety_mix_stol3=palety_mix_stol3,
             wybrana_data=wybrana_data, aktywna_karta=aktywna_karta,
@@ -7667,6 +7700,7 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
 <head>
     <meta charset="UTF-8">
     <title>Etykieta Paletowa 90x100 mm — {{ d.indeks_luzu }}</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         @page {
             size: 90mm 100mm;
@@ -7716,7 +7750,6 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
         .btn-pdf { background: #dc2626; color: #ffffff; }
         .btn-close { background: #cbd5e1; color: #0f172a; }
 
-        /* Dokładnie 90 mm szerokości i 100 mm wysokości */
         .label-90x100 {
             width: 90mm;
             min-width: 90mm;
@@ -7736,275 +7769,203 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
         .lbl-header {
             background: #0f172a;
             color: #ffffff;
-            padding: 1.6mm 2.2mm;
+            padding: 1.6mm 2.4mm;
             display: flex;
             justify-content: space-between;
             align-items: center;
-        }
-        .lbl-header-title {
             font-size: 8.5pt;
             font-weight: 800;
-            letter-spacing: 0.3px;
+            letter-spacing: 0.4px;
         }
-        .lbl-header-size {
-            font-size: 7pt;
-            color: #cbd5e1;
-            font-weight: 700;
-        }
-        .box {
-            border: 0.35mm solid #64748b;
-            padding: 1.3mm 2mm;
-            background: #ffffff;
-        }
-        .box-strong {
-            border: 0.55mm solid #0f172a;
+        .lbl-box {
+            border: 0.35mm solid #0f172a;
+            padding: 1.4mm 2.2mm;
             background: #f8fafc;
         }
-        .field-cap {
-            font-size: 6pt;
-            font-weight: 800;
-            color: #475569;
+        .lbl-box-strong {
+            border: 0.5mm solid #0f172a;
+            background: #ffffff;
+        }
+        .lbl-caption {
+            font-size: 6.2pt;
+            font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: 0.25px;
-            margin-bottom: 0.4mm;
+            color: #475569;
+            margin-bottom: 0.5mm;
         }
-        .val-l {
-            font-size: 15.5pt;
+        .lbl-l-code {
+            font-size: 14.5pt;
             font-weight: 900;
-            font-family: 'Courier New', monospace;
             color: #0f172a;
-            text-align: center;
-            letter-spacing: 0.4px;
-            line-height: 1.1;
+            font-family: Consolas, monospace;
+            letter-spacing: 0.5px;
+            line-height: 1.15;
+            word-break: break-all;
         }
-        .val-name {
-            font-size: 8.8pt;
+        .lbl-name {
+            font-size: 9.2pt;
             font-weight: 800;
             color: #0f172a;
-            line-height: 1.18;
-            max-height: 10.5mm;
+            line-height: 1.2;
+            max-height: 11mm;
             overflow: hidden;
         }
-        .grid-2 {
-            display: flex;
+        .lbl-grid-2 {
+            display: grid;
+            grid-template-columns: 1.15fr 0.85fr;
             gap: 1.5mm;
         }
-        .grid-2 > .box:first-child {
-            flex: 1.15;
-            min-width: 0;
-        }
-        .grid-2 > .box:last-child {
-            flex: 0.85;
-            min-width: 0;
-        }
-        .grid-2-eq {
-            display: flex;
-            gap: 1.5mm;
-        }
-        .grid-2-eq > .box {
-            flex: 1;
-            min-width: 0;
-        }
-        .val-country {
-            font-size: 8.5pt;
-            font-weight: 800;
+        .lbl-val-lg {
+            font-size: 12pt;
+            font-weight: 900;
             color: #0f172a;
             line-height: 1.15;
         }
-        .val-qty {
-            font-size: 13pt;
-            font-weight: 900;
-            color: #0f172a;
-            text-align: center;
-            line-height: 1.1;
-        }
-        .val-mono {
-            font-size: 11pt;
-            font-weight: 900;
-            font-family: 'Courier New', monospace;
-            color: #0f172a;
-            text-align: center;
-            line-height: 1.1;
-        }
-        .footer-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: baseline;
-            gap: 3px;
-        }
-        .val-op {
-            font-size: 8.2pt;
+        .lbl-val-md {
+            font-size: 10.2pt;
             font-weight: 800;
             color: #0f172a;
+            line-height: 1.15;
+            font-family: Consolas, monospace;
         }
-        .val-meta {
-            font-size: 6.5pt;
-            font-weight: 700;
-            color: #475569;
-            white-space: nowrap;
+        .lbl-qr-row {
+            display: flex;
+            align-items: center;
+            gap: 2.5mm;
+            border: 0.45mm solid #0f172a;
+            background: #ffffff;
+            padding: 1.6mm 2.2mm;
         }
-
+        .lbl-qr-box {
+            width: 22mm;
+            height: 22mm;
+            min-width: 22mm;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .lbl-qr-box img, .lbl-qr-box canvas {
+            width: 22mm !important;
+            height: 22mm !important;
+        }
+        .lbl-qr-meta {
+            font-size: 6.7pt;
+            color: #334155;
+            line-height: 1.3;
+            word-break: break-all;
+        }
+        .lbl-footer {
+            border-top: 0.35mm solid #0f172a;
+            padding-top: 1.2mm;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            font-size: 7.2pt;
+            color: #0f172a;
+        }
         @media print {
-            @page {
-                size: 90mm 100mm;
-                margin: 0;
-            }
             html, body {
-                width: 90mm !important;
-                height: 100mm !important;
-                margin: 0 !important;
+                width: 90mm;
+                height: 100mm;
                 padding: 0 !important;
-                background: #ffffff !important;
-                display: block !important;
-            }
-            .toolbar {
-                display: none !important;
-            }
-            .label-90x100 {
-                position: fixed !important;
-                left: 0 !important;
-                top: 0 !important;
-                width: 90mm !important;
-                min-width: 90mm !important;
-                max-width: 90mm !important;
-                height: 100mm !important;
-                min-height: 100mm !important;
-                max-height: 100mm !important;
                 margin: 0 !important;
+                background: #ffffff !important;
+            }
+            .toolbar { display: none !important; }
+            .label-90x100 {
                 box-shadow: none !important;
+                page-break-after: avoid;
+                break-after: avoid;
             }
         }
     </style>
 </head>
 <body>
     <div class="toolbar">
-        <button type="button" class="btn btn-print" onclick="window.print()">🖨️ Drukuj etykietę (90×100 mm)</button>
-        <a href="/etykieta-palety/{{ d.id }}/pdf" class="btn btn-pdf">📄 Pobierz PDF (90×100 mm)</a>
-        <button type="button" class="btn btn-close" onclick="window.close()">✖ Zamknij okno</button>
+        <button type="button" class="btn btn-print" onclick="window.print()">🖨️ Drukuj (90×100 mm)</button>
+        <a class="btn btn-pdf" href="/etykieta-palety/{{ d.id }}/pdf" target="_blank">📄 Pobierz PDF (90×100 mm)</a>
+        <button type="button" class="btn btn-close" onclick="window.close()">Zamknij</button>
     </div>
 
     <div class="label-90x100">
         <div class="lbl-header">
-            <span class="lbl-header-title">ETYKIETA PALETOWA / LUZ</span>
-            <span class="lbl-header-size">90×100 mm</span>
+            <span>ETYKIETA PALETOWA / LUZ</span>
+            <span>90×100 mm</span>
         </div>
 
-        <div class="box box-strong">
-            <div class="field-cap">Indeks luzu (Numer L):</div>
-            <div class="val-l">{{ d.indeks_luzu }}</div>
+        <div class="lbl-box lbl-box-strong">
+            <div class="lbl-caption">INDEKS LUZU (NUMER L):</div>
+            <div class="lbl-l-code">{{ d.indeks_luzu }}</div>
         </div>
 
-        <div class="box">
-            <div class="field-cap">Nazwa produktu:</div>
-            <div class="val-name">{{ d.nazwa }}</div>
+        <div class="lbl-box">
+            <div class="lbl-caption">NAZWA PRODUKTU:</div>
+            <div class="lbl-name">{{ d.nazwa }}</div>
         </div>
 
-        <div class="grid-2">
-            <div class="box">
-                <div class="field-cap">Kraj / Odbiorca:</div>
-                <div class="val-country">{{ d.kraj_odbiorca }}</div>
+        <div class="lbl-grid-2">
+            <div class="lbl-box">
+                <div class="lbl-caption">KRAJ / ODBIORCA:</div>
+                <div class="lbl-val-md" style="font-family:'Segoe UI',Arial,sans-serif;">{{ d.odbiorca }}</div>
             </div>
-            <div class="box box-strong">
-                <div class="field-cap">Ilość na palecie:</div>
-                <div class="val-qty">{{ d.ilosc }} szt.</div>
-            </div>
-        </div>
-
-        <div class="grid-2-eq">
-            <div class="box box-strong">
-                <div class="field-cap">Data przydatności:</div>
-                <div class="val-mono">{{ d.data_przyd }}</div>
-            </div>
-            <div class="box">
-                <div class="field-cap">Nr partii:</div>
-                <div class="val-mono">{{ d.partia_prod }}</div>
+            <div class="lbl-box lbl-box-strong">
+                <div class="lbl-caption">ILOŚĆ NA PALECIE:</div>
+                <div class="lbl-val-lg">{{ d.ilosc }} szt.</div>
             </div>
         </div>
 
-        <div class="box" style="background:#f8fafc;">
-            <div class="field-cap">Wyprodukował (Operator):</div>
-            <div class="footer-row">
-                <span class="val-op">{{ d.operator }}</span>
-                <span class="val-meta">{{ d.data }} | L{{ d.linia }} Z{{ d.zmiana }}</span>
+        <div class="lbl-grid-2">
+            <div class="lbl-box lbl-box-strong">
+                <div class="lbl-caption">DATA PRZYDATNOŚCI:</div>
+                <div class="lbl-val-md">{{ d.data_przyd }}</div>
+            </div>
+            <div class="lbl-box">
+                <div class="lbl-caption">NR PARTII:</div>
+                <div class="lbl-val-md">{{ d.partia_prod }}</div>
+            </div>
+        </div>
+
+        <div class="lbl-qr-row">
+            <div class="lbl-qr-box" id="qrCanvas"></div>
+            <div class="lbl-qr-meta">
+                <div><b>KOD QR NOŚNIKA (WG):</b></div>
+                <div id="qrPayloadText">ID={{ d.kod_nosnika }}|L={{ d.indeks_luzu }}|Q={{ d.ilosc }}|MHD={{ d.data_przyd }}|P={{ d.partia_prod }}</div>
+                <div style="margin-top:2px;color:#64748b;">EAN: {{ d.kod }}</div>
+            </div>
+        </div>
+
+        <div class="lbl-footer">
+            <div>
+                <div class="lbl-caption" style="margin:0;">WYPRODUKOWAŁ (OPERATOR):</div>
+                <b>{{ d.operator }}</b>
+            </div>
+            <div style="text-align:right;">
+                <b>{{ d.data }}</b> | L{{ d.linia }} Z{{ d.zmiana }}
             </div>
         </div>
     </div>
 
-    {% if auto_print %}
     <script>
-        window.addEventListener('load', function() {
-            setTimeout(function() { window.print(); }, 250);
-        });
-    </script>
-    {% endif %}
-
-    <!-- MODAL SKANERA APARATEM (QR + KODY KRESKOWE 1D) -->
-    <div id="cameraScanModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.75); z-index:9999; align-items:center; justify-content:center; padding:16px;">
-        <div style="background:#fff; border-radius:12px; max-width:480px; width:100%; padding:18px; box-shadow:0 20px 40px rgba(0,0,0,0.35);">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                <b id="camModalTitle" style="font-size:15px; color:#4c1d95;">📷 Skaner aparatu</b>
-                <button type="button" onclick="zamknijSkanerKamery()" style="width:auto; margin:0; padding:4px 10px; background:#ef4444; color:#fff; border:none; border-radius:6px; cursor:pointer; font-weight:bold;">✖ Zamknij</button>
-            </div>
-            <div id="camReaderBox" style="width:100%; min-height:260px; background:#0f172a; border-radius:8px; overflow:hidden;"></div>
-            <div id="camStatusText" style="font-size:12px; color:#475569; margin-top:8px;">Skieruj aparat na kod QR palety lub kod kreskowy lokalizacji WG-...</div>
-        </div>
-    </div>
-    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-    <script>
-        let _camScanner = null;
-        let _camTargetInputId = null;
-        let _camOnDecodedCallback = null;
-
-        function otworzSkanerKamery(targetInputId, titleText, onDecoded) {
-            _camTargetInputId = targetInputId;
-            _camOnDecodedCallback = onDecoded || null;
-            const modal = document.getElementById('cameraScanModal');
-            const titleEl = document.getElementById('camModalTitle');
-            const statusEl = document.getElementById('camStatusText');
-            if (titleEl && titleText) titleEl.textContent = titleText;
-            if (statusEl) statusEl.textContent = 'Uruchamianie tylnego aparatu...';
-            if (modal) modal.style.display = 'flex';
-
-            if (typeof Html5Qrcode === 'undefined') {
-                if (statusEl) statusEl.textContent = 'Brak biblioteki skanera — użyj skanera ręcznego lub wpisz kod.';
-                return;
+        (function() {
+            const payload = document.getElementById('qrPayloadText')?.textContent?.trim() || '';
+            const box = document.getElementById('qrCanvas');
+            if (box && payload && typeof QRCode !== 'undefined') {
+                box.innerHTML = '';
+                new QRCode(box, {
+                    text: payload,
+                    width: 180,
+                    height: 180,
+                    correctLevel: QRCode.CorrectLevel.M
+                });
             }
-            if (_camScanner) {
-                zamknijSkanerKamery(true);
-            }
-            _camScanner = new Html5Qrcode("camReaderBox");
-            _camScanner.start(
-                { facingMode: "environment" },
-                { fps: 10, qrbox: { width: 240, height: 240 } },
-                (decodedText) => {
-                    const inp = document.getElementById(_camTargetInputId);
-                    if (inp) {
-                        inp.value = decodedText;
-                        inp.dispatchEvent(new Event('change'));
-                    }
-                    if (_camOnDecodedCallback) {
-                        _camOnDecodedCallback(decodedText);
-                    }
-                    zamknijSkanerKamery();
-                },
-                () => {}
-            ).catch((err) => {
-                if (statusEl) statusEl.textContent = 'Nie udało się uruchomić aparatu (sprawdź HTTPS i uprawnienia): ' + err;
+            {% if auto_print %}
+            window.addEventListener('load', function() {
+                setTimeout(function() {
+                    window.print();
+                }, 450);
             });
-        }
-
-        function zamknijSkanerKamery(skipHide) {
-            if (_camScanner) {
-                _camScanner.stop().then(() => {
-                    try { _camScanner.clear(); } catch (e) {}
-                    _camScanner = null;
-                }).catch(() => { _camScanner = null; });
-            }
-            if (!skipHide) {
-                const modal = document.getElementById('cameraScanModal');
-                if (modal) modal.style.display = 'none';
-            }
-        }
+            {% endif %}
+        })();
     </script>
 </body>
 </html>
@@ -8170,6 +8131,21 @@ def etykieta_palety_pdf(wpis_id):
     c.drawRightString(84 * mm, 9 * mm, f"{dane['data']} | L{dane['linia']} Z{dane['zmiana']}")
 
     c.showPage()
+    try:
+        import qrcode
+        from reportlab.lib.utils import ImageReader
+        qr_payload = f"ID={dane.get('kod_nosnika','')}|L={dane.get('indeks_luzu','')}|Q={dane.get('ilosc',0)}|MHD={dane.get('data_przyd','')}|P={dane.get('partia_prod','')}"
+        qr_img = qrcode.make(qr_payload)
+        qr_buf = io.BytesIO()
+        qr_img.save(qr_buf, format="PNG")
+        qr_buf.seek(0)
+        c.drawImage(ImageReader(qr_buf), 64 * mm, 13 * mm, width=21 * mm, height=21 * mm)
+        c.setFont(font_reg, 5.5)
+        c.setFillColor(colors.HexColor("#475569"))
+        c.drawString(5 * mm, 24 * mm, _ascii_fallback(f"QR: {dane.get('kod_nosnika','')}"))
+        c.drawString(5 * mm, 19 * mm, _ascii_fallback(f"EAN: {dane.get('kod','')}"))
+    except Exception:
+        pass
     c.save()
     buf.seek(0)
     safe_l = re.sub(r'[^A-Za-z0-9_-]+', '_', dane["indeks_luzu"] or "paleta")
