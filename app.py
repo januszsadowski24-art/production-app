@@ -934,7 +934,7 @@ def czy_ma_dostep_do_modulu(dostep_lista, rola, modul):
     if modul == 'produkcja':
         return 'mod_produkcja' in dostep_lista
     if modul == 'kompletacja':
-        return 'mod_kompletacja' in dostep_lista
+        return ('mod_kompletacja' in dostep_lista) or ('wozek_only' in dostep_lista) or (rola == 'wozkowy')
     return False
 
 def parse_iso_dt(iso_str):
@@ -1808,6 +1808,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
               <label style="font-size:0.8rem; font-weight:bold;">{{ t.rola }}</label>
               <select name="rola">
                 <option value="operator">operator</option>
+                <option value="wozkowy">wozkowy</option>
                 <option value="admin">admin</option>
               </select>
             </div>
@@ -1817,6 +1818,7 @@ PRODUKCJA_MODULE_TEMPLATE = """
             <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_produkcja" checked style="width:auto;"> Moduł Produkcyjny</label>
             <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_koncowki" checked style="width:auto;"> Moduł Końcówki Linii</label>
             <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_kompletacja" checked style="width:auto;"> Moduł Kompletacji</label>
+            <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="wozek_only" style="width:auto;"> Tylko Wózek (kiosk WG)</label>
             <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="1" checked style="width:auto;"> {{ t.linia_1 }}</label>
             <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="2" checked style="width:auto;"> {{ t.linia_2 }}</label>
             <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="3" checked style="width:auto;"> {{ t.linia_3 }}</label>
@@ -2831,6 +2833,7 @@ KONCOWKI_TEMPLATE = """
         function filtrLuzKolumny() {
             const fInd = (document.getElementById('fLuzInd')?.value || '').toLowerCase();
             const fNaz = (document.getElementById('fLuzNaz')?.value || '').toLowerCase();
+            const fReg = (document.getElementById('fLuzReg')?.value || '').toLowerCase();
             const fArt = (document.getElementById('fLuzArt')?.value || '').toLowerCase();
             const fPln = (document.getElementById('fLuzPln')?.value || '').toLowerCase();
             const fStn = (document.getElementById('fLuzStn')?.value || '').toLowerCase();
@@ -2841,6 +2844,7 @@ KONCOWKI_TEMPLATE = """
                 const ok =
                     (r.getAttribute('data-ind') || '').toLowerCase().includes(fInd) &&
                     (r.getAttribute('data-naz') || '').toLowerCase().includes(fNaz) &&
+                    (r.getAttribute('data-reg') || '').toLowerCase().includes(fReg) &&
                     (r.getAttribute('data-art') || '').toLowerCase().includes(fArt) &&
                     (r.getAttribute('data-pln') || '').toLowerCase().includes(fPln) &&
                     (r.getAttribute('data-stn') || '').toLowerCase().includes(fStn) &&
@@ -3461,8 +3465,22 @@ KONCOWKI_TEMPLATE = """
             </div>
         {% elif linia == 'magazyn_luz' and 'magazyn_luz' in dostep %}
             <div class="luz-section">
-                <h3 style="margin-top: 0; color: #1d4ed8;">🥗 {{ t.magazyn_luz_tab }} — Lista Luzów i Stany Magazynowe (Data przydatności / Partia)</h3>
-                <p style="font-size: 13px; color: #334155;">Wprowadź stan magazynowy dla wybranego indeksu luzu z podaniem daty przydatności oraz numeru partii (dane będą wykorzystywane w module kompletacji).</p>
+                <h3 style="margin-top: 0; color: #1d4ed8;">🥗 {{ t.magazyn_luz_tab }} — Regały WG (R1–R4 / BUFOR), Lista Luzów i Stany</h3>
+                <p style="font-size: 13px; color: #334155;">Podgląd zajętości regałów z aktywnych nośników WG oraz stany magazynowe luzów (data przydatności / numer partii).</p>
+
+                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:16px;">
+                    {% for rg in (regaly_wg_summary or []) %}
+                    <div onclick="filtrujRegalLuz('{{ rg.kod }}')" style="cursor:pointer; background:white; border:2px solid #93c5fd; border-radius:8px; padding:10px 12px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <b style="color:#1d4ed8;">{{ rg.kod }}</b>
+                            <span style="background:#dbeafe; color:#1e3a8a; padding:2px 7px; border-radius:999px; font-size:11px; font-weight:bold;">{{ rg.nosniki }} nośn.</span>
+                        </div>
+                        <div style="font-size:11.5px; color:#475569; margin-top:3px;">{{ rg.nazwa }}</div>
+                        <div style="font-size:13px; font-weight:bold; color:#0f172a; margin-top:4px;">{{ rg.szt }} szt.</div>
+                    </div>
+                    {% endfor %}
+                </div>
+
                 <form method="POST" action="/dodaj-stan-luzu" style="background: white; padding: 15px; border-radius: 8px; border: 1px solid #93c5fd; margin-bottom: 18px;">
                     <input type="hidden" name="data_planu" value="{{ wybrana_data_planu }}">
                     <div class="row">
@@ -3483,12 +3501,13 @@ KONCOWKI_TEMPLATE = """
                 </form>
 
                 <h4>📋 Zestawienie wszystkich indeksów luzu ({{ lista_luzow|length }})</h4>
-                <div style="max-height: 360px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1; margin-bottom: 20px;">
+                <div style="max-height: 380px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1; margin-bottom: 20px;">
                     <table class="progress-table" style="margin-top: 0;">
                         <thead>
                             <tr>
                                 <th>Indeks luzu<input type="text" id="fLuzInd" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
                                 <th>Nazwa produktu / luzu<input type="text" id="fLuzNaz" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
+                                <th>Regały WG<input type="text" id="fLuzReg" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="R1..R4 / BUFOR..."></th>
                                 <th>Powiązane artykuły WG<input type="text" id="fLuzArt" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
                                 <th>Plan ({{ wybrana_data_planu }})<input type="text" id="fLuzPln" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
                                 <th>Stan na magazynie<input type="text" id="fLuzStn" class="filter-input" onkeyup="filtrLuzKolumny()" placeholder="..."></th>
@@ -3498,8 +3517,10 @@ KONCOWKI_TEMPLATE = """
                         </thead>
                         <tbody id="luzTableBody">
                             {% for lz in lista_luzow %}
-                            <tr data-ind="{{ lz.indeks_luzu }}" data-naz="{{ lz.nazwa_luzu }}" data-art="{{ lz.artykuly|join(', ') }}" data-pln="{{ lz.plan_szt }}" data-stn="{{ lz.stan_magazyn }}" data-par="{{ lz.partie|join(', ') }}">
+                            {% set regs_lz = (nosniki_by_luz or {}).get(lz.indeks_luzu, []) %}
+                            <tr data-ind="{{ lz.indeks_luzu }}" data-naz="{{ lz.nazwa_luzu }}" data-reg="{{ regs_lz|join(', ') }}" data-art="{{ lz.artykuly|join(', ') }}" data-pln="{{ lz.plan_szt }}" data-stn="{{ lz.stan_magazyn }}" data-par="{{ lz.partie|join(', ') }}">
                                 <td><b>{{ lz.indeks_luzu }}</b></td><td>{{ lz.nazwa_luzu or '-' }}</td>
+                                <td style="font-size:11.5px;">{% if regs_lz %}{% for rgc in regs_lz %}<span style="display:inline-block;background:#dbeafe;color:#1e3a8a;padding:1px 6px;border-radius:4px;font-weight:bold;margin:1px;">{{ rgc }}</span>{% endfor %}{% else %}<span style="color:#94a3b8;">-</span>{% endif %}</td>
                                 <td style="font-size: 11.5px;">{{ lz.artykuly|join(', ') if lz.artykuly else '-' }}</td>
                                 <td>{{ lz.plan_szt }} szt.</td>
                                 <td><b style="color: {{ '#15803d' if lz.stan_magazyn > 0 else '#64748b' }};">{{ lz.stan_magazyn }} szt.</b></td>
@@ -3529,6 +3550,14 @@ KONCOWKI_TEMPLATE = """
                         </tbody>
                     </table>
                 </div>
+                <script>
+                    function filtrujRegalLuz(kod) {
+                        const inp = document.getElementById('fLuzReg');
+                        if (!inp) return;
+                        inp.value = (inp.value === kod) ? '' : kod;
+                        filtrLuzKolumny();
+                    }
+                </script>
             </div>
         {% elif linia == 'progress' and 'progress' in dostep %}
             <div class="progress-section">
@@ -3735,13 +3764,14 @@ KONCOWKI_TEMPLATE = """
                         <div><label>{{ t.login }}</label><input type="text" name="username" placeholder="np. anna" required></div>
                         <div><label>{{ t.haslo }}</label><input type="password" name="password" placeholder="hasło (zostaw puste przy edycji)" required></div>
                         <div><label>{{ t.imie_nazwisko }}</label><input type="text" name="pelna_nazwa" placeholder="np. Anna Nowak" required></div>
-                        <div><label>{{ t.rola }}</label><select name="rola"><option value="operator">operator</option><option value="admin">admin</option></select></div>
+                        <div><label>{{ t.rola }}</label><select name="rola"><option value="operator">operator</option><option value="wozkowy">wozkowy</option><option value="admin">admin</option></select></div>
                     </div>
                     <label>{{ t.uprawnienia_lbl }}</label>
                     <div style="display: flex; gap: 15px; margin-top: 5px; flex-wrap: wrap; font-size: 13px;">
                         <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_koncowki" checked style="width:auto; margin:0;"> {{ t.mod_koncowki_nazwa }}</label>
                         <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_produkcja" checked style="width:auto; margin:0;"> {{ t.mod_produkcja_nazwa }}</label>
                         <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="mod_kompletacja" checked style="width:auto; margin:0;"> {{ t.mod_kompletacja_nazwa }}</label>
+                        <label style="display:flex; align-items:center; gap:5px; font-weight:bold;"><input type="checkbox" name="dostep" value="wozek_only" style="width:auto; margin:0;"> Tylko Wózek (kiosk WG)</label>
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="1" checked style="width:auto; margin:0;"> {{ t.linia_1 }}</label>
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="2" checked style="width:auto; margin:0;"> {{ t.linia_2 }}</label>
                         <label style="display:flex; align-items:center; gap:5px;"><input type="checkbox" name="dostep" value="3" checked style="width:auto; margin:0;"> {{ t.linia_3 }}</label>
@@ -7564,7 +7594,32 @@ def index():
         u.username: {"pelna_nazwa": u.pelna_nazwa, "rola": u.rola, "dostep": json.loads(u.dostep)}
         for u in UzytkownikModel.query.all()
     }
-    return render_template_string(
+    
+    nosniki_wg_all = KompletacjaNosnikModel.query.filter_by(status='AKTYWNY').order_by(KompletacjaNosnikModel.lokalizacja.asc(), KompletacjaNosnikModel.kod_nosnika.asc()).all()
+    nosniki_by_luz = {}
+    regaly_counts = {"R1": 0, "R2": 0, "R3": 0, "R4": 0, "WG-BUFOR": 0}
+    regaly_szt = {"R1": 0, "R2": 0, "R3": 0, "R4": 0, "WG-BUFOR": 0}
+    for n_obj in nosniki_wg_all:
+        idx_n = (n_obj.indeks_luzu or "").strip()
+        lok_n = (n_obj.lokalizacja or "WG-BUFOR").strip().upper()
+        if idx_n:
+            nosniki_by_luz.setdefault(idx_n, [])
+            if lok_n not in nosniki_by_luz[idx_n]:
+                nosniki_by_luz[idx_n].append(lok_n)
+        if lok_n == "WG-BUFOR":
+            regaly_counts["WG-BUFOR"] += 1
+            regaly_szt["WG-BUFOR"] += int(n_obj.ilosc_biezaca or 0)
+        else:
+            m_r = re.match(r"^WG-(R[1-4])-", lok_n)
+            if m_r:
+                rk = m_r.group(1)
+                regaly_counts[rk] += 1
+                regaly_szt[rk] += int(n_obj.ilosc_biezaca or 0)
+    regaly_wg_summary = [
+        {"kod": k, "nazwa": ("Bufor / podłoga" if k == "WG-BUFOR" else f"Regał {k}"), "nosniki": regaly_counts[k], "szt": regaly_szt[k]}
+        for k in ["R1", "R2", "R3", "R4", "WG-BUFOR"]
+    ]
+return render_template_string(
         KONCOWKI_TEMPLATE, t=t, lang=lang, linia=linia, wypr_zmiana=wypr_zmiana, dzis=dzis,
         wybrana_data=wybrana_data, wybrana_data_planu=wybrana_data_planu,
         wybrana_data_progress=wybrana_data_progress, wybrana_data_wydajnosc=wybrana_data_wydajnosc,
@@ -7580,6 +7635,8 @@ def index():
         linie_plan_all=linie_plan_info, zrealizowane_json=json.dumps(zrealizowane_z_datami),
         zapotrzebowanie_opakowan=zapotrzebowanie_opakowan, partie_opakowan_json=json.dumps(partie_opakowan_dict),
         lista_luzow=lista_luzow, stany_luzow_rows=stany_luzow_rows,
+        regaly_wg_summary=regaly_wg_summary,
+        nosniki_by_luz=nosniki_by_luz,
         plan_wybrany_prog=plan_wybrany_prog, wykonane_dla_wybranej_daty_prog=wykonane_dla_wybranej_daty_prog,
         wykonane_prog_z1=wykonane_prog_z1, wykonane_prog_z2=wykonane_prog_z2,
         suma_planu_calkowita_prog=suma_planu_calkowita_prog, suma_wykonana_calkowita_prog=suma_wykonana_calkowita_prog,
