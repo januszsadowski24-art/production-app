@@ -5957,7 +5957,7 @@ def kompletacja_view():
                 session[f'aktywne_zlec_st_{z_sel.stol_nr}'] = str(z_sel.id)
                 session.modified = True
                 return redirect(url_for('kompletacja_view', tab='stoly', data=wybrana_data))
-        if aktywna_karta not in ['stoly', 'zlecenia', 'katalog']:
+        if aktywna_karta not in ['stoly', 'zlecenia', 'katalog', 'wozek']:
             aktywna_karta = 'stoly'
         edit_w_id = (request.args.get('edit_w') or '').strip()
         komunikat = request.args.get('komunikat')
@@ -6175,6 +6175,8 @@ def kompletacja_view():
                 "ostatni_wpis": ostatnie_h
             })
 
+        nosniki_aktywne = KompletacjaNosnikModel.query.filter_by(status='AKTYWNY').filter(KompletacjaNosnikModel.ilosc_biezaca > 0).order_by(KompletacjaNosnikModel.lokalizacja.asc(), KompletacjaNosnikModel.id.desc()).all()
+        ruchy_magazynowe = KompletacjaRuchMagazynowyModel.query.filter_by(data_ruchu=wybrana_data).order_by(KompletacjaRuchMagazynowyModel.id.desc()).limit(50).all()
         return render_template_string(
             KOMPLETACJA_TEMPLATE,
             t=t, lang=lang, pelna_nazwa=session.get('pelna_nazwa'), role=rola,
@@ -7395,7 +7397,7 @@ def index():
     can_access_kompletacja = czy_ma_dostep_do_modulu(dostep, role, 'kompletacja')
     if not wypr_zmiana:
         return render_template_string(
-            KONCOWKI_TEMPLATE, t=t, lang=lang, wypr_zmiana=None, user=user, role=role,
+            KONCOWKI_TEMPLATE, t=t, lang=lang, nosniki_aktywne=[], ruchy_magazynowe=[], wypr_zmiana=None, user=user, role=role,
             pelna_nazwa=pelna_nazwa, dostep=dostep,
             can_access_produkcja=can_access_produkcja, can_access_kompletacja=can_access_kompletacja,
             produkty_json="{}", posortowane_kody=[], plan_json="{}", plan_wybrany_podglad={},
