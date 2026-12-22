@@ -5318,10 +5318,7 @@ def login():
         modul = request.form.get('modul', 'koncowki')
         user_db = UzytkownikModel.query.filter_by(username=username, haslo=password).first()
         if not user_db:
-            nosniki_aktywne = KompletacjaNosnikModel.query.filter_by(status='AKTYWNY').filter(KompletacjaNosnikModel.ilosc_biezaca > 0).order_by(KompletacjaNosnikModel.lokalizacja.asc(), KompletacjaNosnikModel.id.desc()).all()
-        ruchy_magazynowe = KompletacjaRuchMagazynowyModel.query.filter_by(data_ruchu=wybrana_data).order_by(KompletacjaRuchMagazynowyModel.id.desc()).limit(50).all()
-
-        return render_template_string(LOGIN_TEMPLATE, t=t, lang=lang, wybrany_modul=modul, error="Nieprawidłowy login lub hasło!")
+            return render_template_string(LOGIN_TEMPLATE, t=t, lang=lang, wybrany_modul=modul, error="Nieprawidłowy login lub hasło!")
         dostep_lista = json.loads(user_db.dostep)
         if not czy_ma_dostep_do_modulu(dostep_lista, user_db.rola, modul):
             if modul == "produkcja":
