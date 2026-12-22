@@ -3901,256 +3901,6 @@ KONCOWKI_TEMPLATE = """
                 {% endfor %}
             </table>
             <div class="summary-box">{{ t.lacznie }} {{ suma_sztuk }} szt.</div>
-        {% elif linia == 'wozek' %}
-        <div class="sec-box" style="background:#f5f3ff; border:2px solid #7c3aed;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                <div>
-                    <h3 style="margin:0; color:#4c1d95;">🚜 Widok Wózkowego — Przesunięcia i Lokalizacje WG</h3>
-                    <p style="font-size:12.5px; color:#475569; margin:4px 0 0 0;">
-                        Skanuj QR nośnika (z końcówek linii) oraz lokalizację <b>WG-R[1-4]-&lt;przęsło&gt;-&lt;000|001&gt;-&lt;A|B|C&gt;</b> (wyjątki: <b>R1-001</b> i <b>R4-001</b> tylko A/B) lub awaryjnie <b>WG-BUFOR</b>.
-                    </p>
-                </div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <button type="button" class="btn-nav btn-purple" onclick="otworzSkanerKamery('wozek_qr_input', '📷 Skanuj QR nośnika', (v)=>{ parsujQrWozek(v); })">📷 Skanuj QR nośnika</button>
-                    <button type="button" class="btn-nav btn-blue" onclick="otworzSkanerKamery('wozek_lok_input', '📷 Skanuj lokalizację WG', null)">📷 Skanuj lokalizację</button>
-                </div>
-            </div>
-        </div>
-
-        <div class="editor-grid">
-            <div class="sub-card">
-                <h4>📦 Przyjęcie / Odłożenie / Przesunięcie nośnika na WG</h4>
-                <form method="POST" action="/kompletacja/wozek/ruch">
-                    <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
-                    <div class="row">
-                        <div>
-                            <label>Kod nośnika / QR (z etykiety):</label>
-                            <input type="text" id="wozek_qr_input" name="kod_nosnika" placeholder="Skanuj QR lub wpisz ID..." onchange="parsujQrWozek(this.value)">
-                        </div>
-                        <div>
-                            <label>Typ ruchu:</label>
-                            <select name="typ_ruchu">
-                                <option value="ODLOZENIE">Odłożenie na WG</option>
-                                <option value="PRZESUNIECIE">Przesunięcie między lokalizacjami</option>
-                                <option value="PRZYJECIE_RECZNIE">Przyjęcie ręczne (nowy nośnik)</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="row">
-                        <div>
-                            <label>Indeks luzu (L):</label>
-                            <input type="text" id="wozek_l_input" name="indeks_luzu" list="dl_luzy_katalog" placeholder="np. LWRA-0400-0031">
-                        </div>
-                        <div>
-                            <label>Ilość (szt.):</label>
-                            <input type="number" id="wozek_qty_input" name="ilosc" min="0" value="0">
-                        </div>
-                        <div>
-                            <label>Data MHD:</label>
-                            <input type="date" id="wozek_mhd_input" name="data_przydatnosci">
-                        </div>
-                        <div>
-                            <label>Partia:</label>
-                            <input type="text" id="wozek_partia_input" name="numer_partii" placeholder="Nr partii...">
-                        </div>
-                    </div>
-
-                    <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px; margin-top:10px;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                            <b style="font-size:12.5px; color:#1e293b;">📍 Lokalizacja docelowa WG:</b>
-                            <button type="button" onclick="ustawBuforWG()" class="btn-nav" style="background:#fef3c7; color:#92400e; border:1px solid #f59e0b; padding:4px 10px; font-size:12px;">⚠️ Awaryjnie: WG-BUFOR</button>
-                        </div>
-                        <div class="row" style="margin-top:6px;">
-                            <div>
-                                <label>Rząd:</label>
-                                <select id="wg_rzad" onchange="aktualizujKreatorWG()">
-                                    <option value="R1">R1</option><option value="R2">R2</option><option value="R3">R3</option><option value="R4" selected>R4</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label>Przęsło:</label>
-                                <select id="wg_przeslo" onchange="aktualizujKreatorWG()"></select>
-                            </div>
-                            <div>
-                                <label>Poziom:</label>
-                                <select id="wg_poziom" onchange="aktualizujKreatorWG()">
-                                    <option value="000" selected>000 (podłoga)</option>
-                                    <option value="001">001 (1. piętro)</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label>Miejsce:</label>
-                                <select id="wg_miejsce" onchange="aktualizujKreatorWG()"></select>
-                            </div>
-                        </div>
-                        <label style="margin-top:8px;">Kod lokalizacji (do skanera lub kreatora):</label>
-                        <input type="text" id="wozek_lok_input" name="lokalizacja_do" value="WG-R4-001-000-A" required>
-                    </div>
-
-                    <button type="submit" class="btn-nav btn-green" style="width:100%; justify-content:center; padding:11px; margin-top:12px;">✅ Zapisz odłożenie / przesunięcie na WG</button>
-                </form>
-            </div>
-
-            <div class="sub-card">
-                <h4>🪑 Podstawienie / Pobranie na Stół (z blokadą złego L + przycisk lidera)</h4>
-                <form method="POST" action="/kompletacja/wozek/na-stol">
-                    <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
-                    <div class="row">
-                        <div>
-                            <label>Kod nośnika (z aktywnego stanu):</label>
-                            <input type="text" name="kod_nosnika" list="dl_nosniki_aktywne" placeholder="Skanuj lub wybierz nośnik...">
-                        </div>
-                        <div>
-                            <label>Lub indeks luzu (L):</label>
-                            <input type="text" name="indeks_luzu" list="dl_luzy_katalog" placeholder="np. LWRA-0400-0031">
-                        </div>
-                    </div>
-                    <div class="row">
-                        <div>
-                            <label>Stół docelowy:</label>
-                            <select name="stol_nr" required>
-                                <option value="1">Stół 1</option>
-                                <option value="2">Stół 2</option>
-                                <option value="3">Stół 3 (MIX)</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label>Ilość pobierana (szt.):</label>
-                            <input type="number" name="ilosc_pobrana" min="1" value="1" required>
-                        </div>
-                    </div>
-                    <div style="background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:10px; margin-top:10px;">
-                        <label style="margin-top:0; color:#9a3412;">👑 Powód wymuszenia (wymagane tylko przy przycisku lidera):</label>
-                        <input type="text" name="powod_wymuszenia" placeholder="np. Zatwierdzony zamiennik L przez lidera...">
-                        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
-                            <button type="submit" name="akcja_lidera" value="0" class="btn-nav btn-purple" style="flex:1; justify-content:center; padding:10px;">🚚 Pobierz na stół (walidacja L)</button>
-                            <button type="submit" name="akcja_lidera" value="1" class="btn-nav" style="background:#dc2626; color:#fff; padding:10px 14px;" onclick="return confirm('Wymusić podstawienie niezgodnego L jako lider?')">👑 Wymuś (Lider)</button>
-                        </div>
-                    </div>
-                </form>
-                <div style="font-size:11.5px; color:#64748b; margin-top:8px;">
-                    ℹ️ Jeśli nośnik nie ma kodu/stanu (starszy obieg), kompletacja nie jest blokowana — na stole operator wpisze partię i MHD ręcznie.
-                </div>
-            </div>
-        </div>
-
-        <datalist id="dl_nosniki_aktywne">
-            {% for n in nosniki_aktywne %}
-            <option value="{{ n.kod_nosnika }}">{{ n.indeks_luzu }} | {{ n.lokalizacja }} | {{ n.ilosc_biezaca }} szt.</option>
-            {% endfor %}
-        </datalist>
-
-        <div class="sec-box" style="margin-top:16px;">
-            <h3>📍 Aktywne nośniki i lokalizacje WG ({{ nosniki_aktywne|length }})</h3>
-            <div style="overflow-x:auto;">
-                <table>
-                    <thead>
-                        <tr><th>Kod nośnika</th><th>Indeks L</th><th>Nazwa</th><th>Ilość bieżąca</th><th>MHD</th><th>Partia</th><th>Lokalizacja WG</th><th>Akcja</th></tr>
-                    </thead>
-                    <tbody>
-                        {% for n in nosniki_aktywne %}
-                        <tr>
-                            <td><b>{{ n.kod_nosnika }}</b></td>
-                            <td><b>{{ n.indeks_luzu }}</b></td>
-                            <td>{{ n.nazwa_luzu or '-' }}</td>
-                            <td><b>{{ n.ilosc_biezaca }}</b> szt.</td>
-                            <td>{{ n.data_przydatnosci or '-' }}</td>
-                            <td>{{ n.numer_partii or '-' }}</td>
-                            <td><span class="badge {{ 'b-amber' if n.lokalizacja == 'WG-BUFOR' else 'b-purple' }}">{{ n.lokalizacja }}</span></td>
-                            <td><button type="button" class="btn-nav btn-outline-purple" style="padding:3px 8px; font-size:11px;" onclick="document.getElementById('wozek_qr_input').value='{{ n.kod_nosnika }}'; parsujQrWozek('{{ n.kod_nosnika }}');">Wybierz</button></td>
-                        </tr>
-                        {% else %}
-                        <tr><td colspan="8" style="text-align:center; color:#64748b;">Brak aktywnych nośników na WG.</td></tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-
-        <div class="sec-box">
-            <h3>📜 Ostatnie ruchy wózkowego ({{ ruchy_magazynowe|length }})</h3>
-            <div style="overflow-x:auto;">
-                <table>
-                    <thead>
-                        <tr><th>Godz.</th><th>Typ</th><th>Nośnik</th><th>Luz L</th><th>Ilość</th><th>Z</th><th>Do</th><th>Stół / W</th><th>Lider</th><th>Operator</th></tr>
-                    </thead>
-                    <tbody>
-                        {% for r in ruchy_magazynowe %}
-                        <tr>
-                            <td>{{ r.godzina }}</td>
-                            <td><b>{{ r.typ_ruchu }}</b></td>
-                            <td>{{ r.kod_nosnika or '-' }}</td>
-                            <td><b>{{ r.indeks_luzu }}</b></td>
-                            <td>{{ r.ilosc }}</td>
-                            <td>{{ r.lokalizacja_z or '-' }}</td>
-                            <td><b>{{ r.lokalizacja_do or '-' }}</b></td>
-                            <td>{% if r.stol_docelowy %}Stół {{ r.stol_docelowy }} ({{ r.indeks_w_docelowy }}){% else %}-{% endif %}</td>
-                            <td>{% if r.wymuszono_lider %}<span class="badge b-amber">👑 {{ r.powod_wymuszenia or 'TAK' }}</span>{% else %}-{% endif %}</td>
-                            <td>{{ r.operator }}</td>
-                        </tr>
-                        {% else %}
-                        <tr><td colspan="10" style="text-align:center; color:#64748b;">Brak ruchów w tym dniu.</td></tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-
-        <script>
-            const WG_MAX_PRZESLA = { R1: 9, R2: 6, R3: 7, R4: 8 };
-            function aktualizujKreatorWG() {
-                const rz = document.getElementById('wg_rzad')?.value || 'R4';
-                const prSel = document.getElementById('wg_przeslo');
-                const poz = document.getElementById('wg_poziom')?.value || '000';
-                const miSel = document.getElementById('wg_miejsce');
-                const lokInp = document.getElementById('wozek_lok_input');
-                if (!prSel || !miSel || !lokInp) return;
-
-                const curPr = parseInt(prSel.value || '1', 10) || 1;
-                const maxPr = WG_MAX_PRZESLA[rz] || 8;
-                prSel.innerHTML = '';
-                for (let i = 1; i <= maxPr; i++) {
-                    const opt = document.createElement('option');
-                    opt.value = String(i);
-                    opt.textContent = String(i).padStart(3, '0');
-                    if (i === Math.min(curPr, maxPr)) opt.selected = true;
-                    prSel.appendChild(opt);
-                }
-                const prVal = parseInt(prSel.value || '1', 10) || 1;
-                const allowed = ((rz === 'R1' || rz === 'R4') && prVal === 1) ? ['A', 'B'] : ['A', 'B', 'C'];
-                const curMi = miSel.value || 'A';
-                miSel.innerHTML = '';
-                allowed.forEach(m => {
-                    const opt = document.createElement('option');
-                    opt.value = m;
-                    opt.textContent = m;
-                    if (m === curMi) opt.selected = true;
-                    miSel.appendChild(opt);
-                });
-                const miVal = miSel.value || 'A';
-                lokInp.value = `WG-${rz}-${String(prVal).padStart(3, '0')}-${poz}-${miVal}`;
-            }
-            function ustawBuforWG() {
-                const lokInp = document.getElementById('wozek_lok_input');
-                if (lokInp) lokInp.value = 'WG-BUFOR';
-            }
-            function parsujQrWozek(raw) {
-                if (!raw || !raw.includes('=')) return;
-                raw.split('|').forEach(part => {
-                    const idx = part.indexOf('=');
-                    if (idx < 0) return;
-                    const k = part.slice(0, idx).trim().toUpperCase();
-                    const v = part.slice(idx + 1).trim();
-                    if (k === 'ID' && document.getElementById('wozek_qr_input')) document.getElementById('wozek_qr_input').value = v;
-                    if (k === 'L' && document.getElementById('wozek_l_input')) document.getElementById('wozek_l_input').value = v;
-                    if (k === 'Q' && document.getElementById('wozek_qty_input')) document.getElementById('wozek_qty_input').value = v;
-                    if (k === 'MHD' && document.getElementById('wozek_mhd_input')) document.getElementById('wozek_mhd_input').value = v;
-                    if (k === 'P' && document.getElementById('wozek_partia_input')) document.getElementById('wozek_partia_input').value = v;
-                });
-            }
-            window.addEventListener('DOMContentLoaded', aktualizujKreatorWG);
-        </script>
-
         {% else %}
             <div style="text-align: center; padding: 40px; color: #dc3545;"><h3>⚠️ {{ t.brak_dostepu }}</h3></div>
         {% endif %}
@@ -5288,6 +5038,261 @@ KOMPLETACJA_TEMPLATE = """
                 });
             }
         </script>
+    {% elif aktywna_karta == 'wozek' %}
+        <datalist id="dl_luzy_katalog">
+            {% for lz in magazyn_luzy %}
+            <option value="{{ lz.indeks_luzu }}">{{ lz.indeks_luzu }} — {{ lz.nazwa_luzu }}</option>
+            {% endfor %}
+        </datalist>
+        <div class="sec-box" style="background:#f5f3ff; border:2px solid #7c3aed;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                    <h3 style="margin:0; color:#4c1d95;">🚜 Widok Wózkowego — Przesunięcia i Lokalizacje WG</h3>
+                    <p style="font-size:12.5px; color:#475569; margin:4px 0 0 0;">
+                        Skanuj QR nośnika (z końcówek linii) oraz lokalizację <b>WG-R[1-4]-&lt;przęsło&gt;-&lt;000|001&gt;-&lt;A|B|C&gt;</b> (wyjątki: <b>R1-001</b> i <b>R4-001</b> tylko A/B) lub awaryjnie <b>WG-BUFOR</b>.
+                    </p>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="btn-nav btn-purple" onclick="otworzSkanerKamery('wozek_qr_input', '📷 Skanuj QR nośnika', (v)=>{ parsujQrWozek(v); })">📷 Skanuj QR nośnika</button>
+                    <button type="button" class="btn-nav btn-blue" onclick="otworzSkanerKamery('wozek_lok_input', '📷 Skanuj lokalizację WG', null)">📷 Skanuj lokalizację</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="editor-grid">
+            <div class="sub-card">
+                <h4>📦 Przyjęcie / Odłożenie / Przesunięcie nośnika na WG</h4>
+                <form method="POST" action="/kompletacja/wozek/ruch">
+                    <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                    <div class="row">
+                        <div>
+                            <label>Kod nośnika / QR (z etykiety):</label>
+                            <input type="text" id="wozek_qr_input" name="kod_nosnika" placeholder="Skanuj QR lub wpisz ID..." onchange="parsujQrWozek(this.value)">
+                        </div>
+                        <div>
+                            <label>Typ ruchu:</label>
+                            <select name="typ_ruchu">
+                                <option value="ODLOZENIE">Odłożenie na WG</option>
+                                <option value="PRZESUNIECIE">Przesunięcie między lokalizacjami</option>
+                                <option value="PRZYJECIE_RECZNIE">Przyjęcie ręczne (nowy nośnik)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div>
+                            <label>Indeks luzu (L):</label>
+                            <input type="text" id="wozek_l_input" name="indeks_luzu" list="dl_luzy_katalog" placeholder="np. LWRA-0400-0031">
+                        </div>
+                        <div>
+                            <label>Ilość (szt.):</label>
+                            <input type="number" id="wozek_qty_input" name="ilosc" min="0" value="0">
+                        </div>
+                        <div>
+                            <label>Data MHD:</label>
+                            <input type="date" id="wozek_mhd_input" name="data_przydatnosci">
+                        </div>
+                        <div>
+                            <label>Partia:</label>
+                            <input type="text" id="wozek_partia_input" name="numer_partii" placeholder="Nr partii...">
+                        </div>
+                    </div>
+
+                    <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px; margin-top:10px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                            <b style="font-size:12.5px; color:#1e293b;">📍 Lokalizacja docelowa WG:</b>
+                            <button type="button" onclick="ustawBuforWG()" class="btn-nav" style="background:#fef3c7; color:#92400e; border:1px solid #f59e0b; padding:4px 10px; font-size:12px;">⚠️ Awaryjnie: WG-BUFOR</button>
+                        </div>
+                        <div class="row" style="margin-top:6px;">
+                            <div>
+                                <label>Rząd:</label>
+                                <select id="wg_rzad" onchange="aktualizujKreatorWG()">
+                                    <option value="R1">R1</option><option value="R2">R2</option><option value="R3">R3</option><option value="R4" selected>R4</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label>Przęsło:</label>
+                                <select id="wg_przeslo" onchange="aktualizujKreatorWG()"></select>
+                            </div>
+                            <div>
+                                <label>Poziom:</label>
+                                <select id="wg_poziom" onchange="aktualizujKreatorWG()">
+                                    <option value="000" selected>000 (podłoga)</option>
+                                    <option value="001">001 (1. piętro)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label>Miejsce:</label>
+                                <select id="wg_miejsce" onchange="aktualizujKreatorWG()"></select>
+                            </div>
+                        </div>
+                        <label style="margin-top:8px;">Kod lokalizacji (do skanera lub kreatora):</label>
+                        <input type="text" id="wozek_lok_input" name="lokalizacja_do" value="WG-R4-001-000-A" required>
+                    </div>
+
+                    <button type="submit" class="btn-nav btn-green" style="width:100%; justify-content:center; padding:11px; margin-top:12px;">✅ Zapisz odłożenie / przesunięcie na WG</button>
+                </form>
+            </div>
+
+            <div class="sub-card">
+                <h4>🪑 Podstawienie / Pobranie na Stół (z blokadą złego L + przycisk lidera)</h4>
+                <form method="POST" action="/kompletacja/wozek/na-stol">
+                    <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                    <div class="row">
+                        <div>
+                            <label>Kod nośnika (z aktywnego stanu):</label>
+                            <input type="text" name="kod_nosnika" list="dl_nosniki_aktywne" placeholder="Skanuj lub wybierz nośnik...">
+                        </div>
+                        <div>
+                            <label>Lub indeks luzu (L):</label>
+                            <input type="text" name="indeks_luzu" list="dl_luzy_katalog" placeholder="np. LWRA-0400-0031">
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div>
+                            <label>Stół docelowy:</label>
+                            <select name="stol_nr" required>
+                                <option value="1">Stół 1</option>
+                                <option value="2">Stół 2</option>
+                                <option value="3">Stół 3 (MIX)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>Ilość pobierana (szt.):</label>
+                            <input type="number" name="ilosc_pobrana" min="1" value="1" required>
+                        </div>
+                    </div>
+                    <div style="background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:10px; margin-top:10px;">
+                        <label style="margin-top:0; color:#9a3412;">👑 Powód wymuszenia (wymagane tylko przy przycisku lidera):</label>
+                        <input type="text" name="powod_wymuszenia" placeholder="np. Zatwierdzony zamiennik L przez lidera...">
+                        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+                            <button type="submit" name="akcja_lidera" value="0" class="btn-nav btn-purple" style="flex:1; justify-content:center; padding:10px;">🚚 Pobierz na stół (walidacja L)</button>
+                            <button type="submit" name="akcja_lidera" value="1" class="btn-nav" style="background:#dc2626; color:#fff; padding:10px 14px;" onclick="return confirm('Wymusić podstawienie niezgodnego L jako lider?')">👑 Wymuś (Lider)</button>
+                        </div>
+                    </div>
+                </form>
+                <div style="font-size:11.5px; color:#64748b; margin-top:8px;">
+                    ℹ️ Jeśli nośnik nie ma kodu/stanu (starszy obieg), kompletacja nie jest blokowana — na stole operator wpisze partię i MHD ręcznie.
+                </div>
+            </div>
+        </div>
+
+        <datalist id="dl_nosniki_aktywne">
+            {% for n in nosniki_aktywne %}
+            <option value="{{ n.kod_nosnika }}">{{ n.indeks_luzu }} | {{ n.lokalizacja }} | {{ n.ilosc_biezaca }} szt.</option>
+            {% endfor %}
+        </datalist>
+
+        <div class="sec-box" style="margin-top:16px;">
+            <h3>📍 Aktywne nośniki i lokalizacje WG ({{ nosniki_aktywne|length }})</h3>
+            <div style="overflow-x:auto;">
+                <table>
+                    <thead>
+                        <tr><th>Kod nośnika</th><th>Indeks L</th><th>Nazwa</th><th>Ilość bieżąca</th><th>MHD</th><th>Partia</th><th>Lokalizacja WG</th><th>Akcja</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for n in nosniki_aktywne %}
+                        <tr>
+                            <td><b>{{ n.kod_nosnika }}</b></td>
+                            <td><b>{{ n.indeks_luzu }}</b></td>
+                            <td>{{ n.nazwa_luzu or '-' }}</td>
+                            <td><b>{{ n.ilosc_biezaca }}</b> szt.</td>
+                            <td>{{ n.data_przydatnosci or '-' }}</td>
+                            <td>{{ n.numer_partii or '-' }}</td>
+                            <td><span class="badge {{ 'b-amber' if n.lokalizacja == 'WG-BUFOR' else 'b-purple' }}">{{ n.lokalizacja }}</span></td>
+                            <td><button type="button" class="btn-nav btn-outline-purple" style="padding:3px 8px; font-size:11px;" onclick="document.getElementById('wozek_qr_input').value='{{ n.kod_nosnika }}'; parsujQrWozek('{{ n.kod_nosnika }}');">Wybierz</button></td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="8" style="text-align:center; color:#64748b;">Brak aktywnych nośników na WG.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="sec-box">
+            <h3>📜 Ostatnie ruchy wózkowego ({{ ruchy_magazynowe|length }})</h3>
+            <div style="overflow-x:auto;">
+                <table>
+                    <thead>
+                        <tr><th>Godz.</th><th>Typ</th><th>Nośnik</th><th>Luz L</th><th>Ilość</th><th>Z</th><th>Do</th><th>Stół / W</th><th>Lider</th><th>Operator</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for r in ruchy_magazynowe %}
+                        <tr>
+                            <td>{{ r.godzina }}</td>
+                            <td><b>{{ r.typ_ruchu }}</b></td>
+                            <td>{{ r.kod_nosnika or '-' }}</td>
+                            <td><b>{{ r.indeks_luzu }}</b></td>
+                            <td>{{ r.ilosc }}</td>
+                            <td>{{ r.lokalizacja_z or '-' }}</td>
+                            <td><b>{{ r.lokalizacja_do or '-' }}</b></td>
+                            <td>{% if r.stol_docelowy %}Stół {{ r.stol_docelowy }} ({{ r.indeks_w_docelowy }}){% else %}-{% endif %}</td>
+                            <td>{% if r.wymuszono_lider %}<span class="badge b-amber">👑 {{ r.powod_wymuszenia or 'TAK' }}</span>{% else %}-{% endif %}</td>
+                            <td>{{ r.operator }}</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="10" style="text-align:center; color:#64748b;">Brak ruchów w tym dniu.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <script>
+            const WG_MAX_PRZESLA = { R1: 9, R2: 6, R3: 7, R4: 8 };
+            function aktualizujKreatorWG() {
+                const rz = document.getElementById('wg_rzad')?.value || 'R4';
+                const prSel = document.getElementById('wg_przeslo');
+                const poz = document.getElementById('wg_poziom')?.value || '000';
+                const miSel = document.getElementById('wg_miejsce');
+                const lokInp = document.getElementById('wozek_lok_input');
+                if (!prSel || !miSel || !lokInp) return;
+
+                const curPr = parseInt(prSel.value || '1', 10) || 1;
+                const maxPr = WG_MAX_PRZESLA[rz] || 8;
+                prSel.innerHTML = '';
+                for (let i = 1; i <= maxPr; i++) {
+                    const opt = document.createElement('option');
+                    opt.value = String(i);
+                    opt.textContent = String(i).padStart(3, '0');
+                    if (i === Math.min(curPr, maxPr)) opt.selected = true;
+                    prSel.appendChild(opt);
+                }
+                const prVal = parseInt(prSel.value || '1', 10) || 1;
+                const allowed = ((rz === 'R1' || rz === 'R4') && prVal === 1) ? ['A', 'B'] : ['A', 'B', 'C'];
+                const curMi = miSel.value || 'A';
+                miSel.innerHTML = '';
+                allowed.forEach(m => {
+                    const opt = document.createElement('option');
+                    opt.value = m;
+                    opt.textContent = m;
+                    if (m === curMi) opt.selected = true;
+                    miSel.appendChild(opt);
+                });
+                const miVal = miSel.value || 'A';
+                lokInp.value = `WG-${rz}-${String(prVal).padStart(3, '0')}-${poz}-${miVal}`;
+            }
+            function ustawBuforWG() {
+                const lokInp = document.getElementById('wozek_lok_input');
+                if (lokInp) lokInp.value = 'WG-BUFOR';
+            }
+            function parsujQrWozek(raw) {
+                if (!raw || !raw.includes('=')) return;
+                raw.split('|').forEach(part => {
+                    const idx = part.indexOf('=');
+                    if (idx < 0) return;
+                    const k = part.slice(0, idx).trim().toUpperCase();
+                    const v = part.slice(idx + 1).trim();
+                    if (k === 'ID' && document.getElementById('wozek_qr_input')) document.getElementById('wozek_qr_input').value = v;
+                    if (k === 'L' && document.getElementById('wozek_l_input')) document.getElementById('wozek_l_input').value = v;
+                    if (k === 'Q' && document.getElementById('wozek_qty_input')) document.getElementById('wozek_qty_input').value = v;
+                    if (k === 'MHD' && document.getElementById('wozek_mhd_input')) document.getElementById('wozek_mhd_input').value = v;
+                    if (k === 'P' && document.getElementById('wozek_partia_input')) document.getElementById('wozek_partia_input').value = v;
+                });
+            }
+            window.addEventListener('DOMContentLoaded', aktualizujKreatorWG);
+        </script>
+
     {% endif %}
 </div>
 </body>
