@@ -6664,7 +6664,9 @@ def kompletacja_raport_palety_excel(data_raportu):
             ops_summary[ord_rec['operator']]['przekladki_mix'] += przekl_cnt
             mix_lines = []
             for idx_mp, mp in enumerate(wynik_mix, 1):
-                mix_lines.append(f"MIX #{idx_mp} ({mp['wysokosc_cm']} cm): {' + '.join(mp['bloki'])}")
+                mix_lines.append(f"MIX #{idx_mp} ({mp['wysokosc_cm']} cm):")
+                for blk_txt in mp['bloki']:
+                    mix_lines.append(f"{blk_txt}")
             ord_rec['szczegoly_mix'] = mix_lines
         else:
             ord_rec['szczegoly_mix'] = []
@@ -6772,6 +6774,8 @@ def kompletacja_raport_palety_excel(data_raportu):
             rodzaj, o['jednorodne'], mix_g_val, razem_o,
             o['kartony'], szczegoly
         ])
+        n_lines = szczegoly.count("\n") + 1 if szczegoly else 1
+        ws2.row_dimensions[r2].height = max(20, n_lines * 15.5)
         for col_i in range(1, 11):
             cell = ws2.cell(row=r2, column=col_i)
             cell.border = border_cell
@@ -6799,7 +6803,7 @@ def kompletacja_raport_palety_excel(data_raportu):
         if col_i in [6, 7, 8, 9]:
             cell.alignment = Alignment(horizontal="center")
 
-    for col_l, w in [("A", 14), ("B", 24), ("C", 14), ("D", 32), ("E", 16), ("F", 16), ("G", 13), ("H", 22), ("I", 12), ("J", 60)]:
+    for col_l, w in [("A", 14), ("B", 24), ("C", 14), ("D", 32), ("E", 16), ("F", 16), ("G", 13), ("H", 22), ("I", 12), ("J", 78)]:
         ws2.column_dimensions[col_l].width = w
 
     out = io.BytesIO()
