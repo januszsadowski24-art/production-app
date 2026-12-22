@@ -227,6 +227,43 @@ class KompletacjaZamowienieModel(db.Model):
     created_by = db.Column(db.String(80), nullable=True)
     created_at = db.Column(db.String(50), nullable=True)
 
+class KompletacjaNosnikModel(db.Model):
+    __tablename__ = 'kompletacja_nosniki'
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    kod_nosnika = db.Column(db.String(80), unique=True, nullable=False)
+    indeks_luzu = db.Column(db.String(80), nullable=False, default="")
+    nazwa_luzu = db.Column(db.String(250), nullable=False, default="")
+    ilosc_poczatkowa = db.Column(db.Integer, nullable=False, default=0)
+    ilosc_biezaca = db.Column(db.Integer, nullable=False, default=0)
+    data_przydatnosci = db.Column(db.String(20), nullable=False, default="")
+    numer_partii = db.Column(db.String(100), nullable=False, default="")
+    lokalizacja = db.Column(db.String(40), nullable=False, default="WG-BUFOR")
+    status = db.Column(db.String(20), nullable=False, default="AKTYWNY")
+    zrodlo_wpis_id = db.Column(db.Integer, nullable=True)
+    created_by = db.Column(db.String(80), nullable=True)
+    created_at = db.Column(db.String(50), nullable=True)
+    updated_at = db.Column(db.String(50), nullable=True)
+
+class KompletacjaRuchMagazynowyModel(db.Model):
+    __tablename__ = 'kompletacja_ruchy_magazynowe'
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    data_ruchu = db.Column(db.String(20), nullable=False)
+    godzina = db.Column(db.String(10), nullable=False, default="")
+    typ_ruchu = db.Column(db.String(30), nullable=False, default="ODLOZENIE")
+    kod_nosnika = db.Column(db.String(80), nullable=False, default="")
+    indeks_luzu = db.Column(db.String(80), nullable=False, default="")
+    ilosc = db.Column(db.Integer, nullable=False, default=0)
+    data_przydatnosci = db.Column(db.String(20), nullable=False, default="")
+    numer_partii = db.Column(db.String(100), nullable=False, default="")
+    lokalizacja_z = db.Column(db.String(40), nullable=False, default="")
+    lokalizacja_do = db.Column(db.String(40), nullable=False, default="")
+    stol_docelowy = db.Column(db.String(10), nullable=False, default="")
+    indeks_w_docelowy = db.Column(db.String(80), nullable=False, default="")
+    wymuszono_lider = db.Column(db.Boolean, nullable=False, default=False)
+    powod_wymuszenia = db.Column(db.String(250), nullable=False, default="")
+    uwagi = db.Column(db.String(250), nullable=False, default="")
+    operator = db.Column(db.String(100), nullable=False, default="")
+
 class KompletacjaHistoriaModel(db.Model):
     __tablename__ = 'kompletacja_historia'
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
@@ -3867,6 +3904,257 @@ KONCOWKI_TEMPLATE = """
         {% else %}
             <div style="text-align: center; padding: 40px; color: #dc3545;"><h3>⚠️ {{ t.brak_dostepu }}</h3></div>
         {% endif %}
+
+    {% elif aktywna_karta == 'wozek' %}
+        <div class="sec-box" style="background:#f5f3ff; border:2px solid #7c3aed;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                    <h3 style="margin:0; color:#4c1d95;">🚜 Widok Wózkowego — Przesunięcia i Lokalizacje WG</h3>
+                    <p style="font-size:12.5px; color:#475569; margin:4px 0 0 0;">
+                        Skanuj QR nośnika (z końcówek linii) oraz lokalizację <b>WG-R[1-4]-&lt;przęsło&gt;-&lt;000|001&gt;-&lt;A|B|C&gt;</b> (wyjątki: <b>R1-001</b> i <b>R4-001</b> tylko A/B) lub awaryjnie <b>WG-BUFOR</b>.
+                    </p>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="btn-nav btn-purple" onclick="otworzSkanerKamery('wozek_qr_input', '📷 Skanuj QR nośnika', (v)=>{ parsujQrWozek(v); })">📷 Skanuj QR nośnika</button>
+                    <button type="button" class="btn-nav btn-blue" onclick="otworzSkanerKamery('wozek_lok_input', '📷 Skanuj lokalizację WG', null)">📷 Skanuj lokalizację</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="editor-grid">
+            <div class="sub-card">
+                <h4>📦 Przyjęcie / Odłożenie / Przesunięcie nośnika na WG</h4>
+                <form method="POST" action="/kompletacja/wozek/ruch">
+                    <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                    <div class="row">
+                        <div>
+                            <label>Kod nośnika / QR (z etykiety):</label>
+                            <input type="text" id="wozek_qr_input" name="kod_nosnika" placeholder="Skanuj QR lub wpisz ID..." onchange="parsujQrWozek(this.value)">
+                        </div>
+                        <div>
+                            <label>Typ ruchu:</label>
+                            <select name="typ_ruchu">
+                                <option value="ODLOZENIE">Odłożenie na WG</option>
+                                <option value="PRZESUNIECIE">Przesunięcie między lokalizacjami</option>
+                                <option value="PRZYJECIE_RECZNIE">Przyjęcie ręczne (nowy nośnik)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div>
+                            <label>Indeks luzu (L):</label>
+                            <input type="text" id="wozek_l_input" name="indeks_luzu" list="dl_luzy_katalog" placeholder="np. LWRA-0400-0031">
+                        </div>
+                        <div>
+                            <label>Ilość (szt.):</label>
+                            <input type="number" id="wozek_qty_input" name="ilosc" min="0" value="0">
+                        </div>
+                        <div>
+                            <label>Data MHD:</label>
+                            <input type="date" id="wozek_mhd_input" name="data_przydatnosci">
+                        </div>
+                        <div>
+                            <label>Partia:</label>
+                            <input type="text" id="wozek_partia_input" name="numer_partii" placeholder="Nr partii...">
+                        </div>
+                    </div>
+
+                    <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px; margin-top:10px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                            <b style="font-size:12.5px; color:#1e293b;">📍 Lokalizacja docelowa WG:</b>
+                            <button type="button" onclick="ustawBuforWG()" class="btn-nav" style="background:#fef3c7; color:#92400e; border:1px solid #f59e0b; padding:4px 10px; font-size:12px;">⚠️ Awaryjnie: WG-BUFOR</button>
+                        </div>
+                        <div class="row" style="margin-top:6px;">
+                            <div>
+                                <label>Rząd:</label>
+                                <select id="wg_rzad" onchange="aktualizujKreatorWG()">
+                                    <option value="R1">R1</option><option value="R2">R2</option><option value="R3">R3</option><option value="R4" selected>R4</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label>Przęsło:</label>
+                                <select id="wg_przeslo" onchange="aktualizujKreatorWG()"></select>
+                            </div>
+                            <div>
+                                <label>Poziom:</label>
+                                <select id="wg_poziom" onchange="aktualizujKreatorWG()">
+                                    <option value="000" selected>000 (podłoga)</option>
+                                    <option value="001">001 (1. piętro)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label>Miejsce:</label>
+                                <select id="wg_miejsce" onchange="aktualizujKreatorWG()"></select>
+                            </div>
+                        </div>
+                        <label style="margin-top:8px;">Kod lokalizacji (do skanera lub kreatora):</label>
+                        <input type="text" id="wozek_lok_input" name="lokalizacja_do" value="WG-R4-001-000-A" required>
+                    </div>
+
+                    <button type="submit" class="btn-nav btn-green" style="width:100%; justify-content:center; padding:11px; margin-top:12px;">✅ Zapisz odłożenie / przesunięcie na WG</button>
+                </form>
+            </div>
+
+            <div class="sub-card">
+                <h4>🪑 Podstawienie / Pobranie na Stół (z blokadą złego L + przycisk lidera)</h4>
+                <form method="POST" action="/kompletacja/wozek/na-stol">
+                    <input type="hidden" name="data_powrotu" value="{{ wybrana_data }}">
+                    <div class="row">
+                        <div>
+                            <label>Kod nośnika (z aktywnego stanu):</label>
+                            <input type="text" name="kod_nosnika" list="dl_nosniki_aktywne" placeholder="Skanuj lub wybierz nośnik...">
+                        </div>
+                        <div>
+                            <label>Lub indeks luzu (L):</label>
+                            <input type="text" name="indeks_luzu" list="dl_luzy_katalog" placeholder="np. LWRA-0400-0031">
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div>
+                            <label>Stół docelowy:</label>
+                            <select name="stol_nr" required>
+                                <option value="1">Stół 1</option>
+                                <option value="2">Stół 2</option>
+                                <option value="3">Stół 3 (MIX)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>Ilość pobierana (szt.):</label>
+                            <input type="number" name="ilosc_pobrana" min="1" value="1" required>
+                        </div>
+                    </div>
+                    <div style="background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:10px; margin-top:10px;">
+                        <label style="margin-top:0; color:#9a3412;">👑 Powód wymuszenia (wymagane tylko przy przycisku lidera):</label>
+                        <input type="text" name="powod_wymuszenia" placeholder="np. Zatwierdzony zamiennik L przez lidera...">
+                        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+                            <button type="submit" name="akcja_lidera" value="0" class="btn-nav btn-purple" style="flex:1; justify-content:center; padding:10px;">🚚 Pobierz na stół (walidacja L)</button>
+                            <button type="submit" name="akcja_lidera" value="1" class="btn-nav" style="background:#dc2626; color:#fff; padding:10px 14px;" onclick="return confirm('Wymusić podstawienie niezgodnego L jako lider?')">👑 Wymuś (Lider)</button>
+                        </div>
+                    </div>
+                </form>
+                <div style="font-size:11.5px; color:#64748b; margin-top:8px;">
+                    ℹ️ Jeśli nośnik nie ma kodu/stanu (starszy obieg), kompletacja nie jest blokowana — na stole operator wpisze partię i MHD ręcznie.
+                </div>
+            </div>
+        </div>
+
+        <datalist id="dl_nosniki_aktywne">
+            {% for n in nosniki_aktywne %}
+            <option value="{{ n.kod_nosnika }}">{{ n.indeks_luzu }} | {{ n.lokalizacja }} | {{ n.ilosc_biezaca }} szt.</option>
+            {% endfor %}
+        </datalist>
+
+        <div class="sec-box" style="margin-top:16px;">
+            <h3>📍 Aktywne nośniki i lokalizacje WG ({{ nosniki_aktywne|length }})</h3>
+            <div style="overflow-x:auto;">
+                <table>
+                    <thead>
+                        <tr><th>Kod nośnika</th><th>Indeks L</th><th>Nazwa</th><th>Ilość bieżąca</th><th>MHD</th><th>Partia</th><th>Lokalizacja WG</th><th>Akcja</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for n in nosniki_aktywne %}
+                        <tr>
+                            <td><b>{{ n.kod_nosnika }}</b></td>
+                            <td><b>{{ n.indeks_luzu }}</b></td>
+                            <td>{{ n.nazwa_luzu or '-' }}</td>
+                            <td><b>{{ n.ilosc_biezaca }}</b> szt.</td>
+                            <td>{{ n.data_przydatnosci or '-' }}</td>
+                            <td>{{ n.numer_partii or '-' }}</td>
+                            <td><span class="badge {{ 'b-amber' if n.lokalizacja == 'WG-BUFOR' else 'b-purple' }}">{{ n.lokalizacja }}</span></td>
+                            <td><button type="button" class="btn-nav btn-outline-purple" style="padding:3px 8px; font-size:11px;" onclick="document.getElementById('wozek_qr_input').value='{{ n.kod_nosnika }}'; parsujQrWozek('{{ n.kod_nosnika }}');">Wybierz</button></td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="8" style="text-align:center; color:#64748b;">Brak aktywnych nośników na WG.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="sec-box">
+            <h3>📜 Ostatnie ruchy wózkowego ({{ ruchy_magazynowe|length }})</h3>
+            <div style="overflow-x:auto;">
+                <table>
+                    <thead>
+                        <tr><th>Godz.</th><th>Typ</th><th>Nośnik</th><th>Luz L</th><th>Ilość</th><th>Z</th><th>Do</th><th>Stół / W</th><th>Lider</th><th>Operator</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for r in ruchy_magazynowe %}
+                        <tr>
+                            <td>{{ r.godzina }}</td>
+                            <td><b>{{ r.typ_ruchu }}</b></td>
+                            <td>{{ r.kod_nosnika or '-' }}</td>
+                            <td><b>{{ r.indeks_luzu }}</b></td>
+                            <td>{{ r.ilosc }}</td>
+                            <td>{{ r.lokalizacja_z or '-' }}</td>
+                            <td><b>{{ r.lokalizacja_do or '-' }}</b></td>
+                            <td>{% if r.stol_docelowy %}Stół {{ r.stol_docelowy }} ({{ r.indeks_w_docelowy }}){% else %}-{% endif %}</td>
+                            <td>{% if r.wymuszono_lider %}<span class="badge b-amber">👑 {{ r.powod_wymuszenia or 'TAK' }}</span>{% else %}-{% endif %}</td>
+                            <td>{{ r.operator }}</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="10" style="text-align:center; color:#64748b;">Brak ruchów w tym dniu.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <script>
+            const WG_MAX_PRZESLA = { R1: 9, R2: 6, R3: 7, R4: 8 };
+            function aktualizujKreatorWG() {
+                const rz = document.getElementById('wg_rzad')?.value || 'R4';
+                const prSel = document.getElementById('wg_przeslo');
+                const poz = document.getElementById('wg_poziom')?.value || '000';
+                const miSel = document.getElementById('wg_miejsce');
+                const lokInp = document.getElementById('wozek_lok_input');
+                if (!prSel || !miSel || !lokInp) return;
+
+                const curPr = parseInt(prSel.value || '1', 10) || 1;
+                const maxPr = WG_MAX_PRZESLA[rz] || 8;
+                prSel.innerHTML = '';
+                for (let i = 1; i <= maxPr; i++) {
+                    const opt = document.createElement('option');
+                    opt.value = String(i);
+                    opt.textContent = String(i).padStart(3, '0');
+                    if (i === Math.min(curPr, maxPr)) opt.selected = true;
+                    prSel.appendChild(opt);
+                }
+                const prVal = parseInt(prSel.value || '1', 10) || 1;
+                const allowed = ((rz === 'R1' || rz === 'R4') && prVal === 1) ? ['A', 'B'] : ['A', 'B', 'C'];
+                const curMi = miSel.value || 'A';
+                miSel.innerHTML = '';
+                allowed.forEach(m => {
+                    const opt = document.createElement('option');
+                    opt.value = m;
+                    opt.textContent = m;
+                    if (m === curMi) opt.selected = true;
+                    miSel.appendChild(opt);
+                });
+                const miVal = miSel.value || 'A';
+                lokInp.value = `WG-${rz}-${String(prVal).padStart(3, '0')}-${poz}-${miVal}`;
+            }
+            function ustawBuforWG() {
+                const lokInp = document.getElementById('wozek_lok_input');
+                if (lokInp) lokInp.value = 'WG-BUFOR';
+            }
+            function parsujQrWozek(raw) {
+                if (!raw || !raw.includes('=')) return;
+                raw.split('|').forEach(part => {
+                    const idx = part.indexOf('=');
+                    if (idx < 0) return;
+                    const k = part.slice(0, idx).trim().toUpperCase();
+                    const v = part.slice(idx + 1).trim();
+                    if (k === 'ID' && document.getElementById('wozek_qr_input')) document.getElementById('wozek_qr_input').value = v;
+                    if (k === 'L' && document.getElementById('wozek_l_input')) document.getElementById('wozek_l_input').value = v;
+                    if (k === 'Q' && document.getElementById('wozek_qty_input')) document.getElementById('wozek_qty_input').value = v;
+                    if (k === 'MHD' && document.getElementById('wozek_mhd_input')) document.getElementById('wozek_mhd_input').value = v;
+                    if (k === 'P' && document.getElementById('wozek_partia_input')) document.getElementById('wozek_partia_input').value = v;
+                });
+            }
+            window.addEventListener('DOMContentLoaded', aktualizujKreatorWG);
+        </script>
+
     {% endif %}
 </div>
 </body>
@@ -4046,6 +4334,7 @@ KOMPLETACJA_TEMPLATE = """
         <a href="/kompletacja?tab=stoly&data={{ wybrana_data }}" class="{{ 'active' if aktywna_karta == 'stoly' else '' }}">🪑 Stoły kompletacyjne (1–3) i Historia ({{ historia_dnia|length }})</a>
         <a href="/kompletacja?tab=zlecenia&data={{ wybrana_data }}" class="{{ 'active' if aktywna_karta == 'zlecenia' else '' }}">📋 Zlecenia klientów i Przypisywanie ({{ zamowienia_dnia|length }})</a>
         <a href="/kompletacja?tab=katalog&data={{ wybrana_data }}" class="{{ 'active' if aktywna_karta == 'katalog' else '' }}">📚 Katalog wyrobów W ({{ katalog_w|length }})</a>
+        <a href="/kompletacja?tab=wozek&data={{ wybrana_data }}" class="{{ 'active' if aktywna_karta == 'wozek' else '' }}">🚜 Wózek / Przesunięcia WG ({{ nosniki_aktywne|length }})</a>
     </div>
     {% endif %}
 
@@ -5029,7 +5318,10 @@ def login():
         modul = request.form.get('modul', 'koncowki')
         user_db = UzytkownikModel.query.filter_by(username=username, haslo=password).first()
         if not user_db:
-            return render_template_string(LOGIN_TEMPLATE, t=t, lang=lang, wybrany_modul=modul, error="Nieprawidłowy login lub hasło!")
+            nosniki_aktywne = KompletacjaNosnikModel.query.filter_by(status='AKTYWNY').filter(KompletacjaNosnikModel.ilosc_biezaca > 0).order_by(KompletacjaNosnikModel.lokalizacja.asc(), KompletacjaNosnikModel.id.desc()).all()
+        ruchy_magazynowe = KompletacjaRuchMagazynowyModel.query.filter_by(data_ruchu=wybrana_data).order_by(KompletacjaRuchMagazynowyModel.id.desc()).limit(50).all()
+
+        return render_template_string(LOGIN_TEMPLATE, t=t, lang=lang, wybrany_modul=modul, error="Nieprawidłowy login lub hasło!")
         dostep_lista = json.loads(user_db.dostep)
         if not czy_ma_dostep_do_modulu(dostep_lista, user_db.rola, modul):
             if modul == "produkcja":
@@ -5399,6 +5691,98 @@ def api_pracownicy_usun():
         return jsonify({"error": f"Błąd serwera: {str(e)}"}), 500
 
 # --- TRASY MODUŁU KOMPLETACJI (STOŁY 1-3 / PALETYZACJA / KATALOG W / ZLECENIA / HISTORIA / EXCEL) ---
+
+WG_RZEDY_PRZESLA = {
+    "R1": list(range(1, 10)),
+    "R2": list(range(1, 7)),
+    "R3": list(range(1, 8)),
+    "R4": list(range(1, 9)),
+}
+WG_POZIOMY = ["000", "001"]
+
+def dozwolone_miejsca_wg(rzad, przeslo):
+    rz = (rzad or "").strip().upper()
+    try:
+        pr = int(str(przeslo or "0").strip())
+    except ValueError:
+        pr = 0
+    if rz in ("R1", "R4") and pr == 1:
+        return ["A", "B"]
+    return ["A", "B", "C"]
+
+def waliduj_i_normalizuj_lokalizacje_wg(lok):
+    val = re.sub(r"\s+", "", str(lok or "").strip().upper())
+    if not val:
+        return False, "", "Brak lokalizacji."
+    if val in ("WG-BUFOR", "WG-BUFOR-000", "WG-PODLOGA-000"):
+        return True, "WG-BUFOR", ""
+    m = re.match(r"^WG-(R[1-4])-(\d{1,3})-(000|001)-([ABC])$", val)
+    if not m:
+        return False, val, "Nieprawidłowy format lokalizacji. Użyj WG-BUFOR lub WG-R[1-4]-<przęsło>-<000|001>-<A|B|C>."
+    rz, pr_raw, poz, mie = m.group(1), m.group(2), m.group(3), m.group(4)
+    pr_int = int(pr_raw)
+    if pr_int < 1 or pr_int > max(WG_RZEDY_PRZESLA.get(rz, [9])):
+        return False, val, f"Przęsło {pr_int:03d} nie istnieje w rzędzie {rz}."
+    dozw = dozwolone_miejsca_wg(rz, pr_int)
+    if mie not in dozw:
+        return False, val, f"Lokalizacja WG-{rz}-{pr_int:03d} dopuszcza tylko miejsca: {', '.join(dozw)}."
+    norm = f"WG-{rz}-{pr_int:03d}-{poz}-{mie}"
+    return True, norm, ""
+
+def _pobierz_dozwolone_luzy_dla_w(indeks_w):
+    idx_w = (indeks_w or "").strip()
+    if not idx_w:
+        return set()
+    rows = KompletacjaKatalogWLuzyModel.query.filter_by(indeks_w=idx_w).all()
+    res = {str(r.indeks_luzu or "").strip().upper() for r in rows if (r.indeks_luzu or "").strip()}
+    if not res:
+        kw = KompletacjaKatalogWModel.query.get(idx_w)
+        if kw and (kw.indeks_luzu or "").strip():
+            res.add(str(kw.indeks_luzu).strip().upper())
+    return res
+
+def _parsuj_qr_nosnika(raw_qr):
+    txt = (raw_qr or "").strip()
+    out = {"kod_nosnika": "", "indeks_luzu": "", "ilosc": 0, "mhd": "", "partia": "", "wpis_id": None}
+    if not txt:
+        return out
+    if txt.startswith("{"):
+        try:
+            d = json.loads(txt)
+            out["kod_nosnika"] = str(d.get("ID") or d.get("kod_nosnika") or "").strip()
+            out["indeks_luzu"] = str(d.get("L") or d.get("indeks_luzu") or "").strip()
+            out["ilosc"] = int(float(d.get("Q") or d.get("ilosc") or 0))
+            out["mhd"] = str(d.get("MHD") or d.get("data_przyd") or "").strip()
+            out["partia"] = str(d.get("P") or d.get("partia") or "").strip()
+            return out
+        except Exception:
+            pass
+    if "|" in txt:
+        for part in txt.split("|"):
+            if "=" not in part:
+                continue
+            k, v = part.split("=", 1)
+            k = k.strip().upper()
+            v = v.strip()
+            if k in ("ID", "NOSNIK", "KOD"):
+                out["kod_nosnika"] = v
+            elif k in ("L", "LUZ"):
+                out["indeks_luzu"] = v
+            elif k in ("Q", "ILOSC"):
+                try:
+                    out["ilosc"] = int(float(v))
+                except ValueError:
+                    pass
+            elif k in ("MHD", "DATA"):
+                out["mhd"] = v
+            elif k in ("P", "PARTIA"):
+                out["partia"] = v
+            elif k == "WPIS":
+                if v.isdigit():
+                    out["wpis_id"] = int(v)
+        return out
+    out["kod_nosnika"] = txt
+    return out
 
 def _oblicz_miejsca_paletowe_w(kw, ilosc_w, jm):
     if not kw:
@@ -5823,6 +6207,7 @@ def kompletacja_view():
             sticky_zachowaj=session.pop('komp_sticky_zachowaj', False),
             miejsca_po_zam_id=miejsca_po_zam_id,
             podsumowanie_wysylek=podsumowanie_wysylek,
+            nosniki_aktywne=nosniki_aktywne, ruchy_magazynowe=ruchy_magazynowe,
             komunikat=komunikat, blad=blad
         )
     except Exception as exc:
@@ -6332,6 +6717,145 @@ def kompletacja_usun_zlecenie(zam_id):
         db.session.delete(zam)
         db.session.commit()
     return redirect(url_for('kompletacja_view', tab='zlecenia', data=data_powrotu, komunikat="Usunięto zlecenie."))
+
+@app.route('/kompletacja/wozek/ruch', methods=['POST'])
+def kompletacja_wozek_ruch():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_powrotu = (request.form.get('data_powrotu') or teraz_pl().strftime('%Y-%m-%d')).strip()
+    typ_ruchu = (request.form.get('typ_ruchu') or 'ODLOZENIE').strip()
+    raw_qr = (request.form.get('kod_nosnika') or '').strip()
+    parsed = _parsuj_qr_nosnika(raw_qr)
+    kod_nosnika = (parsed.get('kod_nosnika') or raw_qr).strip()
+    indeks_luzu = (request.form.get('indeks_luzu') or parsed.get('indeks_luzu') or '').strip().upper()
+    lok_do_raw = (request.form.get('lokalizacja_do') or '').strip()
+    ok_lok, lok_do, err_lok = waliduj_i_normalizuj_lokalizacje_wg(lok_do_raw)
+    if not ok_lok:
+        return redirect(url_for('kompletacja_view', tab='wozek', data=data_powrotu, blad=err_lok))
+
+    try:
+        ilosc = max(0, int(request.form.get('ilosc') or parsed.get('ilosc') or 0))
+    except ValueError:
+        ilosc = 0
+    mhd = (request.form.get('data_przydatnosci') or parsed.get('mhd') or '').strip()
+    partia = (request.form.get('numer_partii') or parsed.get('partia') or '').strip()
+    now_dt = teraz_pl()
+    operator = session.get('pelna_nazwa') or session.get('user')
+
+    nosnik = KompletacjaNosnikModel.query.filter_by(kod_nosnika=kod_nosnika).first() if kod_nosnika else None
+    lok_z = nosnik.lokalizacja if nosnik else ''
+
+    if not nosnik:
+        if not kod_nosnika:
+            kod_nosnika = f"NOS-{now_dt.strftime('%Y%m%d%H%M%S')}"
+        nosnik = KompletacjaNosnikModel(
+            kod_nosnika=kod_nosnika,
+            indeks_luzu=indeks_luzu,
+            ilosc_poczatkowa=ilosc,
+            ilosc_biezaca=ilosc,
+            data_przydatnosci=mhd,
+            numer_partii=partia,
+            lokalizacja=lok_do,
+            status='AKTYWNY',
+            created_by=operator,
+            created_at=now_dt.isoformat(),
+            updated_at=now_dt.isoformat()
+        )
+        db.session.add(nosnik)
+    else:
+        if indeks_luzu:
+            nosnik.indeks_luzu = indeks_luzu
+        if ilosc > 0:
+            nosnik.ilosc_biezaca = ilosc
+        if mhd:
+            nosnik.data_przydatnosci = mhd
+        if partia:
+            nosnik.numer_partii = partia
+        nosnik.lokalizacja = lok_do
+        nosnik.status = 'AKTYWNY'
+        nosnik.updated_at = now_dt.isoformat()
+
+    db.session.add(KompletacjaRuchMagazynowyModel(
+        data_ruchu=now_dt.strftime('%Y-%m-%d'),
+        godzina=now_dt.strftime('%H:%M'),
+        typ_ruchu=typ_ruchu,
+        kod_nosnika=kod_nosnika,
+        indeks_luzu=nosnik.indeks_luzu or indeks_luzu,
+        ilosc=ilosc or nosnik.ilosc_biezaca,
+        data_przydatnosci=nosnik.data_przydatnosci or mhd,
+        numer_partii=nosnik.numer_partii or partia,
+        lokalizacja_z=lok_z,
+        lokalizacja_do=lok_do,
+        operator=operator
+    ))
+    db.session.commit()
+    return redirect(url_for('kompletacja_view', tab='wozek', data=data_powrotu, komunikat=f"Zapisano ruch {kod_nosnika} → {lok_do}."))
+
+@app.route('/kompletacja/wozek/na-stol', methods=['POST'])
+def kompletacja_wozek_na_stol():
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    data_powrotu = (request.form.get('data_powrotu') or teraz_pl().strftime('%Y-%m-%d')).strip()
+    kod_nosnika = (request.form.get('kod_nosnika') or '').strip()
+    indeks_luzu_form = (request.form.get('indeks_luzu') or '').strip().upper()
+    stol_nr = (request.form.get('stol_nr') or '1').strip()
+    akcja_lidera = (request.form.get('akcja_lidera') or '0').strip() == '1'
+    powod_wymuszenia = (request.form.get('powod_wymuszenia') or '').strip()
+    try:
+        ilosc_pobrana = max(1, int(request.form.get('ilosc_pobrana') or 1))
+    except ValueError:
+        ilosc_pobrana = 1
+
+    nosnik = KompletacjaNosnikModel.query.filter_by(kod_nosnika=kod_nosnika).first() if kod_nosnika else None
+    indeks_luzu = (nosnik.indeks_luzu if nosnik else indeks_luzu_form or '').strip().upper()
+
+    # Sprawdź aktywne zlecenie na stole (zgodność L z listą dozwolonych L dla W)
+    zlec_stol = KompletacjaZamowienieModel.query.filter_by(data_zlecenia=data_powrotu, stol_nr=stol_nr).filter(KompletacjaZamowienieModel.status != 'ZAKONCZONE').order_by(KompletacjaZamowienieModel.priorytet.desc(), KompletacjaZamowienieModel.id.asc()).first()
+    indeks_w_doc = zlec_stol.indeks_w if zlec_stol else ''
+    if zlec_stol and indeks_luzu:
+        dozwolone_l = _pobierz_dozwolone_luzy_dla_w(zlec_stol.indeks_w)
+        if dozwolone_l and indeks_luzu not in dozwolone_l:
+            if not akcja_lidera:
+                return redirect(url_for('kompletacja_view', tab='wozek', data=data_powrotu, blad=f"NIEZGODNOŚĆ: Luz {indeks_luzu} nie należy do wyrobu {zlec_stol.indeks_w} na Stole {stol_nr}!"))
+            if not powod_wymuszenia:
+                return redirect(url_for('kompletacja_view', tab='wozek', data=data_powrotu, blad="Wymuszenie lidera wymaga wpisania powodu niezgodności."))
+
+    now_dt = teraz_pl()
+    operator = session.get('pelna_nazwa') or session.get('user')
+    lok_z = nosnik.lokalizacja if nosnik else ''
+    info_msg = ""
+
+    if nosnik:
+        nowa_il = max(0, int(nosnik.ilosc_biezaca or 0) - ilosc_pobrana)
+        nosnik.ilosc_biezaca = nowa_il
+        nosnik.updated_at = now_dt.isoformat()
+        if nowa_il == 0:
+            nosnik.status = 'ZUZYTY'
+            info_msg = f" Zużyto nośnik {nosnik.kod_nosnika} — usunięto z aktywnych."
+        else:
+            info_msg = f" Pomniejszono stan nośnika {nosnik.kod_nosnika} do {nowa_il} szt."
+    else:
+        info_msg = " Uwaga: brak kodu/stanu nośnika w bazie — kompletacja nie jest blokowana, na stole uzupełnij partię i MHD."
+
+    db.session.add(KompletacjaRuchMagazynowyModel(
+        data_ruchu=now_dt.strftime('%Y-%m-%d'),
+        godzina=now_dt.strftime('%H:%M'),
+        typ_ruchu='POBRANIE_NA_STOL',
+        kod_nosnika=kod_nosnika,
+        indeks_luzu=indeks_luzu,
+        ilosc=ilosc_pobrana,
+        data_przydatnosci=nosnik.data_przydatnosci if nosnik else '',
+        numer_partii=nosnik.numer_partii if nosnik else '',
+        lokalizacja_z=lok_z,
+        lokalizacja_do=f"STOL-{stol_nr}",
+        stol_docelowy=stol_nr,
+        indeks_w_docelowy=indeks_w_doc,
+        wymuszono_lider=akcja_lidera,
+        powod_wymuszenia=powod_wymuszenia,
+        operator=operator
+    ))
+    db.session.commit()
+    return redirect(url_for('kompletacja_view', tab='wozek', data=data_powrotu, komunikat=f"Pobrano {ilosc_pobrana} szt. na Stół {stol_nr}.{info_msg}"))
 
 @app.route('/kompletacja/zatwierdz-mix-zbiorczo', methods=['POST'])
 def kompletacja_zatwierdz_mix_zbiorczo():
@@ -7409,6 +7933,75 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
         });
     </script>
     {% endif %}
+
+    <!-- MODAL SKANERA APARATEM (QR + KODY KRESKOWE 1D) -->
+    <div id="cameraScanModal" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.75); z-index:9999; align-items:center; justify-content:center; padding:16px;">
+        <div style="background:#fff; border-radius:12px; max-width:480px; width:100%; padding:18px; box-shadow:0 20px 40px rgba(0,0,0,0.35);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <b id="camModalTitle" style="font-size:15px; color:#4c1d95;">📷 Skaner aparatu</b>
+                <button type="button" onclick="zamknijSkanerKamery()" style="width:auto; margin:0; padding:4px 10px; background:#ef4444; color:#fff; border:none; border-radius:6px; cursor:pointer; font-weight:bold;">✖ Zamknij</button>
+            </div>
+            <div id="camReaderBox" style="width:100%; min-height:260px; background:#0f172a; border-radius:8px; overflow:hidden;"></div>
+            <div id="camStatusText" style="font-size:12px; color:#475569; margin-top:8px;">Skieruj aparat na kod QR palety lub kod kreskowy lokalizacji WG-...</div>
+        </div>
+    </div>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script>
+        let _camScanner = null;
+        let _camTargetInputId = null;
+        let _camOnDecodedCallback = null;
+
+        function otworzSkanerKamery(targetInputId, titleText, onDecoded) {
+            _camTargetInputId = targetInputId;
+            _camOnDecodedCallback = onDecoded || null;
+            const modal = document.getElementById('cameraScanModal');
+            const titleEl = document.getElementById('camModalTitle');
+            const statusEl = document.getElementById('camStatusText');
+            if (titleEl && titleText) titleEl.textContent = titleText;
+            if (statusEl) statusEl.textContent = 'Uruchamianie tylnego aparatu...';
+            if (modal) modal.style.display = 'flex';
+
+            if (typeof Html5Qrcode === 'undefined') {
+                if (statusEl) statusEl.textContent = 'Brak biblioteki skanera — użyj skanera ręcznego lub wpisz kod.';
+                return;
+            }
+            if (_camScanner) {
+                zamknijSkanerKamery(true);
+            }
+            _camScanner = new Html5Qrcode("camReaderBox");
+            _camScanner.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: { width: 240, height: 240 } },
+                (decodedText) => {
+                    const inp = document.getElementById(_camTargetInputId);
+                    if (inp) {
+                        inp.value = decodedText;
+                        inp.dispatchEvent(new Event('change'));
+                    }
+                    if (_camOnDecodedCallback) {
+                        _camOnDecodedCallback(decodedText);
+                    }
+                    zamknijSkanerKamery();
+                },
+                () => {}
+            ).catch((err) => {
+                if (statusEl) statusEl.textContent = 'Nie udało się uruchomić aparatu (sprawdź HTTPS i uprawnienia): ' + err;
+            });
+        }
+
+        function zamknijSkanerKamery(skipHide) {
+            if (_camScanner) {
+                _camScanner.stop().then(() => {
+                    try { _camScanner.clear(); } catch (e) {}
+                    _camScanner = null;
+                }).catch(() => { _camScanner = null; });
+            }
+            if (!skipHide) {
+                const modal = document.getElementById('cameraScanModal');
+                if (modal) modal.style.display = 'none';
+            }
+        }
+    </script>
 </body>
 </html>
 """
