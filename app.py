@@ -8320,6 +8320,7 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
 
 @app.route('/etykieta-palety/<int:wpis_id>')
 def etykieta_palety_podglad(wpis_id):
+    stany_luzow_rows = []
     if 'user' not in session:
         return redirect(url_for('login'))
     dane = _pobierz_dane_etykiety_palety(wpis_id)
