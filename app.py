@@ -8321,6 +8321,11 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
 @app.route('/etykieta-palety/<int:wpis_id>')
 def etykieta_palety_podglad(wpis_id):
     stany_luzow_rows = []
+    try:
+        nosniki_wg_all = KompletacjaNosnikModel.query.filter_by(status='AKTYWNY').all()
+    except Exception:
+        nosniki_wg_all = []
+    stany_luzow_rows = []
     if 'user' not in session:
         return redirect(url_for('login'))
     dane = _pobierz_dane_etykiety_palety(wpis_id)
@@ -8381,7 +8386,6 @@ def etykieta_palety_podglad(wpis_id):
                     lz_item["partie"].append(p_add)
 
     return render_template_string(ETYKIETA_PALETY_PRINT_TEMPLATE, d=dane, auto_print=auto_print)
-
 @app.route('/etykieta-palety/<int:wpis_id>/pdf')
 def etykieta_palety_pdf(wpis_id):
     if 'user' not in session:
