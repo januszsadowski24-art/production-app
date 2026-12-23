@@ -8320,6 +8320,10 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
 
 @app.route('/etykieta-palety/<int:wpis_id>')
 def etykieta_palety_podglad(wpis_id):
+    try:
+        produkty_baza, _ = pobierz_posortowane_produkty()
+    except Exception:
+        produkty_baza = {}
     stany_luzow_rows = []
     try:
         nosniki_wg_all = KompletacjaNosnikModel.query.filter_by(status='AKTYWNY').all()
