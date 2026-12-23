@@ -213,8 +213,6 @@ class KompletacjaZamowienieModel(db.Model):
     klient = db.Column(db.String(150), nullable=False, default="")
     oddzial_klienta = db.Column(db.String(150), nullable=False, default="")
     firma_transportowa = db.Column(db.String(150), nullable=False, default="")
-    rodzaj_kompletacji = db.Column(db.String(30), nullable=False, default="JEDNORODNE")
-    rodzaj_kompletacji = db.Column(db.String(30), nullable=False, default="JEDNORODNE")
     indeks_w = db.Column(db.String(80), nullable=False)
     nazwa_w = db.Column(db.String(250), nullable=False, default="")
     ilosc_w = db.Column(db.Integer, nullable=False, default=0)
@@ -277,7 +275,6 @@ class KompletacjaHistoriaModel(db.Model):
     klient = db.Column(db.String(150), nullable=False, default="")
     oddzial_klienta = db.Column(db.String(150), nullable=False, default="")
     firma_transportowa = db.Column(db.String(150), nullable=False, default="")
-    rodzaj_kompletacji = db.Column(db.String(30), nullable=False, default="JEDNORODNE")
     indeks_w = db.Column(db.String(80), nullable=False)
     nazwa_w = db.Column(db.String(250), nullable=False, default="")
     indeks_luzu = db.Column(db.String(80), nullable=False, default="")
@@ -7619,7 +7616,7 @@ def index():
         {"kod": k, "nazwa": ("Bufor / podłoga" if k == "WG-BUFOR" else f"Regał {k}"), "nosniki": regaly_counts[k], "szt": regaly_szt[k]}
         for k in ["R1", "R2", "R3", "R4", "WG-BUFOR"]
     ]
-return render_template_string(
+    return render_template_string(
         KONCOWKI_TEMPLATE, t=t, lang=lang, linia=linia, wypr_zmiana=wypr_zmiana, dzis=dzis,
         wybrana_data=wybrana_data, wybrana_data_planu=wybrana_data_planu,
         wybrana_data_progress=wybrana_data_progress, wybrana_data_wydajnosc=wybrana_data_wydajnosc,
