@@ -3572,9 +3572,9 @@ KONCOWKI_TEMPLATE = """
                     </table>
                 </div>
                 <script>
-                    const WG_NOSNIKI_MAP = {{ nosniki_by_slot_json | safe if nosniki_by_slot_json is defined else '{}' }};
+                    const WG_NOSNIKI_MAP = {{ (nosniki_by_slot_json | default('{}')) | safe }};
                     const WG_MAX_PRZ = { R1: 9, R2: 6, R3: 7, R4: 8 };
-                    const WG_DATA_PLANU = "{{ wybrana_data_planu }}";
+                    const WG_DATA_PLANU = {{ (wybrana_data_planu | default('')) | tojson }};
 
                     function filtrujRegalLuz(kod) {
                         const inp = document.getElementById('fLuzReg');
@@ -3588,6 +3588,15 @@ KONCOWKI_TEMPLATE = """
                         }
                     }
 
+                    function escapeAttr(val) {
+                        return String(val == null ? '' : val)
+                            .replace(/&/g, '&amp;')
+                            .replace(/"/g, '&quot;')
+                            .replace(/'/g, '&#39;')
+                            .replace(/</g, '&lt;')
+                            .replace(/>/g, '&gt;');
+                    }
+
                     function renderujMapeRegalu() {
                         const rz = document.getElementById('mapRegalSel')?.value || 'R4';
                         const pozF = document.getElementById('mapPoziomSel')?.value || 'ALL';
@@ -3595,27 +3604,29 @@ KONCOWKI_TEMPLATE = """
                         const grid = document.getElementById('wgMapGrid');
                         if (!grid) return;
 
+                        const slotMap = (WG_NOSNIKI_MAP && typeof WG_NOSNIKI_MAP === 'object') ? WG_NOSNIKI_MAP : {};
                         const maxP = WG_MAX_PRZ[rz] || 8;
                         const poziomy = (pozF === 'ALL') ? ['001', '000'] : [pozF];
                         let html = '<div style="display:grid; grid-template-columns: repeat(' + maxP + ', minmax(115px, 1fr)); gap:8px;">';
                         for (let p = 1; p <= maxP; p++) {
                             const pStr = String(p).padStart(3, '0');
                             html += '<div style="border:1px solid #cbd5e1; border-radius:6px; padding:6px; background:#f8fafc;">';
-                            html += '<div style="font-size:11px; font-weight:bold; text-align:center; color:#334155; margin-bottom:4px;">' + rz + '-' + pStr + '</div>';
+                            html += '<div style="font-size:11px; font-weight:bold; text-align:center; color:#334155; margin-bottom:4px;">' + escapeAttr(rz) + '-' + pStr + '</div>';
                             poziomy.forEach(poz => {
                                 const miejsca = ((rz === 'R1' || rz === 'R4') && p === 1) ? ['A', 'B'] : ['A', 'B', 'C'];
                                 html += '<div style="font-size:10px; color:#64748b; margin-top:3px;">Poz. ' + poz + '</div>';
                                 html += '<div style="display:flex; gap:3px; margin-top:2px;">';
                                 miejsca.forEach(m => {
                                     const code = 'WG-' + rz + '-' + pStr + '-' + poz + '-' + m;
-                                    const items = WG_NOSNIKI_MAP[code] || [];
+                                    const items = Array.isArray(slotMap[code]) ? slotMap[code] : [];
                                     const hasMatch = !q || items.some(it =>
-                                        (it.indeks_luzu + ' ' + it.partia + ' ' + it.kod_nosnika + ' ' + it.nazwa_luzu).toLowerCase().includes(q)
+                                        (String(it.indeks_luzu || '') + ' ' + String(it.partia || '') + ' ' + String(it.kod_nosnika || '') + ' ' + String(it.nazwa_luzu || '')).toLowerCase().includes(q)
                                     );
                                     const bg = items.length > 0 ? (hasMatch ? '#2563eb' : '#94a3b8') : '#e2e8f0';
                                     const fg = items.length > 0 ? '#ffffff' : '#334155';
-                                    const label = items.length > 0 ? (m + ' (' + items.reduce((a,b)=>a+(b.ilosc||0),0) + ')') : m;
-                                    html += '<button type="button" onclick="pokazGniazdoWG(\'' + code + '\')" title="' + code + '" style="flex:1; margin:0; padding:5px 2px; font-size:10px; border:none; border-radius:4px; cursor:pointer; background:' + bg + '; color:' + fg + '; font-weight:bold;">' + label + '</button>';
+                                    const totalQty = items.reduce((a, b) => a + (Number(b.ilosc) || 0), 0);
+                                    const label = items.length > 0 ? (m + ' (' + totalQty + ')') : m;
+                                    html += '<button type="button" class="wg-slot-btn" data-slot-code="' + escapeAttr(code) + '" title="' + escapeAttr(code) + '" style="flex:1; margin:0; padding:5px 2px; font-size:10px; border:none; border-radius:4px; cursor:pointer; background:' + bg + '; color:' + fg + '; font-weight:bold;">' + escapeAttr(label) + '</button>';
                                 });
                                 html += '</div>';
                             });
@@ -3630,25 +3641,77 @@ KONCOWKI_TEMPLATE = """
                         const lokInp = document.getElementById('luzLokInput');
                         if (lokInp) lokInp.value = code;
                         if (!panel) return;
-                        const items = WG_NOSNIKI_MAP[code] || [];
+                        const slotMap = (WG_NOSNIKI_MAP && typeof WG_NOSNIKI_MAP === 'object') ? WG_NOSNIKI_MAP : {};
+                        const items = Array.isArray(slotMap[code]) ? slotMap[code] : [];
                         panel.style.display = 'block';
+                        panel.innerHTML = '';
+
+                        const title = document.createElement('div');
+                        title.style.marginBottom = '6px';
                         if (items.length === 0) {
-                            panel.innerHTML = '<b>Gniazdo: ' + code + '</b> — <span style="color:#15803d; font-weight:bold;">WOLNE</span> (wstawiono do formularza przyjęcia powyżej).';
+                            title.innerHTML = '<b>Gniazdo: ' + escapeAttr(code) + '</b> — <span style="color:#15803d; font-weight:bold;">WOLNE</span> (wstawiono do formularza przyjęcia powyżej).';
+                            panel.appendChild(title);
                             return;
                         }
-                        let out = '<div style="margin-bottom:6px;"><b>Gniazdo: ' + code + '</b> (' + items.length + ' nośn.)</div>';
+                        title.innerHTML = '<b>Gniazdo: ' + escapeAttr(code) + '</b> (' + items.length + ' nośn.)';
+                        panel.appendChild(title);
+
                         items.forEach(it => {
-                            out += '<div style="background:white; border:1px solid #bfdbfe; border-radius:6px; padding:8px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">';
-                            out += '<div style="font-size:12px;"><b>' + it.indeks_luzu + '</b> (' + (it.nazwa_luzu || '-') + ') • <b>' + it.ilosc + ' szt.</b> • Partia: <b>' + (it.partia || '-') + '</b> • MHD: <b>' + (it.mhd || '-') + '</b> • Nośnik: <b>' + it.kod_nosnika + '</b></div>';
-                            out += '<div style="display:flex; gap:6px; flex-wrap:wrap;">';
-                            out += '<form method="POST" action="/magazyn-luz/nosnik-akcja" style="display:flex; gap:4px; margin:0;"><input type="hidden" name="data_planu" value="' + WG_DATA_PLANU + '"><input type="hidden" name="nosnik_id" value="' + it.id + '"><input type="hidden" name="akcja" value="przenies"><input type="text" name="nowa_lokalizacja" placeholder="Nowa lok. / WG-BUFOR" style="width:155px; margin:0; padding:3px 6px; font-size:11px;" required><button type="submit" style="width:auto; margin:0; padding:3px 8px; font-size:11px; background:#0284c7;">Przenieś</button></form>';
-                            out += '<form method="POST" action="/magazyn-luz/nosnik-akcja" style="margin:0;"><input type="hidden" name="data_planu" value="' + WG_DATA_PLANU + '"><input type="hidden" name="nosnik_id" value="' + it.id + '"><input type="hidden" name="akcja" value="zuzyj"><button type="submit" onclick="return confirm(\'Oznaczyć nośnik jako zużyty?\')" style="width:auto; margin:0; padding:3px 8px; font-size:11px; background:#dc2626;">Zużyte</button></form>';
-                            out += '</div></div>';
+                            const row = document.createElement('div');
+                            row.style.cssText = 'background:white; border:1px solid #bfdbfe; border-radius:6px; padding:8px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;';
+
+                            const info = document.createElement('div');
+                            info.style.fontSize = '12px';
+                            info.innerHTML = '<b>' + escapeAttr(it.indeks_luzu) + '</b> (' + escapeAttr(it.nazwa_luzu || '-') + ') • <b>' + escapeAttr(it.ilosc) + ' szt.</b> • Partia: <b>' + escapeAttr(it.partia || '-') + '</b> • MHD: <b>' + escapeAttr(it.mhd || '-') + '</b> • Nośnik: <b>' + escapeAttr(it.kod_nosnika) + '</b>';
+
+                            const actions = document.createElement('div');
+                            actions.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap;';
+
+                            const fMove = document.createElement('form');
+                            fMove.method = 'POST';
+                            fMove.action = '/magazyn-luz/nosnik-akcja';
+                            fMove.style.cssText = 'display:flex; gap:4px; margin:0;';
+                            fMove.innerHTML =
+                                '<input type="hidden" name="data_planu" value="' + escapeAttr(WG_DATA_PLANU) + '">' +
+                                '<input type="hidden" name="nosnik_id" value="' + escapeAttr(it.id) + '">' +
+                                '<input type="hidden" name="akcja" value="przenies">' +
+                                '<input type="text" name="nowa_lokalizacja" placeholder="Nowa lok. / WG-BUFOR" style="width:155px; margin:0; padding:3px 6px; font-size:11px;" required>' +
+                                '<button type="submit" style="width:auto; margin:0; padding:3px 8px; font-size:11px; background:#0284c7;">Przenieś</button>';
+
+                            const fUse = document.createElement('form');
+                            fUse.method = 'POST';
+                            fUse.action = '/magazyn-luz/nosnik-akcja';
+                            fUse.style.margin = '0';
+                            fUse.innerHTML =
+                                '<input type="hidden" name="data_planu" value="' + escapeAttr(WG_DATA_PLANU) + '">' +
+                                '<input type="hidden" name="nosnik_id" value="' + escapeAttr(it.id) + '">' +
+                                '<input type="hidden" name="akcja" value="zuzyj">' +
+                                '<button type="submit" style="width:auto; margin:0; padding:3px 8px; font-size:11px; background:#dc2626;">Zużyte</button>';
+                            fUse.addEventListener('submit', function(ev) {
+                                if (!confirm('Oznaczyć nośnik jako zużyty?')) ev.preventDefault();
+                            });
+
+                            actions.appendChild(fMove);
+                            actions.appendChild(fUse);
+                            row.appendChild(info);
+                            row.appendChild(actions);
+                            panel.appendChild(row);
                         });
-                        panel.innerHTML = out;
                     }
 
-                    window.addEventListener('DOMContentLoaded', () => { renderujMapeRegalu(); });
+                    window.addEventListener('DOMContentLoaded', () => {
+                        const grid = document.getElementById('wgMapGrid');
+                        if (grid && !grid.dataset.boundClick) {
+                            grid.dataset.boundClick = '1';
+                            grid.addEventListener('click', function(ev) {
+                                const btn = ev.target.closest('.wg-slot-btn');
+                                if (!btn) return;
+                                const code = btn.getAttribute('data-slot-code');
+                                if (code) pokazGniazdoWG(code);
+                            });
+                        }
+                        renderujMapeRegalu();
+                    });
                 </script>
             </div>
         {% elif linia == 'progress' and 'progress' in dostep %}
