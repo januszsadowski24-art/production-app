@@ -8012,17 +8012,22 @@ def _wyodrebnij_kraj_z_nazwy(nazwa_prod, odbiorca):
     return odbiorca or "-"
 
 def _pobierz_dane_etykiety_palety(wpis_id):
+    if not wpis_id:
+        return None
     wpis = WpisProdukcyjnyModel.query.get(wpis_id)
     if not wpis:
         return None
     art = ArtykulModel.query.get(wpis.kod)
     indeks_luzu = (art.indeks_luzu or "").strip() if art else ""
     if not indeks_luzu:
-        indeks_luzu = wpis.kod
+        indeks_luzu = wpis.kod or ""
     kraj_odbiorca = _wyodrebnij_kraj_z_nazwy(wpis.nazwa, wpis.odbiorca)
+    nosnik = KompletacjaNosnikModel.query.filter_by(zrodlo_wpis_id=wpis.id).first()
+    kod_nosnika = (nosnik.kod_nosnika if nosnik else f"PAL-{wpis.id}").strip()
     return {
         "id": wpis.id,
-        "kod": wpis.kod,
+        "kod": wpis.kod or "",
+        "kod_nosnika": kod_nosnika,
         "indeks_luzu": indeks_luzu,
         "nazwa": wpis.nazwa or "",
         "odbiorca": wpis.odbiorca or "-",
