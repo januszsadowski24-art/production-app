@@ -3491,11 +3491,35 @@ KONCOWKI_TEMPLATE = """
                         <div><label>Ilość (szt. / op.):</label><input type="number" id="luzIloscInput" name="ilosc" min="1" placeholder="np. 500" required></div>
                         <div><label>Data przydatności:</label><input type="date" name="data_przyjecia" value="{{ dzis }}" required></div>
                         <div><label>Nr partii luzu:</label><input type="text" name="partia" placeholder="np. L-2026-12-07" required></div>
+                        <div><label>Lokalizacja WG (opcj.):</label><input type="text" id="luzLokInput" name="lokalizacja_wg" placeholder="np. WG-R4-001-000-A lub kliknij mapę"></div>
                         <div><label>Uwagi (opcjonalnie):</label><input type="text" name="uwagi" placeholder="np. chłodnia 2 / paleta 1"></div>
                     </div>
                     <div id="luzWybranyInfo" style="display:none;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a;padding:8px 12px;border-radius:6px;margin-top:10px;font-size:12.5px;"></div>
                     <button type="submit" style="background: #2563eb; margin-top: 12px;">➕ Zapisz ilość luzu na magazynie</button>
                 </form>
+
+                
+                <div style="background:white; border:1px solid #93c5fd; border-radius:8px; padding:14px; margin-bottom:18px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                        <h4 style="margin:0; color:#1d4ed8;">🗺️ Interaktywna mapa regałów WG (kliknij gniazdo)</h4>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                            <select id="mapRegalSel" onchange="renderujMapeRegalu()" style="width:auto; margin:0; padding:5px 8px; font-weight:bold;">
+                                <option value="R1">Regał R1 (9 przęseł)</option>
+                                <option value="R2">Regał R2 (6 przęseł)</option>
+                                <option value="R3">Regał R3 (7 przęseł)</option>
+                                <option value="R4" selected>Regał R4 (8 przęseł)</option>
+                            </select>
+                            <select id="mapPoziomSel" onchange="renderujMapeRegalu()" style="width:auto; margin:0; padding:5px 8px;">
+                                <option value="ALL">Oba poziomy (001 nad 000)</option>
+                                <option value="001">Tylko 001 (1. piętro)</option>
+                                <option value="000">Tylko 000 (podłoga)</option>
+                            </select>
+                            <input type="text" id="mapSearchInp" onkeyup="renderujMapeRegalu()" placeholder="Szukaj L / partii / nośnika..." style="width:190px; margin:0; padding:5px 8px;">
+                        </div>
+                    </div>
+                    <div id="wgMapGrid" style="overflow-x:auto; padding-bottom:6px;"></div>
+                    <div id="wgSlotPanel" style="display:none; margin-top:12px; background:#eff6ff; border:2px solid #2563eb; border-radius:8px; padding:12px;"></div>
+                </div>
 
                 <h4>📋 Zestawienie wszystkich indeksów luzu ({{ lista_luzow|length }})</h4>
                 <div style="max-height: 380px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1; margin-bottom: 20px;">
@@ -3548,12 +3572,83 @@ KONCOWKI_TEMPLATE = """
                     </table>
                 </div>
                 <script>
+                    const WG_NOSNIKI_MAP = {{ nosniki_by_slot_json | safe if nosniki_by_slot_json is defined else '{}' }};
+                    const WG_MAX_PRZ = { R1: 9, R2: 6, R3: 7, R4: 8 };
+                    const WG_DATA_PLANU = "{{ wybrana_data_planu }}";
+
                     function filtrujRegalLuz(kod) {
                         const inp = document.getElementById('fLuzReg');
-                        if (!inp) return;
-                        inp.value = (inp.value === kod) ? '' : kod;
-                        filtrLuzKolumny();
+                        if (inp) {
+                            inp.value = (inp.value === kod) ? '' : kod;
+                            filtrLuzKolumny();
+                        }
+                        if (['R1','R2','R3','R4'].includes(kod)) {
+                            const sel = document.getElementById('mapRegalSel');
+                            if (sel) { sel.value = kod; renderujMapeRegalu(); }
+                        }
                     }
+
+                    function renderujMapeRegalu() {
+                        const rz = document.getElementById('mapRegalSel')?.value || 'R4';
+                        const pozF = document.getElementById('mapPoziomSel')?.value || 'ALL';
+                        const q = (document.getElementById('mapSearchInp')?.value || '').toLowerCase().trim();
+                        const grid = document.getElementById('wgMapGrid');
+                        if (!grid) return;
+
+                        const maxP = WG_MAX_PRZ[rz] || 8;
+                        const poziomy = (pozF === 'ALL') ? ['001', '000'] : [pozF];
+                        let html = '<div style="display:grid; grid-template-columns: repeat(' + maxP + ', minmax(115px, 1fr)); gap:8px;">';
+                        for (let p = 1; p <= maxP; p++) {
+                            const pStr = String(p).padStart(3, '0');
+                            html += '<div style="border:1px solid #cbd5e1; border-radius:6px; padding:6px; background:#f8fafc;">';
+                            html += '<div style="font-size:11px; font-weight:bold; text-align:center; color:#334155; margin-bottom:4px;">' + rz + '-' + pStr + '</div>';
+                            poziomy.forEach(poz => {
+                                const miejsca = ((rz === 'R1' || rz === 'R4') && p === 1) ? ['A', 'B'] : ['A', 'B', 'C'];
+                                html += '<div style="font-size:10px; color:#64748b; margin-top:3px;">Poz. ' + poz + '</div>';
+                                html += '<div style="display:flex; gap:3px; margin-top:2px;">';
+                                miejsca.forEach(m => {
+                                    const code = 'WG-' + rz + '-' + pStr + '-' + poz + '-' + m;
+                                    const items = WG_NOSNIKI_MAP[code] || [];
+                                    const hasMatch = !q || items.some(it =>
+                                        (it.indeks_luzu + ' ' + it.partia + ' ' + it.kod_nosnika + ' ' + it.nazwa_luzu).toLowerCase().includes(q)
+                                    );
+                                    const bg = items.length > 0 ? (hasMatch ? '#2563eb' : '#94a3b8') : '#e2e8f0';
+                                    const fg = items.length > 0 ? '#ffffff' : '#334155';
+                                    const label = items.length > 0 ? (m + ' (' + items.reduce((a,b)=>a+(b.ilosc||0),0) + ')') : m;
+                                    html += '<button type="button" onclick="pokazGniazdoWG(\'' + code + '\')" title="' + code + '" style="flex:1; margin:0; padding:5px 2px; font-size:10px; border:none; border-radius:4px; cursor:pointer; background:' + bg + '; color:' + fg + '; font-weight:bold;">' + label + '</button>';
+                                });
+                                html += '</div>';
+                            });
+                            html += '</div>';
+                        }
+                        html += '</div>';
+                        grid.innerHTML = html;
+                    }
+
+                    function pokazGniazdoWG(code) {
+                        const panel = document.getElementById('wgSlotPanel');
+                        const lokInp = document.getElementById('luzLokInput');
+                        if (lokInp) lokInp.value = code;
+                        if (!panel) return;
+                        const items = WG_NOSNIKI_MAP[code] || [];
+                        panel.style.display = 'block';
+                        if (items.length === 0) {
+                            panel.innerHTML = '<b>Gniazdo: ' + code + '</b> — <span style="color:#15803d; font-weight:bold;">WOLNE</span> (wstawiono do formularza przyjęcia powyżej).';
+                            return;
+                        }
+                        let out = '<div style="margin-bottom:6px;"><b>Gniazdo: ' + code + '</b> (' + items.length + ' nośn.)</div>';
+                        items.forEach(it => {
+                            out += '<div style="background:white; border:1px solid #bfdbfe; border-radius:6px; padding:8px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">';
+                            out += '<div style="font-size:12px;"><b>' + it.indeks_luzu + '</b> (' + (it.nazwa_luzu || '-') + ') • <b>' + it.ilosc + ' szt.</b> • Partia: <b>' + (it.partia || '-') + '</b> • MHD: <b>' + (it.mhd || '-') + '</b> • Nośnik: <b>' + it.kod_nosnika + '</b></div>';
+                            out += '<div style="display:flex; gap:6px; flex-wrap:wrap;">';
+                            out += '<form method="POST" action="/magazyn-luz/nosnik-akcja" style="display:flex; gap:4px; margin:0;"><input type="hidden" name="data_planu" value="' + WG_DATA_PLANU + '"><input type="hidden" name="nosnik_id" value="' + it.id + '"><input type="hidden" name="akcja" value="przenies"><input type="text" name="nowa_lokalizacja" placeholder="Nowa lok. / WG-BUFOR" style="width:155px; margin:0; padding:3px 6px; font-size:11px;" required><button type="submit" style="width:auto; margin:0; padding:3px 8px; font-size:11px; background:#0284c7;">Przenieś</button></form>';
+                            out += '<form method="POST" action="/magazyn-luz/nosnik-akcja" style="margin:0;"><input type="hidden" name="data_planu" value="' + WG_DATA_PLANU + '"><input type="hidden" name="nosnik_id" value="' + it.id + '"><input type="hidden" name="akcja" value="zuzyj"><button type="submit" onclick="return confirm(\'Oznaczyć nośnik jako zużyty?\')" style="width:auto; margin:0; padding:3px 8px; font-size:11px; background:#dc2626;">Zużyte</button></form>';
+                            out += '</div></div>';
+                        });
+                        panel.innerHTML = out;
+                    }
+
+                    window.addEventListener('DOMContentLoaded', () => { renderujMapeRegalu(); });
                 </script>
             </div>
         {% elif linia == 'progress' and 'progress' in dostep %}
@@ -7612,8 +7707,42 @@ def index():
                 rk = m_r.group(1)
                 regaly_counts[rk] += 1
                 regaly_szt[rk] += int(n_obj.ilosc_biezaca or 0)
+    nosniki_by_slot = {}
+    nosniki_bufor_list = []
+    for n_obj in nosniki_wg_all:
+        lok_u = (n_obj.lokalizacja or "WG-BUFOR").strip().upper()
+        n_dict = {
+            "id": n_obj.id,
+            "kod_nosnika": n_obj.kod_nosnika,
+            "indeks_luzu": n_obj.indeks_luzu or "",
+            "nazwa_luzu": n_obj.nazwa_luzu or "",
+            "ilosc": int(n_obj.ilosc_biezaca or 0),
+            "mhd": n_obj.data_przydatnosci or "",
+            "partia": n_obj.numer_partii or "",
+            "lokalizacja": lok_u
+        }
+        if lok_u == "WG-BUFOR":
+            nosniki_bufor_list.append(n_dict)
+        else:
+            nosniki_by_slot.setdefault(lok_u, []).append(n_dict)
+
+    regaly_cap = {"R1": 52, "R2": 36, "R3": 42, "R4": 46, "WG-BUFOR": 0}
+    regaly_occ = {"R1": 0, "R2": 0, "R3": 0, "R4": 0, "WG-BUFOR": len(nosniki_bufor_list)}
+    for lk in nosniki_by_slot.keys():
+        m_rk = re.match(r"^WG-(R[1-4])-", lk)
+        if m_rk:
+            regaly_occ[m_rk.group(1)] += 1
+
     regaly_wg_summary = [
-        {"kod": k, "nazwa": ("Bufor / podłoga" if k == "WG-BUFOR" else f"Regał {k}"), "nosniki": regaly_counts[k], "szt": regaly_szt[k]}
+        {
+            "kod": k,
+            "nazwa": ("Bufor / podłoga" if k == "WG-BUFOR" else f"Regał {k}"),
+            "nosniki": regaly_counts[k],
+            "szt": regaly_szt[k],
+            "zajete": regaly_occ[k],
+            "pojemnosc": regaly_cap[k],
+            "procent": (round(regaly_occ[k] / regaly_cap[k] * 100) if regaly_cap[k] > 0 else 0)
+        }
         for k in ["R1", "R2", "R3", "R4", "WG-BUFOR"]
     ]
     return render_template_string(
@@ -7634,6 +7763,8 @@ def index():
         lista_luzow=lista_luzow, stany_luzow_rows=stany_luzow_rows,
         regaly_wg_summary=regaly_wg_summary,
         nosniki_by_luz=nosniki_by_luz,
+        nosniki_by_slot_json=json.dumps(nosniki_by_slot),
+        nosniki_bufor_list=nosniki_bufor_list,
         plan_wybrany_prog=plan_wybrany_prog, wykonane_dla_wybranej_daty_prog=wykonane_dla_wybranej_daty_prog,
         wykonane_prog_z1=wykonane_prog_z1, wykonane_prog_z2=wykonane_prog_z2,
         suma_planu_calkowita_prog=suma_planu_calkowita_prog, suma_wykonana_calkowita_prog=suma_wykonana_calkowita_prog,
@@ -7673,17 +7804,108 @@ def dodaj_stan_luzu():
     partia = (request.form.get('partia') or '').strip()
     data_p = (request.form.get('data_przyjecia') or teraz_pl().strftime('%Y-%m-%d')).strip()
     uwagi = (request.form.get('uwagi') or '').strip()
+    lok_raw = (request.form.get('lokalizacja_wg') or '').strip()
     dp = (request.form.get('data_planu') or '').strip()
     try: ilosc = int((request.form.get('ilosc') or '0').strip())
     except ValueError: ilosc = 0
     if ind_l and ilosc > 0:
         art = ArtykulModel.query.filter_by(indeks_luzu=ind_l).first()
+        nazwa_l = (art.nazwa if art else "") or ""
+        now_dt = teraz_pl()
         db.session.add(LuzStanModel(
-            indeks_luzu=ind_l, nazwa_luzu=(art.nazwa if art else "") or "", ilosc=ilosc,
+            indeks_luzu=ind_l, nazwa_luzu=nazwa_l, ilosc=ilosc,
             data_przyjecia=data_p, partia=partia, uwagi=uwagi,
-            updated_by=session.get('user') or '-', updated_at=teraz_pl().isoformat()
+            updated_by=session.get('user') or '-', updated_at=now_dt.isoformat()
         ))
+        if lok_raw:
+            ok_l, lok_norm, _ = waliduj_i_normalizuj_lokalizacje_wg(lok_raw)
+            if ok_l:
+                kod_n = f"LUZ-{now_dt.strftime('%Y%m%d%H%M%S')}-{ind_l[-4:]}"
+                db.session.add(KompletacjaNosnikModel(
+                    kod_nosnika=kod_n,
+                    indeks_luzu=ind_l,
+                    nazwa_luzu=nazwa_l,
+                    ilosc_poczatkowa=ilosc,
+                    ilosc_biezaca=ilosc,
+                    data_przydatnosci=data_p,
+                    numer_partii=partia,
+                    lokalizacja=lok_norm,
+                    status='AKTYWNY',
+                    created_by=session.get('user') or '-',
+                    created_at=now_dt.isoformat(),
+                    updated_at=now_dt.isoformat()
+                ))
+                db.session.add(KompletacjaRuchMagazynowyModel(
+                    data_ruchu=now_dt.strftime('%Y-%m-%d'),
+                    godzina=now_dt.strftime('%H:%M'),
+                    typ_ruchu='PRZYJECIE_RECZNIE',
+                    kod_nosnika=kod_n,
+                    indeks_luzu=ind_l,
+                    ilosc=ilosc,
+                    data_przydatnosci=data_p,
+                    numer_partii=partia,
+                    lokalizacja_z='',
+                    lokalizacja_do=lok_norm,
+                    uwagi=uwagi,
+                    operator=session.get('pelna_nazwa') or session.get('user') or '-'
+                ))
         db.session.commit()
+    return redirect(url_for('index', linia='magazyn_luz', wybrana_data_planu=dp))
+
+
+@app.route('/magazyn-luz/nosnik-akcja', methods=['POST'])
+def magazyn_luz_nosnik_akcja():
+    if 'user' not in session: return redirect(url_for('login'))
+    dp = (request.form.get('data_planu') or '').strip()
+    try:
+        nosnik_id = int(request.form.get('nosnik_id') or 0)
+    except ValueError:
+        nosnik_id = 0
+    akcja = (request.form.get('akcja') or '').strip()
+    now_dt = teraz_pl()
+    nosnik = KompletacjaNosnikModel.query.get(nosnik_id)
+    if nosnik:
+        lok_z = nosnik.lokalizacja or ''
+        if akcja == 'przenies':
+            nowa_lok_raw = (request.form.get('nowa_lokalizacja') or '').strip()
+            ok_l, lok_norm, err_l = waliduj_i_normalizuj_lokalizacje_wg(nowa_lok_raw)
+            if ok_l:
+                nosnik.lokalizacja = lok_norm
+                nosnik.updated_at = now_dt.isoformat()
+                db.session.add(KompletacjaRuchMagazynowyModel(
+                    data_ruchu=now_dt.strftime('%Y-%m-%d'),
+                    godzina=now_dt.strftime('%H:%M'),
+                    typ_ruchu='PRZESUNIECIE',
+                    kod_nosnika=nosnik.kod_nosnika,
+                    indeks_luzu=nosnik.indeks_luzu,
+                    ilosc=int(nosnik.ilosc_biezaca or 0),
+                    data_przydatnosci=nosnik.data_przydatnosci or '',
+                    numer_partii=nosnik.numer_partii or '',
+                    lokalizacja_z=lok_z,
+                    lokalizacja_do=lok_norm,
+                    operator=session.get('pelna_nazwa') or session.get('user') or '-'
+                ))
+                db.session.commit()
+            else:
+                session['error_msg'] = err_l
+        elif akcja == 'zuzyj':
+            nosnik.status = 'ZUZYTY'
+            nosnik.ilosc_biezaca = 0
+            nosnik.updated_at = now_dt.isoformat()
+            db.session.add(KompletacjaRuchMagazynowyModel(
+                data_ruchu=now_dt.strftime('%Y-%m-%d'),
+                godzina=now_dt.strftime('%H:%M'),
+                typ_ruchu='ZUZYCIE_RECZNIE',
+                kod_nosnika=nosnik.kod_nosnika,
+                indeks_luzu=nosnik.indeks_luzu,
+                ilosc=0,
+                data_przydatnosci=nosnik.data_przydatnosci or '',
+                numer_partii=nosnik.numer_partii or '',
+                lokalizacja_z=lok_z,
+                lokalizacja_do='',
+                operator=session.get('pelna_nazwa') or session.get('user') or '-'
+            ))
+            db.session.commit()
     return redirect(url_for('index', linia='magazyn_luz', wybrana_data_planu=dp))
 
 @app.route('/usun-stan-luzu/<int:stan_id>')
