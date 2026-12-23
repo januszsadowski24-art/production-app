@@ -3556,17 +3556,18 @@ KONCOWKI_TEMPLATE = """
                 <h4>📦 Szczegółowy wykaz partii luzu na magazynie ({{ stany_luzow_rows|length }})</h4>
                 <div style="max-height: 320px; overflow-y: auto; background: white; border-radius: 6px; border: 1px solid #cbd5e1;">
                     <table class="progress-table" style="margin-top: 0;">
-                        <thead><tr><th>Indeks luzu</th><th>Nazwa</th><th>Klient</th><th>Ilość</th><th>Data przydatności</th><th>Nr partii</th><th>Uwagi</th><th>Dodał</th><th>Akcja</th></tr></thead>
+                        <thead><tr><th>Indeks luzu</th><th>Nazwa</th><th>Klient</th><th>Lokalizacja / Nośnik</th><th>Ilość</th><th>Data przydatności</th><th>Nr partii</th><th>Uwagi</th><th>Dodał</th><th>Akcja</th></tr></thead>
                         <tbody>
                             {% for st in stany_luzow_rows %}
                             <tr>
                                 <td><b>{{ st.indeks_luzu }}</b></td><td>{{ st.nazwa_luzu or '-' }}</td><td>{{ st.odbiorca or '-' }}</td>
+                                <td>{% if st.lokalizacja %}<span style="background:#dbeafe;color:#1e3a8a;padding:1px 6px;border-radius:4px;font-weight:bold;font-size:11.5px;">{{ st.lokalizacja }}</span>{% if st.kod_nosnika %}<div style="font-size:10.5px;color:#475569;">{{ st.kod_nosnika }}</div>{% endif %}{% else %}<span style="color:#94a3b8;">-</span>{% endif %}</td>
                                 <td><b>{{ st.ilosc }}</b> szt.</td><td>{{ st.data_przyjecia }}</td><td><b>{{ st.partia }}</b></td>
                                 <td>{{ st.uwagi or '-' }}</td><td>{{ st.updated_by }}</td>
-                                <td><a href="/usun-stan-luzu/{{ st.id }}?wybrana_data_planu={{ wybrana_data_planu }}" style="color: red; text-decoration: none;">{{ t.usun }}</a></td>
+                                <td>{% if st.id %}<a href="/usun-stan-luzu/{{ st.id }}?wybrana_data_planu={{ wybrana_data_planu }}" style="color: red; text-decoration: none;">{{ t.usun }}</a>{% else %}<span style="color:#64748b;font-size:11px;">Nośnik WG</span>{% endif %}</td>
                             </tr>
                             {% else %}
-                            <tr><td colspan="9" style="text-align: center; color: #64748b; padding: 15px;">Brak wprowadzonych partii luzów na magazynie.</td></tr>
+                            <tr><td colspan="10" style="text-align: center; color: #64748b; padding: 15px;">Brak wprowadzonych partii luzów na magazynie.</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
@@ -5293,34 +5294,36 @@ KOMPLETACJA_TEMPLATE = """
 
                 <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px; margin-top:10px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                        <b style="font-size:12.5px; color:#1e293b;">📍 Lokalizacja docelowa WG:</b>
+                        <b style="font-size:12.5px; color:#1e293b;">📍 Lokalizacja docelowa WG (skanuj QR / wpisz):</b>
                         <button type="button" onclick="ustawBuforWG()" class="btn-nav" style="background:#fef3c7; color:#92400e; border:1px solid #f59e0b; padding:4px 10px; font-size:12px;">⚠️ Awaryjnie: WG-BUFOR</button>
                     </div>
-                    <div class="row" style="margin-top:6px;">
-                        <div>
-                            <label>Rząd:</label>
-                            <select id="wg_rzad" onchange="aktualizujKreatorWG()">
-                                <option value="R1">R1</option><option value="R2">R2</option><option value="R3">R3</option><option value="R4" selected>R4</option>
-                            </select>
+                    <input type="text" id="wozek_lok_input" name="lokalizacja_do" placeholder="Zeskanuj QR lokalizacji lub wpisz np. WG-R2-003-000-A..." required autofocus style="margin-top:6px; font-weight:bold;">
+                    <details style="margin-top:8px;">
+                        <summary style="cursor:pointer; font-size:12px; color:#475569; font-weight:bold;">➕ Opcjonalnie: wybierz lokalizację z listy (Rząd / Przęsło / Poziom / Miejsce)</summary>
+                        <div class="row" style="margin-top:6px;">
+                            <div>
+                                <label>Rząd:</label>
+                                <select id="wg_rzad" onchange="aktualizujKreatorWG()">
+                                    <option value="R1">R1</option><option value="R2">R2</option><option value="R3">R3</option><option value="R4" selected>R4</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label>Przęsło:</label>
+                                <select id="wg_przeslo" onchange="aktualizujKreatorWG()"></select>
+                            </div>
+                            <div>
+                                <label>Poziom:</label>
+                                <select id="wg_poziom" onchange="aktualizujKreatorWG()">
+                                    <option value="000" selected>000 (podłoga)</option>
+                                    <option value="001">001 (1. piętro)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label>Miejsce:</label>
+                                <select id="wg_miejsce" onchange="aktualizujKreatorWG()"></select>
+                            </div>
                         </div>
-                        <div>
-                            <label>Przęsło:</label>
-                            <select id="wg_przeslo" onchange="aktualizujKreatorWG()"></select>
-                        </div>
-                        <div>
-                            <label>Poziom:</label>
-                            <select id="wg_poziom" onchange="aktualizujKreatorWG()">
-                                <option value="000" selected>000 (podłoga)</option>
-                                <option value="001">001 (1. piętro)</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label>Miejsce:</label>
-                            <select id="wg_miejsce" onchange="aktualizujKreatorWG()"></select>
-                        </div>
-                    </div>
-                    <label style="margin-top:8px;">Kod lokalizacji (do skanera lub kreatora):</label>
-                    <input type="text" id="wozek_lok_input" name="lokalizacja_do" value="WG-R4-001-000-A" required>
+                    </details>
                 </div>
 
                 <button type="submit" class="btn-nav btn-green" style="width:100%; justify-content:center; padding:12px; margin-top:12px; font-size:15px;">✅ Zapisz odłożenie / przesunięcie na WG</button>
@@ -5493,7 +5496,7 @@ KOMPLETACJA_TEMPLATE = """
                 });
             }
             window.addEventListener('DOMContentLoaded', () => {
-                aktualizujKreatorWG();
+// Kreator WG aktualizuje pole tylko przy zmianie selektorów
                 const urlParams = new URLSearchParams(window.location.search);
                 if (!urlParams.get('proc')) {
                     try {
@@ -7750,7 +7753,7 @@ def index():
         for u in UzytkownikModel.query.all()
     }
     
-    nosniki_wg_all = KompletacjaNosnikModel.query.filter_by(status='AKTYWNY').order_by(KompletacjaNosnikModel.lokalizacja.asc(), KompletacjaNosnikModel.kod_nosnika.asc()).all()
+    nosniki_wg_all = KompletacjaNosnikModel.query.filter_by(status='AKTYWNY').filter(KompletacjaNosnikModel.ilosc_biezaca > 0).order_by(KompletacjaNosnikModel.lokalizacja.asc(), KompletacjaNosnikModel.kod_nosnika.asc()).all()
     nosniki_by_luz = {}
     regaly_counts = {"R1": 0, "R2": 0, "R3": 0, "R4": 0, "WG-BUFOR": 0}
     regaly_szt = {"R1": 0, "R2": 0, "R3": 0, "R4": 0, "WG-BUFOR": 0}
@@ -8318,6 +8321,59 @@ def etykieta_palety_podglad(wpis_id):
     if not dane:
         return "Nie znaleziono wpisu palety!", 404
     auto_print = request.args.get('autoprint') == '1'
+    nosnik_luz_sum = {}
+    nosnik_luz_partie = {}
+    existing_keys = {
+        (
+            str(r.get("indeks_luzu") or "").strip(),
+            str(r.get("partia") or "").strip(),
+            str(r.get("data_przyjecia") or "").strip(),
+            int(r.get("ilosc") or 0),
+        )
+        for r in stany_luzow_rows
+    }
+    nosnik_stany_rows = []
+    for n_obj in nosniki_wg_all:
+        idx_n = (n_obj.indeks_luzu or "").strip()
+        if not idx_n:
+            continue
+        il_n = int(n_obj.ilosc_biezaca or 0)
+        mhd_n = n_obj.data_przydatnosci or "-"
+        par_n = n_obj.numer_partii or ""
+        lok_n = n_obj.lokalizacja or "WG-BUFOR"
+        nosnik_luz_sum[idx_n] = nosnik_luz_sum.get(idx_n, 0) + il_n
+        if par_n:
+            nosnik_luz_partie.setdefault(idx_n, [])
+            if par_n not in nosnik_luz_partie[idx_n]:
+                nosnik_luz_partie[idx_n].append(par_n)
+        key_n = (idx_n, par_n, mhd_n, il_n)
+        if key_n not in existing_keys:
+            nosnik_stany_rows.append({
+                "id": None,
+                "nosnik_id": n_obj.id,
+                "kod_nosnika": n_obj.kod_nosnika,
+                "indeks_luzu": idx_n,
+                "nazwa_luzu": n_obj.nazwa_luzu or produkty_baza.get(idx_n, {}).get("nazwa", ""),
+                "odbiorca": produkty_baza.get(idx_n, {}).get("odbiorca", "-"),
+                "ilosc": il_n,
+                "data_przyjecia": mhd_n,
+                "partia": par_n,
+                "lokalizacja": lok_n,
+                "uwagi": f"Nośnik WG: {n_obj.kod_nosnika} @ {lok_n}",
+                "updated_by": n_obj.created_by or "-",
+                "updated_at": n_obj.updated_at or "",
+                "z_nosnika": True,
+            })
+    if nosnik_stany_rows:
+        stany_luzow_rows = nosnik_stany_rows + stany_luzow_rows
+    for lz_item in lista_luzow:
+        idx_l = lz_item["indeks_luzu"]
+        if nosnik_luz_sum.get(idx_l, 0) > 0:
+            lz_item["stan_magazyn"] = int(lz_item.get("stan_magazyn") or 0) + nosnik_luz_sum[idx_l]
+            for p_add in nosnik_luz_partie.get(idx_l, []):
+                if p_add not in lz_item["partie"]:
+                    lz_item["partie"].append(p_add)
+
     return render_template_string(ETYKIETA_PALETY_PRINT_TEMPLATE, d=dane, auto_print=auto_print)
 
 @app.route('/etykieta-palety/<int:wpis_id>/pdf')
