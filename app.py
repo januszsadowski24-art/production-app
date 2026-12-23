@@ -8320,76 +8320,21 @@ ETYKIETA_PALETY_PRINT_TEMPLATE = """
 
 @app.route('/etykieta-palety/<int:wpis_id>')
 def etykieta_palety_podglad(wpis_id):
-    try:
-        produkty_baza, _ = pobierz_posortowane_produkty()
-    except Exception:
-        produkty_baza = {}
-    stany_luzow_rows = []
-    try:
-        nosniki_wg_all = KompletacjaNosnikModel.query.filter_by(status='AKTYWNY').all()
-    except Exception:
-        nosniki_wg_all = []
-    stany_luzow_rows = []
     if 'user' not in session:
         return redirect(url_for('login'))
-    dane = _pobierz_dane_etykiety_palety(wpis_id)
-    if not dane:
-        return "Nie znaleziono wpisu palety!", 404
-    auto_print = request.args.get('autoprint') == '1'
-    nosnik_luz_sum = {}
-    nosnik_luz_partie = {}
-    existing_keys = {
-        (
-            str(r.get("indeks_luzu") or "").strip(),
-            str(r.get("partia") or "").strip(),
-            str(r.get("data_przyjecia") or "").strip(),
-            int(r.get("ilosc") or 0),
-        )
-        for r in stany_luzow_rows
-    }
-    nosnik_stany_rows = []
-    for n_obj in nosniki_wg_all:
-        idx_n = (n_obj.indeks_luzu or "").strip()
-        if not idx_n:
-            continue
-        il_n = int(n_obj.ilosc_biezaca or 0)
-        mhd_n = n_obj.data_przydatnosci or "-"
-        par_n = n_obj.numer_partii or ""
-        lok_n = n_obj.lokalizacja or "WG-BUFOR"
-        nosnik_luz_sum[idx_n] = nosnik_luz_sum.get(idx_n, 0) + il_n
-        if par_n:
-            nosnik_luz_partie.setdefault(idx_n, [])
-            if par_n not in nosnik_luz_partie[idx_n]:
-                nosnik_luz_partie[idx_n].append(par_n)
-        key_n = (idx_n, par_n, mhd_n, il_n)
-        if key_n not in existing_keys:
-            nosnik_stany_rows.append({
-                "id": None,
-                "nosnik_id": n_obj.id,
-                "kod_nosnika": n_obj.kod_nosnika,
-                "indeks_luzu": idx_n,
-                "nazwa_luzu": n_obj.nazwa_luzu or produkty_baza.get(idx_n, {}).get("nazwa", ""),
-                "odbiorca": produkty_baza.get(idx_n, {}).get("odbiorca", "-"),
-                "ilosc": il_n,
-                "data_przyjecia": mhd_n,
-                "partia": par_n,
-                "lokalizacja": lok_n,
-                "uwagi": f"Nośnik WG: {n_obj.kod_nosnika} @ {lok_n}",
-                "updated_by": n_obj.created_by or "-",
-                "updated_at": n_obj.updated_at or "",
-                "z_nosnika": True,
-            })
-    if nosnik_stany_rows:
-        stany_luzow_rows = nosnik_stany_rows + stany_luzow_rows
-    for lz_item in lista_luzow:
-        idx_l = lz_item["indeks_luzu"]
-        if nosnik_luz_sum.get(idx_l, 0) > 0:
-            lz_item["stan_magazyn"] = int(lz_item.get("stan_magazyn") or 0) + nosnik_luz_sum[idx_l]
-            for p_add in nosnik_luz_partie.get(idx_l, []):
-                if p_add not in lz_item["partie"]:
-                    lz_item["partie"].append(p_add)
+    try:
+        dane = _pobierz_dane_etykiety_palety(wpis_id)
+        if not dane:
+            return "Nie znaleziono wpisu palety!", 404
+        auto_print = request.args.get('autoprint') == '1'
+        return render_template_string(ETYKIETA_PALETY_PRINT_TEMPLATE, d=dane, auto_print=auto_print)
+    except Exception as exc:
+        import traceback
+        db.session.rollback()
+        print('[ETYKIETA 500 ERROR]', repr(exc))
+        traceback.print_exc()
+        return f"<h3>Błąd renderowania etykiety</h3><pre>{exc}</pre>", 500
 
-    return render_template_string(ETYKIETA_PALETY_PRINT_TEMPLATE, d=dane, auto_print=auto_print)
 @app.route('/etykieta-palety/<int:wpis_id>/pdf')
 def etykieta_palety_pdf(wpis_id):
     if 'user' not in session:
