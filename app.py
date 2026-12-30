@@ -291,6 +291,7 @@ class KompletacjaHistoriaModel(db.Model):
     wieczko_okaw = db.Column(db.String(100), nullable=False, default="")
     typ_palety = db.Column(db.String(30), nullable=False, default="")
     operator = db.Column(db.String(100), nullable=False, default="")
+    rodzaj_kompletacji = db.Column(db.String(30), nullable=False, default="JEDNORODNE")
     uwagi = db.Column(db.String(250), nullable=False, default="")
 
 DEFAULT_EMPLOYEES_LIST = [
